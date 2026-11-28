@@ -128,9 +128,10 @@ import { socialStatus, connectPlatform, disconnectPlatform } from './_social.js'
 // rather than discovering weeks later that nothing was delivered.
 import { notifyLead, leadRecipients, leadSender, leadProviders } from './leads.js';
 import {
-  model3dConfig, modelRef, readModels, advanceModel,
+  model3dConfig, modelRef, readModels, advanceModel, autoBuild,
   readInteriors, writeInterior, publicInterior
 } from './_model3d.js';
+import { classifyCarPhotos, visionConfig } from './_photo-vision.js';
 // 2026-11-25 (owner: "an AI that generates a separate image for each article —
 // i need free"). Composed server-side with sharp, seeded from the article's own
 // slug: a distinct 1200×630 cover per article, no API key, no quota. The
@@ -772,20 +773,56 @@ export async function articleCoverImage(req, res, injected = {}) {
  *                         — which photographs are this car's cabin (public page)
  *   POST ?model3d=interior {ref, photos, panorama}
  *                         — the CRM records the cabin set for one car
+ *   POST ?model3d=classify {ref, images}
+ *                         — read the photographs and say which is which
+ *   POST ?model3d=auto {budget}
+ *                         — advance jobs in flight and start models for the
+ *                           published cars that still have none (budgeted)
  */
+/** Every photograph of one listing, from the database — the input to both the
+ *  vision sort and the reconstruction. */
+async function listingImages(db, stockRef) {
+  const ref = String(stockRef || '').trim();
+  if (!ref) return [];
+  try {
+    const { data } = await db.from('site_listings')
+      .select('stock_no,images,image')
+      .eq('stock_no', ref)
+      .limit(1);
+    const row = (Array.isArray(data) ? data[0] : data) || null;
+    let images = row?.images;
+    if (typeof images === 'string') {
+      try { images = JSON.parse(images); } catch { images = images.split(','); }
+    }
+    const list = (Array.isArray(images) ? images : []).map(src => String(src || '').trim()).filter(Boolean);
+    if (!list.length && row?.image) list.push(String(row.image).trim());
+    return list.filter(src => /^https?:\/\//i.test(src));
+  } catch {
+    return [];
+  }
+}
+
 export async function model3dDispatch(req, res, action, injected = {}) {
   const db = injected.db || adminClient();
   const env = injected.env || process.env;
-  let auth;
-  try {
-    auth = injected.getUser ? await injected.getUser(req) : await requireUser(req);
-  } catch (error) {
-    return send(res, error.status || 401, { error: error.message || 'Unauthorized' });
-  }
-  try {
-    await assertSettingsWrite(auth.profile, injected);
-  } catch (error) {
-    return send(res, error.status || 403, { error: error.message || 'Not allowed' });
+  // 2026-11-29: the nightly garage build is a machine, not a person — the same
+  // GOONET_SYNC_KEY the importer workflow already holds, and only for `auto`,
+  // which spends credits but can never reveal or change anything else.
+  const machineKey = String(env.GOONET_SYNC_KEY || '');
+  const presented = String(req.headers?.['x-ar7-key'] || req.query?.key || '');
+  const machine = action === 'auto' && !!machineKey && presented === machineKey;
+  let auth = null;
+  if (!machine) {
+    try {
+      auth = injected.getUser ? await injected.getUser(req) : await requireUser(req);
+    } catch (error) {
+      return send(res, error.status || 401, { error: error.message || 'Unauthorized' });
+    }
+    try {
+      await assertSettingsWrite(auth.profile, injected);
+    } catch (error) {
+      return send(res, error.status || 403, { error: error.message || 'Not allowed' });
+    }
   }
   const config = model3dConfig(env);
   const fetchImpl = injected.fetch || globalThis.fetch;
@@ -815,11 +852,60 @@ export async function model3dDispatch(req, res, action, injected = {}) {
         code: 'NO_KEY', provider: null
       });
     }
+    let images = Array.isArray(body.images) ? body.images.filter(Boolean) : [];
+    let vision = null;
+    // No photographs named? Then choose the four that show the WHOLE car by
+    // looking at all of them — the listing has twenty-five of them, and the
+    // first four are not necessarily the four a reconstruction needs.
+    if (!images.length && body.auto !== false && visionConfig(env)) {
+      const entry = (await readModels(db))[ref] || null;
+      const existing = Array.isArray(entry?.all_images) && entry.all_images.length
+        ? entry.all_images
+        : (await listingImages(db, String(body.ref || body.stock || body.stock_no || '')));
+      if (existing.length) {
+        vision = await classifyCarPhotos({ photos: existing, env, fetch: fetchImpl });
+        if (vision.ok) {
+          images = vision.views;
+          if (vision.cabin?.photos?.length || vision.cabin?.panorama) {
+            await writeInterior(db, ref, { photos: vision.cabin.photos, panorama: vision.cabin.panorama }).catch(() => {});
+          }
+        }
+      }
+    }
     const result = await advanceModel({
-      db, ref, images: Array.isArray(body.images) ? body.images : [],
-      env, fetch: fetchImpl, force: !!body.force
+      db, ref, images, env, fetch: fetchImpl, force: !!body.force
     });
-    return send(res, result.ok ? 200 : 502, { ...result, ref, provider: config.provider });
+    return send(res, result.ok ? 200 : 502, {
+      ...result, ref, provider: config.provider,
+      chosen: images.length ? images : null,
+      vision: vision ? { ok: vision.ok, code: vision.code || null, cabin: vision.cabin || null } : null
+    });
+  }
+
+  if (action === 'classify' && req.method === 'POST') {
+    const body = req.body || {};
+    const ref = modelRef(body.kind || 'car', body.ref || body.stock || body.stock_no);
+    const explicit = Array.isArray(body.images) ? body.images.filter(Boolean) : [];
+    const images = explicit.length ? explicit : await listingImages(db, String(body.ref || body.stock || body.stock_no || ''));
+    const result = await classifyCarPhotos({ photos: images, env, fetch: fetchImpl });
+    if (result.ok && ref && (result.cabin?.photos?.length || result.cabin?.panorama)) {
+      await writeInterior(db, ref, { photos: result.cabin.photos, panorama: result.cabin.panorama }).catch(() => {});
+    }
+    return send(res, result.ok ? 200 : (result.code === 'NO_KEY' ? 400 : 502), {
+      ...result, ref: ref || null, imageCount: images.length
+    });
+  }
+
+  if (action === 'auto' && req.method === 'POST') {
+    const body = req.body || {};
+    const result = await autoBuild({
+      db, env, fetch: fetchImpl,
+      budget: Number.isFinite(Number(body.budget)) ? Number(body.budget) : 3,
+      classify: visionConfig(env)
+        ? photos => classifyCarPhotos({ photos, env, fetch: fetchImpl })
+        : null
+    });
+    return send(res, result.ok ? 200 : 400, result);
   }
 
   if (action === 'interior') {

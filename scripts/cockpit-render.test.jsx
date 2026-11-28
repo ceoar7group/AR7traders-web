@@ -64,7 +64,7 @@ const PHOTOS = [
 const mount = async props => {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
-  await act(async () => { root.render(React.createElement(SpinView, { open: true, onClose() {}, images: PHOTOS, title: '2021 Toyota Land Cruiser', ...props })); });
+  await act(async () => { root.render(React.createElement(SpinView, { open: true, onClose() {}, onViewPhotos() {}, images: PHOTOS, title: '2021 Toyota Land Cruiser', ...props })); });
   return {
     host,
     body: document.body,
@@ -76,17 +76,17 @@ const mount = async props => {
     unmount: async () => { await act(async () => { root.unmount(); }); host.remove(); }
   };
 };
-const texts = () => [...document.body.querySelectorAll('button, p, b, small, span')].map(el => el.textContent).join(' | ');
+const texts = () => [...document.body.querySelectorAll('button, p, b, small, span, h4')].map(el => el.textContent).join(' | ');
 
-say('\n1) photographs only: the viewer still turns the car, and claims nothing else');
+say('\n1) no model yet: it says so, and never fakes a walkaround with a picture');
 {
   const view = await mount({ images: [PHOTOS[0], PHOTOS[1]] });
-  const labels = [...document.body.querySelectorAll('.spin-tabs button')].map(b => b.textContent.trim());
-  ok(labels.length === 2 && labels.some(l => /3D walkaround/.test(l)),
-    `photographs and the 3D walkaround, nothing else (${labels.join(' / ')})`);
-  ok(!labels.some(l => /Sit inside|Full 3D model/.test(l)), 'no cabin and no model tab, because this car has neither');
-  ok(/Frame 1 of 4/.test(texts()) || document.body.querySelector('.spin-scrub'), 'the photographs are still the walkaround');
-  ok(/3D|Walk around/.test(texts()) ? !document.body.querySelector('.v3d') : true, 'and no 3D stage is mounted');
+  ok(!document.body.querySelector('.spin-tabs'), 'no tabs, because there is nothing 3D to switch between');
+  ok(!document.body.querySelector('img'), 'and no photograph is used to pretend it is 3D — "i dont need slide show"');
+  const said = texts();
+  ok(/not ready yet/i.test(said), 'the overlay says the 3D walkaround is not ready');
+  ok(/all 2 photographs/i.test(said), 'and that it will be built from all of this car’s photographs');
+  ok(/See the photographs/.test(said), 'with the photographs one press away');
   await view.unmount();
 }
 
@@ -94,12 +94,15 @@ say('\n2) a car with cabin photographs offers "Sit inside" — and only that');
 {
   const interior = { photos: [PHOTOS[2], PHOTOS[3]], panorama: null };
   const view = await mount({ interior });
-  const labels = [...document.body.querySelectorAll('.spin-tabs button')].map(b => b.textContent.trim());
-  ok(labels.some(l => /Sit inside/.test(l)), `the Sit inside tab exists (${labels.join(' / ')})`);
-  ok(interior.tagged === undefined, 'the cabin set came from the CRM, not from a guess');
-  ok(!labels.some(l => /Walk around/.test(l)), 'and no walkaround tab, because this car has no model yet');
+  ok(!document.body.querySelector('.spin-tabs'), 'a cabin without a model does not conjure a tab out of nowhere');
+  ok(/not ready yet/i.test(texts()), 'the car is still honestly "not ready" until its model exists');
+  await view.unmount();
 
-  await view.click('Sit inside');
+  // The cabin is reachable once the model exists — walked in from the door.
+  const withModel = await mount({ interior, model: { glb: 'https://cdn.ar7.test/models3d/car-AR7-42.glb' } });
+  const labels2 = [...document.body.querySelectorAll('.spin-tabs button')].map(b => b.textContent.trim());
+  ok(labels2.some(l => /Sit inside/.test(l)), `with a model, the cabin is offered (${labels2.join(' / ')})`);
+  await withModel.click('Sit inside');
   await act(async () => { await new Promise(r => setTimeout(r, 520)); });
   ok(document.body.querySelector('.vcabin'), 'stepping in mounts the cabin viewer');
   const said = texts();
@@ -108,16 +111,16 @@ say('\n2) a car with cabin photographs offers "Sit inside" — and only that');
   ok(/Right-hand|Left-hand|not recorded/.test(said), 'the steering side is stated from the listing, or said to be unrecorded');
   ok(/Get out/.test(said), 'there is a way back out');
 
-  await view.click('Get out');
+  await withModel.click('Get out');
   await act(async () => { await new Promise(r => setTimeout(r, 420)); });
   ok(!document.body.querySelector('.vcabin'), 'and getting out really leaves the cabin');
-  await view.unmount();
+  await withModel.unmount();
 }
 
 say('\n3) a real 360° panorama is called one — and the cabin is the panorama');
 {
   const interior = { photos: ['https://cdn.ar7.test/ar7-42-cabin-panorama.webp'], panorama: 'https://cdn.ar7.test/ar7-42-cabin-panorama.webp' };
-  const view = await mount({ interior });
+  const view = await mount({ interior, model: { glb: 'https://cdn.ar7.test/models3d/car-AR7-42.glb' } });
   await view.click('Sit inside');
   await act(async () => { await new Promise(r => setTimeout(r, 520)); });
   const said = texts();
@@ -134,28 +137,14 @@ say('\n4) with a model, the outside is a walkaround that ends at the door');
   const interior = { photos: [PHOTOS[2]], panorama: null };
   const view = await mount({ model, interior });
   const labels = [...document.body.querySelectorAll('.spin-tabs button')].map(b => b.textContent.trim());
-  ok(labels.length === 4, `four ways in: ${labels.join(' / ')}`);
-  ok(labels.some(l => /3D walkaround/.test(l)), 'and the depth walkaround is there for every car with photographs');
-  await view.click('Full 3D model');
+  ok(labels.length === 2, `two places to be: ${labels.join(' / ')} — walking around it, or sitting in it`);
+  ok(!labels.some(l => /Photographs/.test(l)), 'there is no photographs tab inside the 3D walkaround');
+  ok(!/3D walkaround/.test(labels.join(' ')) || labels.includes('Walk around it'), 'the overlay itself is the walkaround');
   await act(async () => { await new Promise(r => setTimeout(r, 60)); });
   const said = texts();
   ok(/Walk around/.test(said) && /Inspect \(orbit\)/.test(said), 'the exterior has first-person walking and an orbit view');
   ok(/Sit inside/.test(said), 'and it offers the way into the car');
   ok(/Reconstructed from this listing’s own photographs/.test(said), 'never losing sight of where the model came from');
-  await view.unmount();
-}
-
-say('\n4b) the 3D walkaround starts only when the buyer asks — and fails soft');
-{
-  const view = await mount({});
-  await view.click('3D walkaround');
-  await act(async () => { await new Promise(r => setTimeout(r, 40)); });
-  const said = [...document.body.querySelectorAll('.vdepth-cover *')].map(el => el.textContent).join(' | ');
-  ok(/Walk around this car in 3D/i.test(said), 'the view offers a 3D walkaround built from this car’s photograph');
-  ok(/nothing uploaded|no service/i.test(said), 'and says it runs in the browser, with nothing uploaded');
-  ok(/30 MB/i.test(said), 'the first-use download is stated before anything is fetched');
-  ok(!document.body.querySelector('.vdepth-controls'), 'no engine has been downloaded yet — it waits for the button');
-  ok(/Start the 3D walkaround/i.test(said), 'and there is exactly one thing to press');
   await view.unmount();
 }
 

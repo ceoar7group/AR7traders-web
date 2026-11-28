@@ -1,0 +1,60 @@
+name: 3D walkaround builder
+
+# 2026-11-29 (owner: "i wanted a complete 3d walk around around of the whole
+# car"). A model only on the one car somebody remembered to press Generate on is
+# not a feature. This walks the published stock every few hours:
+#
+#   • advances jobs already in flight (free — the credits were spent on create);
+#   • starts reconstructions for published cars that still have none, using the
+#     four views Gemini chooses out of ALL of that car's photographs;
+#   • never past the month's budget (MESHY_MONTHLY_CARS, default 6), because the
+#     Meshy free plan is 200 credits a month at about 20-30 a car.
+#
+# It authenticates with the GOONET_SYNC_KEY the importer workflow already holds,
+# and `auto` is the only action that key can reach.
+
+on:
+  schedule:
+    - cron: '45 4 * * *'      # daily, 04:45 UTC — after the importer, before the day's traffic
+  workflow_dispatch:
+    inputs:
+      budget:
+        description: Cars to start in this run
+        required: false
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Advance and start 3D reconstructions
+        env:
+          SITE_URL: ${{ secrets.GOONET_SYNC_URL }}
+          SYNC_KEY: ${{ secrets.GOONET_SYNC_KEY }}
+          BUDGET: ${{ github.event.inputs.budget || '2' }}
+        run: |
+          if [ -z "$SYNC_KEY" ]; then
+            echo "::error::GOONET_SYNC_KEY secret is not set. Add it in GitHub -> Settings -> Secrets, matching the GOONET_SYNC_KEY env var in Vercel."
+            exit 1
+          fi
+          BASE="${SITE_URL:-https://ar7traders.com}"
+          CODE=$(curl -sSL -m 90 -o /tmp/model3d.json -w "%{http_code}" \
+            -X POST -H "Content-Type: application/json" -H "x-ar7-key: ${SYNC_KEY}" \
+            -d "{\"budget\": ${BUDGET}}" \
+            "${BASE}/api/site-content?model3d=auto")
+          echo "HTTP status: $CODE"
+          cat /tmp/model3d.json; echo
+          if [ "$CODE" = "400" ]; then
+            # NO_KEY: nothing is wrong with the deployment, the owner has not
+            # added the free 3D key yet. Say so once, and do not fail the run.
+            echo "::notice::No 3D provider key yet (MESHY_API_KEY). The website keeps showing the photographs."
+            exit 0
+          fi
+          if [ "$CODE" != "200" ]; then
+            echo "::error::3D builder returned HTTP $CODE — see the response above"
+            exit 1
+          fi
