@@ -22,6 +22,13 @@ export function spinFrames(images = [], max = MAX_FRAMES) {
   return [...new Set(out)];
 }
 
+/** Keep a position inside 0..count-1, in either direction, for numbers that are
+ *  not integers (an inertial flick moves by fractions of a frame). */
+export function wrapFrame(position, count) {
+  if (!count) return 0;
+  return ((position % count) + count) % count;
+}
+
 /** What the viewer tells the buyer about how many photographs back the spin.
  *  A three-photo "360°" is a slideshow; saying so is the honest thing. */
 export function spinLabel(count) {
