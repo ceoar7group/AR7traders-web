@@ -3,8 +3,9 @@
 // 2026-11-28 (owner: "i dont have paid 3d service but i want realistic 3d model
 // of the same cars in the pics, realistic walkaround of the same car").
 //
-// The reconstruction itself happens at Meshy, whose free plan needs no card
-// (200 credits a month, roughly six to ten vehicles). This card is the button,
+// The reconstruction happens at a free 3D service — Meshy (100 credits a month,
+// CC BY 4.0 output) or, when the desk turns it on, Tripo (200 credits, but its
+// free output is non-commercial). This card is the button,
 // the progress, and — when something is wrong — the exact reason and the fix,
 // because "nothing happened" is the least useful answer a CRM can give.
 //
@@ -48,7 +49,12 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
     if (!ref) { setState({ loading: false, keyConfigured: false, entry: null }); return; }
     try {
       const data = await call(token, 'status');
-      setState({ loading: false, keyConfigured: !!data.keyConfigured, note: data.note, entry: data.models?.[ref] || null });
+      setState({
+        loading: false, keyConfigured: !!data.keyConfigured, note: data.note,
+        provider: data.providerLabel || null, licence: data.licence || null,
+        carsPerMonth: data.carsPerMonth ?? null, options: data.options || [],
+        entry: data.models?.[ref] || null
+      });
     } catch (error) {
       setState({ loading: false, error: error.message });
     }
@@ -70,9 +76,9 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
       const data = await call(token, 'advance', { kind: 'car', ref: stock, images: [], force });
       setState(prev => ({ ...prev, entry: data.entry || prev.entry, keyConfigured: true }));
       if (data.chosen?.length) setNote(`Reconstructing from ${data.chosen.length} views chosen out of all ${images.length || 'the'} photographs.`);
-      if (data.pending) setNote(prev => prev || 'Meshy is reconstructing the car — this page will check again on its own.');
+      if (data.pending) setNote(prev => prev || `${data.providerLabel || 'The 3D service'} is reconstructing the car — this page will check again on its own.`);
       if (data.entry?.status === 'ready') setNote('Model ready — the 360° view on the website now has a 3D tab for this vehicle.');
-      if (data.code === 'PROVIDER_FAILED') setNote(data.error || 'Meshy could not reconstruct this vehicle.');
+      if (data.code === 'PROVIDER_FAILED') setNote(data.error || 'The 3D service could not reconstruct this vehicle.');
     } catch (error) {
       setNote(error.message || 'The 3D request failed.');
     } finally {
@@ -102,12 +108,22 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
       <p>
         Build one 3D model of the whole car from all of its photographs, then walk around it on
         the website. The four best views are chosen automatically by looking at every photograph.
-        Meshy&rsquo;s free plan is enough: 200 credits a month, about 20&ndash;30 per vehicle, no card.
+        {state.provider
+          ? <> Building at <b>{state.provider}</b>{state.carsPerMonth ? <> &mdash; about {state.carsPerMonth} cars a month on the free plan</> : null}.</>
+          : ' No free 3D service is connected yet.'}
       </p>
+      {state.licence && <p className="crm-hint">{state.licence}</p>}
       {!state.keyConfigured && !state.loading && (
         <p className="crm-alert">
-          No 3D provider key yet. Sign up free at meshy.ai, copy an API key, and add it in Vercel as
-          <code> MESHY_API_KEY </code> (Production + Preview). Then press Generate.
+          No 3D provider key yet. <b>Meshy</b> is the one to use: 100 free credits a month,
+          CC BY 4.0 output (commercial use, crediting Meshy). Sign up at meshy.ai, copy an API key,
+          and add it in Vercel as <code> MESHY_API_KEY </code> (Production + Preview). Then press Generate.
+        </p>
+      )}
+      {state.options?.some(option => option.blocked) && state.keyConfigured && (
+        <p className="crm-hint">
+          {state.options.filter(option => option.blocked).map(option => option.label).join(' and ')} key found but
+          left off: {state.options.find(option => option.blocked).blocked}
         </p>
       )}
       {entry?.error && <p className="crm-alert">{entry.error}</p>}
@@ -136,7 +152,7 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
             setBusy(true);
             setNote('');
             try {
-              const data = await call(token, 'auto', { budget: 4 });
+                      const data = await call(token, 'auto', { budget: 2 });
               setNote(data.note || 'Working through the published cars.');
               await load();
             } catch (error) {

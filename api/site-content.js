@@ -128,7 +128,7 @@ import { socialStatus, connectPlatform, disconnectPlatform } from './_social.js'
 // rather than discovering weeks later that nothing was delivered.
 import { notifyLead, leadRecipients, leadSender, leadProviders } from './leads.js';
 import {
-  model3dConfig, modelRef, readModels, advanceModel, autoBuild,
+  model3dConfig, model3dOptions, modelRef, readModels, advanceModel, autoBuild, NO_KEY_MESSAGE,
   readInteriors, writeInterior, publicInterior
 } from './_model3d.js';
 import { classifyCarPhotos, visionConfig } from './_photo-vision.js';
@@ -830,15 +830,21 @@ export async function model3dDispatch(req, res, action, injected = {}) {
   if (action === 'status' && req.method === 'GET') {
     const models = await readModels(db);
     const ready = Object.values(models).filter(entry => entry?.status === 'ready').length;
+    const options = model3dOptions(env);
     return send(res, 200, {
       ok: true,
       provider: config ? config.provider : null,
+      providerLabel: config ? config.label : null,
+      licence: config ? config.licence : null,
+      licenceAccepted: config ? config.licenceAccepted : false,
+      carsPerMonth: config ? Number(env.MODEL3D_MONTHLY_CARS || env.MESHY_MONTHLY_CARS || config.monthlyCars) : null,
+      options,
       keyConfigured: !!config,
       ready,
       models,
       note: config
-        ? 'Meshy free plan: 200 credits a month, about 20-30 per vehicle, no card.'
-        : 'Add MESHY_API_KEY in Vercel to switch this on. The Meshy free plan needs no card: 200 credits a month is roughly six to ten cars.'
+        ? `${config.label}: free plan ${config.freeCredits} credits a month, about ${config.creditsPerCar} a car, so ~${config.monthlyCars} cars. ${config.licence}`
+        : `${NO_KEY_MESSAGE} A second free key (TRIPO_API_KEY, 200 credits) can be added as well; its free output is non-commercial, so it stays off until MODEL3D_ALLOW_NONCOMMERCIAL=1.`
     });
   }
 
@@ -847,10 +853,7 @@ export async function model3dDispatch(req, res, action, injected = {}) {
     const ref = modelRef(body.kind || 'car', body.ref || body.stock || body.stock_no);
     if (!ref) return send(res, 400, { error: 'A stock reference is required (kind + ref).' });
     if (!config) {
-      return send(res, 400, {
-        error: 'No 3D provider key is set. Add MESHY_API_KEY in Vercel - the Meshy free plan needs no card.',
-        code: 'NO_KEY', provider: null
-      });
+      return send(res, 400, { error: NO_KEY_MESSAGE, code: 'NO_KEY', provider: null, options: model3dOptions(env) });
     }
     let images = Array.isArray(body.images) ? body.images.filter(Boolean) : [];
     let vision = null;
@@ -873,11 +876,12 @@ export async function model3dDispatch(req, res, action, injected = {}) {
       }
     }
     const result = await advanceModel({
-      db, ref, images, env, fetch: fetchImpl, force: !!body.force
+      db, ref, images, views: vision?.slots || null, env, fetch: fetchImpl, force: !!body.force
     });
     return send(res, result.ok ? 200 : 502, {
       ...result, ref, provider: config.provider,
       chosen: images.length ? images : null,
+      providerLabel: config.label, licence: config.licence,
       vision: vision ? { ok: vision.ok, code: vision.code || null, cabin: vision.cabin || null } : null
     });
   }
