@@ -18,7 +18,7 @@ const bad = s => process.stderr.write(s + '\n');
 const ok = (cond, msg) => { if (cond) { pass++; say('  ✓ ' + msg); } else { fail++; bad('  ✗ ' + msg); } };
 
 const {
-  visionConfig, classifyCarPhotos, parseVisionAnswer, modelViews, cabinSet, cleanIndices,
+  visionConfig, classifyCarPhotos, parseVisionAnswer, modelViews, modelSlots, cabinSet, cleanIndices,
   MODEL_VIEW_LIMIT, VISION_MAX_PHOTOS
 } = await import('../api/_photo-vision.js');
 const { autoBuild, MONTHLY_CAR_BUDGET } = await import('../api/_model3d.js');
@@ -82,6 +82,16 @@ say('\n3) rubbish answers are survivable, and never invent a photograph');
   ok(modelViews({ front: 9 }, []).length === 0, 'an index that does not exist is never turned into a URL');
   ok(modelViews({ front: 9 }, ['a']).join() === 'a', 'and only photographs that exist are ever sent');
   ok(modelViews(null, ['a']).length === 0, 'no answer, no views');
+
+  // A service that wants NAMED views (Tripo) must not have to guess which of
+  // the four photographs is the front one.
+  const slots = modelSlots({ front: 2, rear: 0, left: 1 }, ['a', 'b', 'c']);
+  ok(JSON.stringify(slots.map(v => v.slot)) === JSON.stringify(['front', 'rear', 'left']),
+    'the same photographs come back labelled with what they show');
+  ok(slots[0].url === 'c' && slots[1].url === 'a', 'and each label points at the photograph it came from');
+  const topped = modelSlots({ front: 0 }, ['a', 'b']);
+  ok(topped[1].slot === 'photo', 'a filler photograph is labelled a photograph, not a front view');
+  ok(modelSlots(null, ['a']).length === 0, 'no answer, no labels');
   ok(MODEL_VIEW_LIMIT === 4, 'the service takes four views');
   ok(VISION_MAX_PHOTOS <= 10, 'and a single call is bounded so it stays cheap');
 

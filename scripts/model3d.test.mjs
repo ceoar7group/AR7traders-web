@@ -20,8 +20,9 @@ const bad = s => process.stderr.write(s + '\n');
 const ok = (cond, msg) => { if (cond) { pass++; say('  ✓ ' + msg); } else { fail++; bad('  ✗ ' + msg); } };
 
 const {
-  model3dConfig, modelRef, createModelTask, readModelTask, storeModel,
-  readModels, writeModel, advanceModel, publicModel
+  model3dConfig, model3dOptions, modelRef, createModelTask, readModelTask, storeModel,
+  readModels, writeModel, advanceModel, publicModel, tripoInputs, PROVIDERS,
+  TRIPO_BASE, TRIPO_MODEL
 } = await import('../api/_model3d.js');
 const { publicModelFor, parseStockModels } = await import('../src/vehicle-model.js');
 const { default: handler } = await import('../api/site-content.js');
@@ -180,6 +181,88 @@ say('\n5) one job, driven a step at a time (serverless-sized calls)');
   ok(publicModelFor({ stock_models: JSON.stringify(models) }, 'AR7-42')?.glb === third.entry.glb,
     'and the browser reads the same rule from the public setting');
   ok(parseStockModels('not json') && Object.keys(parseStockModels('not json')).length === 0, 'malformed settings are ignored, not fatal');
+}
+
+say('\n7) a second free service, and the licence that decides whether it runs');
+{
+  // Owner, 2026-11-29: "can we have a better free tool than meshy with more
+  // limits". Tripo's free plan is 200 credits against Meshy's 100 — but its free
+  // output is public and non-commercial, so it stays off until the desk says so.
+  ok(model3dConfig({ TRIPO_API_KEY: 't' }) === null,
+    'a Tripo key on its own runs nothing: free output there is non-commercial');
+  ok(model3dConfig({ TRIPO_API_KEY: 't', MODEL3D_ALLOW_NONCOMMERCIAL: '1' })?.provider === 'tripo',
+    'with an explicit MODEL3D_ALLOW_NONCOMMERCIAL=1 it is used');
+  ok(model3dConfig({ MESHY_API_KEY: 'm', TRIPO_API_KEY: 't', MODEL3D_ALLOW_NONCOMMERCIAL: '1' })?.provider === 'meshy',
+    'Meshy wins when both are present, because its free output may be sold with');
+  ok(model3dConfig({ MESHY_API_KEY: 'm', TRIPO_API_KEY: 't', MODEL3D_PROVIDER: 'tripo', MODEL3D_ALLOW_NONCOMMERCIAL: '1' })?.provider === 'tripo',
+    'and MODEL3D_PROVIDER overrides that on purpose');
+
+  const options = model3dOptions({ TRIPO_API_KEY: 't' });
+  const meshy = options.find(o => o.provider === 'meshy');
+  const tripo = options.find(o => o.provider === 'tripo');
+  ok(meshy.freeCredits === 100 && tripo.freeCredits === 200,
+    'the CRM is given the vendors’ own allowances (Meshy 100, Tripo 200 credits)');
+  ok(tripo.keyPresent && tripo.usable === false && /MODEL3D_ALLOW_NONCOMMERCIAL/.test(tripo.blocked),
+    'and is told why a key that exists is not being used');
+  ok(meshy.carsPerMonth <= Math.floor(meshy.freeCredits / meshy.creditsPerCar)
+    && tripo.carsPerMonth <= Math.floor(tripo.freeCredits / tripo.creditsPerCar),
+    'no monthly budget promises more cars than the credits actually buy');
+  ok(PROVIDERS.meshy.freeCommercial === true && PROVIDERS.tripo.freeCommercial === false,
+    'the licence on each free tier is recorded, not glossed over');
+
+  const inputs = tripoInputs([
+    { slot: 'front', url: image(1) }, { slot: 'rear', url: image(2) },
+    { slot: 'left', url: image(3) }, { slot: 'left', url: image(9) },
+    { slot: 'frontQuarter', url: image(8) }
+  ], []);
+  ok(JSON.stringify(inputs) === JSON.stringify([{ front: image(1) }, { back: image(2) }, { left: image(3) }]),
+    'named photographs become front/left/back/right: rear is Tripo’s back, repeats and quarters dropped');
+  const positional = tripoInputs(null, [image(1), image(2)]);
+  ok(positional[0].front === image(1) && positional[1].back === image(2),
+    'unlabelled photographs fall back to the order this desk’s photograph sort uses');
+
+  const config = { provider: 'tripo', key: 't' };
+  const calls = [];
+  const created = await createModelTask({
+    config, images: [image(1), image(2), image(3), image(4)],
+    views: [
+      { slot: 'front', url: image(1) }, { slot: 'left', url: image(2) },
+      { slot: 'rear', url: image(3) }, { slot: 'right', url: image(4) }
+    ],
+    fetch: async (url, init) => { calls.push({ url, init }); return json(200, { code: 0, data: { task_id: 'tripo-1' } }); }
+  });
+  ok(created.ok && created.taskId === 'tripo-1' && created.provider === 'tripo', 'a Tripo job is created and its id kept');
+  ok(calls[0].url === `${TRIPO_BASE}/generation/multiview-to-model`, 'posted to the v3 endpoint — v2 was shut down in October 2026');
+  const body = JSON.parse(calls[0].init.body);
+  ok(body.model === TRIPO_MODEL && /^v2\.5/.test(body.model), 'H2.5 geometry, because the free plan can only export H2.5');
+  ok(body.inputs.length === 4 && body.inputs[1].left === image(2), 'all four named views travel in one job');
+  ok(calls[0].init.headers.Authorization === 'Bearer t', 'with the key as a bearer token');
+
+  const pending = await readModelTask({ config, taskId: 'x', fetch: async () => json(200, { code: 0, data: { status: 'running', progress: 55 } }) });
+  ok(pending.status === 'running' && pending.progress === 55, 'a running Tripo job reports its progress');
+  const done = await readModelTask({ config, taskId: 'x', fetch: async () => json(200, { code: 0, data: { status: 'success', progress: 100, output: { pbr_model: 'https://cdn.tripo3d.ai/x.glb', rendered_image_url: 'https://cdn.tripo3d.ai/x.png' } } }) });
+  ok(done.status === 'ready' && /\.glb$/.test(done.glb), 'a finished Tripo job hands back the .glb');
+  const failed = await readModelTask({ config, taskId: 'x', fetch: async () => json(200, { code: 0, data: { status: 'failed', error: { message: 'bad input' } } }) });
+  ok(failed.status === 'failed' && failed.error === 'bad input', 'a failed Tripo job carries the reason');
+  const refused = await createModelTask({ config, images: [image(1)], fetch: async () => json(200, { code: 2002, message: 'Insufficient credits' }) });
+  ok(refused.ok === false && /Insufficient credits/.test(refused.error), 'a non-zero Tripo code is never read as success');
+  const outOfCredits = await createModelTask({ config, images: [image(1)], fetch: async () => json(402, {}) });
+  ok(outOfCredits.code === 'HTTP_402' && /200 credits/.test(outOfCredits.error), 'and running dry states the free allowance');
+
+  // The finished model says which free service built it, on the public entry.
+  const db = fakeDb();
+  const env = { MESHY_API_KEY: 'k' };
+  let phase = 'create';
+  const fake = async url => {
+    if (phase === 'create') { phase = 'poll'; return json(200, { result: 't-label' }); }
+    if (String(url).includes('/multi-image-to-3d/t-label')) {
+      return json(200, { status: 'SUCCEEDED', model_urls: { glb: 'https://assets.meshy.ai/z.glb' } });
+    }
+    return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(64) };
+  };
+  await advanceModel({ db, ref: 'car:AR7-77', images: [image(1)], env, fetch: fake });
+  const finished = await advanceModel({ db, ref: 'car:AR7-77', env, fetch: fake });
+  ok(finished.ok && /Meshy/.test(finished.entry.source), 'the stored model records the service that made it');
 }
 
 say('\n6) the endpoint: admin-only, and honest when it cannot run');

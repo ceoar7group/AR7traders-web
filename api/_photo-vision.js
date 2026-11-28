@@ -104,14 +104,14 @@ export function cleanIndices(value, count, limit = Infinity) {
  * front, rear, left, right — falling back to the three-quarters when a straight
  * side or end was never photographed.
  */
-export function modelViews(answer, photos) {
+function pickViews(answer, photos) {
   const count = photos.length;
   if (!answer) return [];
   const order = ['front', 'rear', 'left', 'right', 'frontQuarter', 'rearQuarter'];
   const picked = [];
   for (const key of order) {
     const [index] = cleanIndices(answer[key], count);
-    if (index != null && !picked.includes(index)) picked.push(index);
+    if (index != null && !picked.some(p => p.index === index)) picked.push({ index, slot: key });
     if (picked.length >= MODEL_VIEW_LIMIT) break;
   }
   // Fewer than four angles: add whatever else is not a cabin shot, so the
@@ -123,10 +123,25 @@ export function modelViews(answer, photos) {
       ...cleanIndices(answer.cabinPanorama, count)
     ]);
     for (let i = 0; i < count && picked.length < MODEL_VIEW_LIMIT; i++) {
-      if (!picked.includes(i) && !cabin.has(i)) picked.push(i);
+      if (!picked.some(p => p.index === i) && !cabin.has(i)) picked.push({ index: i, slot: 'photo' });
     }
   }
-  return picked.map(i => photos[i]).filter(Boolean);
+  return picked;
+}
+
+export function modelViews(answer, photos) {
+  return pickViews(answer, photos).map(p => photos[p.index]).filter(Boolean);
+}
+
+/**
+ * The same four photographs, but each labelled with what it shows. A provider
+ * that wants named views (Tripo reads front/left/back/right and will not guess
+ * which is which) can then be fed them properly instead of by position.
+ */
+export function modelSlots(answer, photos) {
+  return pickViews(answer, photos)
+    .map(p => ({ slot: p.slot, url: photos[p.index] }))
+    .filter(view => view.url);
 }
 
 /** The cabin set from the same answer. Photographs, and a panorama if there is one. */
@@ -205,6 +220,7 @@ export async function classifyCarPhotos({ photos = [], env = process.env, fetch:
     model: config.model,
     photos: used,
     views: modelViews(answer, used),
+    slots: modelSlots(answer, used),
     cabin: cabinSet(answer, used),
     answer
   };

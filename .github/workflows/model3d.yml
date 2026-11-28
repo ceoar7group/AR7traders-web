@@ -7,8 +7,9 @@ name: 3D walkaround builder
 #   • advances jobs already in flight (free — the credits were spent on create);
 #   • starts reconstructions for published cars that still have none, using the
 #     four views Gemini chooses out of ALL of that car's photographs;
-#   • never past the month's budget (MESHY_MONTHLY_CARS, default 6), because the
-#     Meshy free plan is 200 credits a month at about 20-30 a car.
+#   • never past the month's budget (MODEL3D_MONTHLY_CARS, or the free
+#     allowance of whichever service is keyed: Meshy 100 credits ~ 3 cars,
+#     Tripo 200 credits ~ 6).
 #
 # It authenticates with the GOONET_SYNC_KEY the importer workflow already holds,
 # and `auto` is the only action that key can reach.
@@ -50,8 +51,8 @@ jobs:
           cat /tmp/model3d.json; echo
           if [ "$CODE" = "400" ]; then
             # NO_KEY: nothing is wrong with the deployment, the owner has not
-            # added the free 3D key yet. Say so once, and do not fail the run.
-            echo "::notice::No 3D provider key yet (MESHY_API_KEY). The website keeps showing the photographs."
+            # added a free 3D key yet. Say so once, and do not fail the run.
+            echo "::notice::No 3D provider key yet (MESHY_API_KEY or TRIPO_API_KEY). The website keeps showing the photographs."
             exit 0
           fi
           if [ "$CODE" != "200" ]; then
