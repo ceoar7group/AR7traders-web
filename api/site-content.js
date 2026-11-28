@@ -127,6 +127,7 @@ import { socialStatus, connectPlatform, disconnectPlatform } from './_social.js'
 // the owner can prove it works from the CRM, with the provider's own answer,
 // rather than discovering weeks later that nothing was delivered.
 import { notifyLead, leadRecipients, leadSender, leadProviders } from './leads.js';
+import { model3dConfig, modelRef, readModels, advanceModel } from './_model3d.js';
 // 2026-11-25 (owner: "an AI that generates a separate image for each article —
 // i need free"). Composed server-side with sharp, seeded from the article's own
 // slug: a distinct 1200×630 cover per article, no API key, no quota. The
@@ -748,6 +749,74 @@ export async function articleCoverImage(req, res, injected = {}) {
   }
 }
 
+
+/**
+ * Photo → 3D: ?model3d=status|advance (admin only).
+ *
+ * 2026-11-28 (owner: "i want realistic 3d model of the same cars in the pics").
+ * A real model of the individual car comes from a reconstruction service, not
+ * from a shape we invent. Meshy's free plan does that with no card, so this is
+ * the pipeline: the CRM presses Generate, this creates the task, and each later
+ * press asks the provider and stores the finished .glb in our own bucket.
+ *
+ * Every call is short (create, or poll-and-download), which keeps it inside a
+ * serverless timeout — a reconstruction takes minutes, not seconds.
+ *
+ *   GET  ?model3d=status  — what is configured, and every model we have
+ *   POST ?model3d=advance {kind, ref, images, force}
+ *                         — one step for one listing
+ */
+export async function model3dDispatch(req, res, action, injected = {}) {
+  const db = injected.db || adminClient();
+  const env = injected.env || process.env;
+  let auth;
+  try {
+    auth = injected.getUser ? await injected.getUser(req) : await requireUser(req);
+  } catch (error) {
+    return send(res, error.status || 401, { error: error.message || 'Unauthorized' });
+  }
+  try {
+    await assertSettingsWrite(auth.profile, injected);
+  } catch (error) {
+    return send(res, error.status || 403, { error: error.message || 'Not allowed' });
+  }
+  const config = model3dConfig(env);
+  const fetchImpl = injected.fetch || globalThis.fetch;
+
+  if (action === 'status' && req.method === 'GET') {
+    const models = await readModels(db);
+    const ready = Object.values(models).filter(entry => entry?.status === 'ready').length;
+    return send(res, 200, {
+      ok: true,
+      provider: config ? config.provider : null,
+      keyConfigured: !!config,
+      ready,
+      models,
+      note: config
+        ? 'Meshy free plan: 200 credits a month, about 20-30 per vehicle, no card.'
+        : 'Add MESHY_API_KEY in Vercel to switch this on. The Meshy free plan needs no card: 200 credits a month is roughly six to ten cars.'
+    });
+  }
+
+  if (action === 'advance' && req.method === 'POST') {
+    const body = req.body || {};
+    const ref = modelRef(body.kind || 'car', body.ref || body.stock || body.stock_no);
+    if (!ref) return send(res, 400, { error: 'A stock reference is required (kind + ref).' });
+    if (!config) {
+      return send(res, 400, {
+        error: 'No 3D provider key is set. Add MESHY_API_KEY in Vercel - the Meshy free plan needs no card.',
+        code: 'NO_KEY', provider: null
+      });
+    }
+    const result = await advanceModel({
+      db, ref, images: Array.isArray(body.images) ? body.images : [],
+      env, fetch: fetchImpl, force: !!body.force
+    });
+    return send(res, result.ok ? 200 : 502, { ...result, ref, provider: config.provider });
+  }
+
+  return send(res, 405, { error: 'Method not allowed' });
+}
 
 /** POST ?leadmail=test — send one clearly-labelled test lead to the configured
  *  inbox and report exactly what the provider said. Admin-level (settings.write):
@@ -1403,6 +1472,10 @@ export default async function handler(req, res, injected = {}) {
   // ---- AI Growth agents: ?agents=overview|config|run|approve|execute|cancel|draft
   const agentAction = String(req.query.agents || '');
   if (agentAction) return agentDispatch(req, res, agentAction, injected);
+
+  // ---- Photo → 3D models: ?model3d=status|advance (admin) ----------------
+  const model3dAction = String(req.query.model3d || '');
+  if (model3dAction) return model3dDispatch(req, res, model3dAction, injected);
 
   // ---- Lead e-mail: ?leadmail=status|test (admin) ------------------------
   const leadMailAction = String(req.query.leadmail || '');

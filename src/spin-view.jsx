@@ -23,11 +23,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { spinFrames, spinLabel, PX_PER_FRAME, wrapFrame } from './spin-frames.js';
+import Vehicle3D from './vehicle-3d.jsx';
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 3;
 
-export default function SpinView({ open, onClose, images = [], title = 'Vehicle' }) {
+export default function SpinView({ open, onClose, images = [], title = 'Vehicle', model = null }) {
   const frames = useMemo(() => spinFrames(images), [images]);
   const [index, setIndex] = useState(0);
   const [spinning, setSpinning] = useState(true);
@@ -35,6 +36,10 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
   const [loaded, setLoaded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  // Only a real, finished reconstruction of this car earns a 3D tab. No model,
+  // no tab — the photographs are the car.
+  const hasModel = !!(model && model.glb);
+  const [mode, setMode] = useState('photos');
   const dragRef = useRef(null);
   const tiltRef = useRef(null);
   const inertiaRef = useRef(null);
@@ -80,7 +85,7 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
   useEffect(() => () => { if (inertiaRef.current) cancelAnimationFrame(inertiaRef.current); }, []);
 
   useEffect(() => {
-    if (!open) { setLoaded(false); setSpinning(true); setZoom(1); setOffset({ x: 0, y: 0 }); posRef.current = 0; return undefined; }
+    if (!open) { setLoaded(false); setSpinning(true); setZoom(1); setOffset({ x: 0, y: 0 }); setMode('photos'); posRef.current = 0; return undefined; }
     setLoaded(false);
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); onClose?.(); }
@@ -212,6 +217,21 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
           </div>
           <button type="button" className="spin-close" onClick={onClose} aria-label="Close the 360° walkaround">Close</button>
         </header>
+        {hasModel && (
+          <div className="spin-tabs" role="tablist" aria-label="How to view this vehicle">
+            <button type="button" role="tab" aria-selected={mode === 'photos'} className={mode === 'photos' ? 'active' : ''} onClick={() => setMode('photos')}>
+              Photographs{count ? ` (${count})` : ''}
+            </button>
+            <button type="button" role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
+              3D model
+            </button>
+          </div>
+        )}
+        {hasModel && mode === 'model' ? (
+          <div className="spin-stage spin-stage-3d">
+            <Vehicle3D glb={model.glb} title={title} />
+          </div>
+        ) : (
         <div
           className="spin-stage"
           onPointerDown={onPointerDown}
@@ -242,7 +262,8 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
           {count > 1 && <span className="spin-badge" aria-live="polite"><b>{index + 1}</b> / {count}</span>}
           {!loaded && count ? <span className="spin-loading" aria-hidden="true">Loading frame…</span> : null}
         </div>
-        {count > 1 && (
+        )}
+        {!hasModel || mode === 'photos' ? <>{count > 1 && (
           <label className="spin-scrub">
             <span>Frame <b>{index + 1}</b> of {count}</span>
             <input
@@ -272,7 +293,9 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
         <p className="spin-note">
           {spinLabel(count)} Drag the vehicle{zoom > 1 ? ' to pan' : ', or use the arrow keys'};
           {' '}the wheel zooms.
-        </p>
+        </p></> : (
+          <p className="spin-note">3D model reconstructed from this vehicle&rsquo;s own photographs — drag to orbit it, or switch to Photographs to see the originals.</p>
+        )}
       </div>
     </div>
   );

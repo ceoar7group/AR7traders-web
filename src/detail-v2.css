@@ -1365,3 +1365,59 @@ html[data-theme=dark] .detail-mobile-cta .dmc-enquire {
 }
 @media (prefers-reduced-motion: reduce) { .wa-nudge { animation: none; } }
 
+
+/* 2026-11-28 — the real 3D model tab (src/vehicle-3d.jsx): only shown when this
+   listing actually has a reconstruction of its own photographs. */
+.spin-tabs { display: flex; gap: 6px; margin: 0 0 10px; }
+.spin-tabs button {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(255, 255, 255, .04);
+  color: #cfe9dc;
+  font: 700 12px/1 Manrope, system-ui, sans-serif;
+  letter-spacing: .3px;
+  cursor: pointer;
+}
+.spin-tabs button.active { background: #f0ab42; border-color: #f0ab42; color: #04150d; }
+.spin-tabs button:focus-visible { outline: 2px solid #7ee2b0; outline-offset: 2px; }
+
+.spin-stage-3d {
+  display: block;
+  padding: 0;
+  aspect-ratio: auto;
+  height: clamp(300px, 62vh, 620px);
+  cursor: grab;
+  touch-action: pan-y;
+  background: radial-gradient(120% 90% at 50% 0%, #16352a 0%, #0a1a14 55%, #06120d 100%);
+}
+.spin-stage-3d:active { cursor: grabbing; }
+.spin-stage-3d canvas { display: block; width: 100%; height: 100%; }
+
+.v3d { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.v3d-stage { position: relative; flex: 1 1 auto; min-height: 280px; }
+.v3d-status {
+  position: absolute;
+  inset: auto 0 50% 0;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  font: 600 13px/1.5 Manrope, system-ui, sans-serif;
+  color: #9fc7b3;
+}
+.v3d-error { color: #ffb4a2; }
+.v3d-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 2px 0; }
+.v3d-controls button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(255, 255, 255, .06);
+  color: #cfe9dc;
+  font: 600 11.5px/1 Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}
+.v3d-controls button[aria-pressed="true"] { border-color: #7ee2b0; color: #7ee2b0; }
+.v3d-note { font: 500 11.5px/1.4 Manrope, system-ui, sans-serif; color: #9fc7b3; }
+.v3d-credit { margin: 6px 2px 0; font: 500 11px/1.5 Manrope, system-ui, sans-serif; color: #86a596; }

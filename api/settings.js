@@ -20,6 +20,10 @@ import {validateStockDiscounts} from '../src/stock-discounts.js';
 const PUBLIC_KEYS = [
   'contact_email', 'contact_phone', 'contact_address',
   'whatsapp_number', 'whatsapp_message', 'enquiry_inbox',
+  // 2026-11-28: the public site needs to know which listings have a real 3D
+  // model (a .glb URL in our own storage). Only finished models are published
+  // by api/_model3d.js — status and task ids never reach this payload.
+  'stock_models',
   'exchange_rates', 'exchange_rates_updated',
   // The live campaign, as a JSON string published from the staff-only SEO desk
   // (or by the existing campaign automation). Public on purpose:
@@ -34,7 +38,10 @@ const PUBLIC_KEYS = [
 // Every key the CRM or the importer may write. Unknown keys are rejected so
 // the table cannot be used as an arbitrary storage channel.
 const WRITABLE_KEYS = new Set([
-  ...PUBLIC_KEYS.filter(k => k !== 'exchange_rates_updated'),
+  // stock_models is public-readable but NOT hand-writable: every entry is
+  // written by api/_model3d.js after the provider returned a real .glb, so a
+  // PATCH cannot point the site at a model that does not exist.
+  ...PUBLIC_KEYS.filter(k => k !== 'exchange_rates_updated' && k !== 'stock_models'),
   'base_currency', 'default_customer_currency', 'exchange_rates_updated',
   'promo', 'stock_discounts',
   'goonet_search_url', 'goonet_min_photos', 'goonet_min_year',
