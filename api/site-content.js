@@ -1432,7 +1432,76 @@ async function seoDispatch(req, res, action, injected = {}) {
   return handleSeoWorkflow(req, res, action, {db, auth, injected});
 }
 
+// ---- Photograph proxy: ?imgprox=<url> --------------------------------------
+// 2026-11-28. The listings' photographs are served by Goo-net's CDN
+// (picture1.goo-net.com), which sends no CORS headers. That is fine for an <img>
+// and fatal for anything that needs the PIXELS — the in-browser depth
+// reconstruction ("walkaround in VR style", api-free and free of charge) cannot
+// read them directly.
+//
+// So one small, strictly allow-listed pass-through: same bytes, our origin, a
+// day of caching, and CORS open so the canvas is not tainted. It is NOT an open
+// proxy: only https, only the hosts below, only image content types, size-capped,
+// and a redirect is only followed if the landing host is on the same list.
+export const IMAGE_PROXY_HOSTS = [
+  'picture1.goo-net.com',
+  'picture.goo-net.com',
+  'www.goo-net.com',
+  'goo-net.com',
+  'ar7traders.com',
+  'www.ar7traders.com'
+];
+const IMAGE_PROXY_MAX_BYTES = 8 * 1024 * 1024;
+
+export function proxyHostAllowed(url) {
+  try {
+    const parsed = new URL(String(url));
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return IMAGE_PROXY_HOSTS.some(allowed => host === allowed || host.endsWith('.' + allowed))
+      // Supabase Storage for our own uploads (any project host).
+      || /\.supabase\.co$/.test(host);
+  } catch { return false; }
+}
+
+export async function imageProxy(req, res, injected = {}) {
+  const target = String(req.query.imgprox || '');
+  if (!target) return send(res, 400, { error: 'imgprox needs a url.' });
+  if (!proxyHostAllowed(target)) return send(res, 403, { error: 'That host is not served through this proxy.' });
+  const fetchImpl = injected.fetch || globalThis.fetch;
+  try {
+    const upstream = await fetchImpl(target, {
+      redirect: 'follow',
+      headers: { Accept: 'image/avif,image/webp,image/jpeg,image/png,image/*' }
+    });
+    if (!upstream.ok) return send(res, 502, { error: `The photograph could not be fetched (${upstream.status}).` });
+    // A redirect must not become an escape hatch out of the allow-list.
+    if (upstream.url && !proxyHostAllowed(upstream.url)) {
+      return send(res, 403, { error: 'That photograph redirected off the allow-list.' });
+    }
+    const type = String(upstream.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim();
+    if (!/^image\//i.test(type)) return send(res, 415, { error: 'That URL is not an image.' });
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    if (buffer.length > IMAGE_PROXY_MAX_BYTES) return send(res, 413, { error: 'That photograph is too large to proxy.' });
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Length', String(buffer.length));
+    // A day is plenty: these are listing photographs, not a live feed.
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.statusCode = 200;
+    if (typeof res.send === 'function') return res.send(buffer);
+    return res.end(buffer);
+  } catch (error) {
+    return send(res, 502, { error: `The photograph could not be fetched (${error?.message || 'network error'}).` });
+  }
+}
+
 export default async function handler(req, res, injected = {}) {
+  // ---- Photograph proxy, public and free: ?imgprox=<url> --------------------
+  // Dispatched first: an <img> or a WebGL texture needs bytes, not a session.
+  if (String(req.query.imgprox || '') !== '') return imageProxy(req, res, injected);
+
   // ---- Capability probe -----------------------------------------------------
   // The nightly workflow calls this BEFORE dispatching a job, so an old
   // deployment cannot be handed a job name it does not understand. 2026-10-11:

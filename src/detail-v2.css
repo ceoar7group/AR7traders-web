@@ -1518,3 +1518,55 @@ html[data-theme=dark] .detail-mobile-cta .dmc-enquire {
 }
 @keyframes spin-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .spin-enter-fade { animation: none; } }
+
+/* 2026-11-28 (owner, third pass): "a walkaround like in virtual reality style …
+   and i want you to do it from available pics". The depth walkaround lifts a
+   photograph into real geometry in the visitor's browser — no service, no key. */
+.vdepth { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.vdepth-stage { position: relative; flex: 1 1 auto; min-height: 280px; cursor: grab; touch-action: none; background: #080d0b; }
+.vdepth-stage:active { cursor: grabbing; }
+.vdepth-stage canvas { display: block; width: 100%; height: 100%; }
+.vdepth-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px;
+  text-align: center;
+  background: radial-gradient(90% 80% at 50% 30%, #16352a 0%, #0a1a14 55%, #06120d 100%);
+}
+.vdepth-kicker { margin: 0; font: 700 10.5px/1 Manrope, system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #f0ab42; }
+.vdepth-cover h4 { margin: 2px 0 0; font: 800 19px/1.25 Manrope, system-ui, sans-serif; color: #f2fbf6; }
+.vdepth-intro { margin: 4px 0 0; max-width: 46ch; font: 500 12.5px/1.6 Manrope, system-ui, sans-serif; color: #b6d3c6; }
+.vdepth-cost { margin: 0; max-width: 46ch; font: 500 11px/1.55 Manrope, system-ui, sans-serif; color: #8fb2a2; }
+.vdepth-start {
+  margin-top: 6px;
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 0;
+  background: #f0ab42;
+  color: #04150d;
+  font: 800 12.5px/1 Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}
+.vdepth-start:focus-visible, .vdepth-controls button:focus-visible { outline: 2px solid #7ee2b0; outline-offset: 2px; }
+.vdepth-retry { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.vdepth-link { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.22); background: none; color: #cfe9dc; font: 700 12px/1 Manrope, system-ui, sans-serif; cursor: pointer; }
+.vdepth-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 2px 0; }
+.vdepth-controls button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(255, 255, 255, .06);
+  color: #cfe9dc;
+  font: 600 11.5px/1 Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}
+.vdepth-controls button[aria-pressed="true"] { border-color: #7ee2b0; color: #7ee2b0; }
+.vdepth-note { margin: 8px 2px 0; font: 500 11px/1.55 Manrope, system-ui, sans-serif; color: #9fc7b3; }
