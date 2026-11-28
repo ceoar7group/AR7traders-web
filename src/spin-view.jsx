@@ -1,48 +1,58 @@
 // The 360° walkaround — the dedicated button beside Enlarge on a vehicle page.
 //
 // 2026-11-25 (owner: "add a 3D/4D walkaround / 360° view with its own dedicated
-// button, using the best free AI/tech for it"). Everything on the market that
-// calls itself free for this is one of three things:
+// button, using the best free AI/tech for it").
 //
-//   • a hosted spin service (Sirv, Cloudimage, SpinMe) — free only in a water
-//     marked trial, and it wants the frames uploaded somewhere anyway;
-//   • Google's <model-viewer> — genuinely free, but it needs a .glb model of
-//     each car, which nobody supplies for a used Japanese listing;
-//   • a spin built from the photographs the listing already has — no licence,
-//     no upload, no key, no per-view cost, and it works on the phone in a
-//     buyer's hand today.
+// 2026-11-28 (owner, after seeing a generated 3D car: "not this 3d model is not
+// good, not at all, in 3d model it should show the actual car which pics are
+// attached"). He is right, and the generated car is gone: a shape invented from
+// a body class is not this vehicle, and putting one under a $14,000 listing is
+// a lie the buyer can see. What is here now is the actual car — the listing's
+// own photographs, turned in real time:
 //
-// So: the third. Every listing carries 12–25 studio photographs (galleryFor),
-// which is exactly a spin's frame set. Drag (or swipe, or the arrow keys) to
-// rotate; the frames loop; optional auto-spin; and on a device with an
-// orientation sensor, "tilt to look" turns the phone into the control — the
-// cheap, free version of the VR head-turn people expect.
+//   • drag or swipe to turn it, and it keeps turning when you let go (inertia);
+//   • arrow keys step it, the scrubber jumps to any frame;
+//   • zoom (wheel, pinch or the +/− buttons) and pan while zoomed;
+//   • auto-spin until the buyer takes over, and tilt steering on a phone;
+//   • a frame counter, and honest wording about how many photographs exist.
 //
-// Honesty rules kept here:
-//   • the count says how many real photographs back the spin, because a
-//     three-photo "360°" is a slideshow and the buyer deserves to know;
-//   • nothing is invented: frames are the listing's own images, in order.
+// Turning these photographs into a photo-real 3D mesh needs gaussian splatting
+// or a neural 3D service — metered per car, which this site's free-tier rule
+// forbids. When a listing does carry a generated model, it will be shown here;
+// until then the photographs are the walkaround, because they are the car.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { spinFrames, spinLabel, PX_PER_FRAME } from './spin-frames.js';
-import Walkaround3D from './walkaround-3d.jsx';
+import { createPortal } from 'react-dom';
+import { spinFrames, spinLabel, PX_PER_FRAME, wrapFrame } from './spin-frames.js';
 
-export default function SpinView({ open, onClose, images = [], title = 'Vehicle', car = null }) {
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 3;
+
+export default function SpinView({ open, onClose, images = [], title = 'Vehicle' }) {
   const frames = useMemo(() => spinFrames(images), [images]);
-  // Two ways to look at the same car: its own photographs (real, in order) and
-  // the generated 3D model (proportions and paint, clearly labelled as a model).
-  // Photographs open first — a buyer should meet the actual car, not a stand-in.
-  const [mode, setMode] = useState('photos');
   const [index, setIndex] = useState(0);
   const [spinning, setSpinning] = useState(true);
   const [tilt, setTilt] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef(null);
   const tiltRef = useRef(null);
+  const inertiaRef = useRef(null);
+  const posRef = useRef(0);
+  const zoomRef = useRef(1);
   const count = frames.length;
+  zoomRef.current = zoom;
 
   const step = useCallback(delta => {
     if (!count) return;
-    setIndex(i => ((i + delta) % count + count) % count);
+    posRef.current = wrapFrame(posRef.current + delta, count);
+    setIndex(wrapFrame(Math.round(posRef.current), count));
+  }, [count]);
+
+  const jumpTo = useCallback(position => {
+    if (!count) return;
+    posRef.current = wrapFrame(position, count);
+    setIndex(wrapFrame(Math.round(posRef.current), count));
   }, [count]);
 
   // Auto-spin: a slow, steady rotation until the buyer takes over.
@@ -52,13 +62,32 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
     return () => clearInterval(id);
   }, [open, spinning, count, step]);
 
+  // Inertia: after a flick the vehicle keeps turning and settles, the way a
+  // real turntable does. One rAF chain, cancelled the moment the buyer grabs it.
+  const startInertia = useCallback(velocity => {
+    if (inertiaRef.current) cancelAnimationFrame(inertiaRef.current);
+    let speed = velocity;
+    const run = () => {
+      speed *= 0.92;
+      if (Math.abs(speed) < 0.01 || !count) { inertiaRef.current = null; return; }
+      posRef.current = wrapFrame(posRef.current + speed, count);
+      setIndex(wrapFrame(Math.round(posRef.current), count));
+      inertiaRef.current = requestAnimationFrame(run);
+    };
+    inertiaRef.current = requestAnimationFrame(run);
+  }, [count]);
+
+  useEffect(() => () => { if (inertiaRef.current) cancelAnimationFrame(inertiaRef.current); }, []);
+
   useEffect(() => {
-    if (!open) { setLoaded(false); setSpinning(true); return undefined; }
+    if (!open) { setLoaded(false); setSpinning(true); setZoom(1); setOffset({ x: 0, y: 0 }); posRef.current = 0; return undefined; }
     setLoaded(false);
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); onClose?.(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); setSpinning(false); step(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); setSpinning(false); step(1); }
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom(z => Math.min(ZOOM_MAX, Number((z + 0.25).toFixed(2)))); }
+      else if (e.key === '-') { e.preventDefault(); setZoom(z => Math.max(ZOOM_MIN, Number((z - 0.25).toFixed(2)))); }
     };
     document.addEventListener('keydown', onKey);
     const previous = document.body.style.overflow;
@@ -69,7 +98,7 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
   // Frames are preloaded so a fast drag never shows a blank card.
   useEffect(() => {
     if (!open || !count) return;
-    frames.slice(0, 6).forEach(src => { const img = new Image(); img.decoding = 'async'; img.src = src; });
+    frames.slice(0, 8).forEach(src => { const img = new Image(); img.decoding = 'async'; img.src = src; });
   }, [open, frames, count]);
 
   // Device-orientation steering (opt-in, because iOS asks permission).
@@ -84,7 +113,7 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
       const onTilt = e => {
         const heading = e.alpha ?? 0;
         const next = Math.floor((((heading % 360) + 360) % 360) / 360 * count);
-        if (Number.isFinite(next)) setIndex(next);
+        if (Number.isFinite(next)) jumpTo(next);
       };
       window.addEventListener('deviceorientation', onTilt);
       tiltRef.current = onTilt;
@@ -94,7 +123,7 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
     } catch {
       return false;
     }
-  }, [count]);
+  }, [count, jumpTo]);
 
   useEffect(() => () => {
     if (tiltRef.current) window.removeEventListener('deviceorientation', tiltRef.current);
@@ -103,21 +132,69 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
 
   if (!open) return null;
 
+  const pointers = new Map();
+  let pinch = null;
+
   const onPointerDown = e => {
     setSpinning(false);
-    dragRef.current = { x: e.clientX, index };
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (inertiaRef.current) { cancelAnimationFrame(inertiaRef.current); inertiaRef.current = null; }
+    dragRef.current = { x: e.clientX, y: e.clientY, startOffset: offset, moved: 0 };
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom };
+    }
   };
-  const onPointerMove = e => {
-    if (!dragRef.current || !count) return;
-    const px = e.clientX - dragRef.current.x;
-    if (Math.abs(px) < 6) return;
-    const next = dragRef.current.index - Math.round(px / PX_PER_FRAME);
-    setIndex(((next % count) + count) % count);
-  };
-  const onPointerUp = () => { dragRef.current = null; };
 
-  return (
+  const onPointerMove = e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const next = pinch.zoom * (distance / Math.max(1, pinch.distance));
+      setZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(next.toFixed(2)))));
+      return;
+    }
+    if (!dragRef.current || !count) return;
+    const dx = e.clientX - dragRef.current.x;
+    const dy = e.clientY - dragRef.current.y;
+    dragRef.current.moved = Math.max(dragRef.current.moved, Math.abs(dx) + Math.abs(dy));
+    if (zoomRef.current > 1) {
+      // Zoomed in: the drag pans the photograph instead of turning the car.
+      setOffset({
+        x: Math.max(-1, Math.min(1, dragRef.current.startOffset.x + (dx / 220) / zoomRef.current)),
+        y: Math.max(-1, Math.min(1, dragRef.current.startOffset.y + (dy / 220) / zoomRef.current))
+      });
+      return;
+    }
+    if (Math.abs(dx) < 4) return;
+    posRef.current = wrapFrame(posRef.current - dx / PX_PER_FRAME, count);
+    setIndex(wrapFrame(Math.round(posRef.current), count));
+    dragRef.current.velocity = -dx / PX_PER_FRAME;
+    dragRef.current.x = e.clientX;
+    dragRef.current.y = e.clientY;
+  };
+
+  const onPointerUp = e => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    const velocity = dragRef.current?.velocity || 0;
+    dragRef.current = null;
+    // A flick keeps the vehicle turning; a plain grab just stops it.
+    if (zoom === 1 && Math.abs(velocity) > 0.15) startInertia(velocity);
+  };
+
+  const onWheel = e => {
+    if (!open) return;
+    e.preventDefault();
+    setZoom(z => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number((z + (e.deltaY < 0 ? 0.15 : -0.15)).toFixed(2)))));
+  };
+
+  const resetView = () => { setZoom(1); setOffset({ x: 0, y: 0 }); };
+
+  const overlay = (
     <div
       className="spin-overlay"
       role="dialog"
@@ -135,33 +212,13 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
           </div>
           <button type="button" className="spin-close" onClick={onClose} aria-label="Close the 360° walkaround">Close</button>
         </header>
-        <div className="spin-tabs" role="tablist" aria-label="How to view this vehicle">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'photos'}
-            className={mode === 'photos' ? 'active' : ''}
-            onClick={() => setMode('photos')}
-          >Photographs{count ? ` (${count})` : ''}</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'model'}
-            className={mode === 'model' ? 'active' : ''}
-            onClick={() => setMode('model')}
-          >3D model</button>
-        </div>
-        {mode === 'model' ? (
-          <div className="spin-stage spin-stage-3d">
-            <Walkaround3D car={car || {}} image={frames[0] || null} />
-          </div>
-        ) : (
         <div
           className="spin-stage"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onWheel={onWheel}
           onDoubleClick={() => setSpinning(s => !s)}
         >
           {count ? (
@@ -174,6 +231,10 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
               width="820"
               height="550"
               decoding="async"
+              style={{
+                transform: `scale(${zoom}) translate(${offset.x * 30}%, ${offset.y * 30}%)`,
+                transition: dragRef.current ? 'none' : 'transform 140ms ease-out'
+              }}
             />
           ) : (
             <div className="spin-empty">No photographs on file for this vehicle yet — ask our team for a walkaround video.</div>
@@ -181,23 +242,43 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
           {count > 1 && <span className="spin-badge" aria-live="polite"><b>{index + 1}</b> / {count}</span>}
           {!loaded && count ? <span className="spin-loading" aria-hidden="true">Loading frame…</span> : null}
         </div>
+        {count > 1 && (
+          <label className="spin-scrub">
+            <span>Frame <b>{index + 1}</b> of {count}</span>
+            <input
+              type="range"
+              min="1"
+              max={count}
+              step="1"
+              value={index + 1}
+              aria-label={`Walkaround frame, ${index + 1} of ${count}`}
+              onChange={e => { setSpinning(false); jumpTo(Number(e.target.value) - 1); }}
+            />
+          </label>
         )}
-        {mode === 'photos' && (
         <div className="spin-controls">
           <button type="button" onClick={() => { setSpinning(false); step(-1); }} aria-label="Rotate left">◀</button>
           <button type="button" className="spin-play" onClick={() => setSpinning(s => !s)} aria-pressed={spinning}>
             {spinning ? 'Pause spin' : 'Auto-spin'}
           </button>
           <button type="button" onClick={() => { setSpinning(false); step(1); }} aria-label="Rotate right">▶</button>
+          <button type="button" onClick={() => setZoom(z => Math.min(ZOOM_MAX, Number((z + 0.25).toFixed(2))))} disabled={zoom >= ZOOM_MAX} aria-label="Zoom in">Zoom +</button>
+          <button type="button" onClick={() => setZoom(z => Math.max(ZOOM_MIN, Number((z - 0.25).toFixed(2))))} disabled={zoom <= ZOOM_MIN} aria-label="Zoom out">Zoom −</button>
+          <button type="button" onClick={resetView} disabled={zoom === 1 && !offset.x && !offset.y} aria-label="Reset the view">Reset</button>
           <button type="button" className="spin-tilt" onClick={enableTilt} aria-pressed={tilt} disabled={tilt}>
             {tilt ? 'Tilt steering on' : 'Tilt to look'}
           </button>
         </div>
-        )}
-        {mode === 'photos'
-          ? <p className="spin-note">{spinLabel(count)} Drag the vehicle, or use the arrow keys.</p>
-          : <p className="spin-note">Generated 3D model — proportions from this listing's body class{car?.length ? ' and its own dimensions' : ''}, paint from its colour{car?.col ? ` (${car.col})` : ''}. It is not a photograph of this car; the Photographs tab is.</p>}
+        <p className="spin-note">
+          {spinLabel(count)} Drag the vehicle{zoom > 1 ? ' to pan' : ', or use the arrow keys'};
+          {' '}the wheel zooms.
+        </p>
       </div>
     </div>
   );
+
+  // Portalled to <body>: the overlay is position:fixed, and any ancestor with a
+  // transform or filter would otherwise become its containing block and shrink
+  // it to a card in the corner of the page.
+  return createPortal(overlay, document.body);
 }

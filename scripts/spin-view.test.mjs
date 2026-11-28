@@ -14,7 +14,8 @@ const say = s => process.stdout.write(s + '\n');
 const bad = s => process.stderr.write(s + '\n');
 const ok = (cond, msg) => { if (cond) { pass++; say('  ✓ ' + msg); } else { fail++; bad('  ✗ ' + msg); } };
 
-const { spinFrames, spinLabel, MAX_FRAMES, PX_PER_FRAME } = await import('../src/spin-frames.js');
+const { spinFrames, spinLabel, MAX_FRAMES, PX_PER_FRAME, wrapFrame } = await import('../src/spin-frames.js');
+const { existsSync } = await import('node:fs');
 const { readFileSync } = await import('node:fs');
 
 const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
@@ -43,26 +44,45 @@ say('\n2) the count is stated honestly');
     'a full set is described as a 360° spin, with its real frame count');
 }
 
-say('\n3) free tech only');
+say('\n3) free tech only, and the actual car — not a generated stand-in');
 {
   const view = read('src/spin-view.jsx');
   const frames = read('src/spin-frames.js');
   ok(!/https?:\/\//.test(view) && !/https?:\/\//.test(frames), 'no third-party viewer, CDN or API is called');
   const imports = (view.match(/^import .*$/gm) || []).join('\n');
-  ok(!/babylon|model-viewer|sirv|cloudimage|@google/i.test(imports),
-    'no paid spin service and no hosted viewer — only our own modules are imported');
-  ok(/\nimport Walkaround3D from '\.\/walkaround-3d\.jsx';/.test(imports),
-    'the 3D tab comes from our own module');
-  // three.js is allowed, but ONLY behind a dynamic import in that module: it is
-  // ~170 kB and no visitor should download it to look at a photograph.
-  const three3d = read('src/walkaround-3d.jsx');
-  ok(/await import\('three'\)/.test(three3d) && !/^import .*from 'three'/m.test(three3d),
-    'three.js is fetched lazily, never on first paint');
+  ok(!/three|babylon|model-viewer|sirv|cloudimage|@google/i.test(imports),
+    'no WebGL engine and no paid spin service — three.js is gone entirely');
+  // 2026-11-28: a generated 3D body was shipped for a day and the owner was
+  // right to reject it ("in 3d model it should show the actual car which pics
+  // are attached"). The frame set is the car; there is no invented mesh.
+  const pkg = JSON.parse(read('package.json'));
+  ok(!pkg.dependencies.three, 'and three is not in package.json either');
+  ok(!existsSync(new URL('../src/walkaround-3d.jsx', import.meta.url)) &&
+     !existsSync(new URL('../src/car-model.js', import.meta.url)),
+    'the procedural car model files are deleted, not merely unhooked');
+  ok(!/Generated 3D model|3D model<\/button>/.test(view), 'and the viewer no longer offers a model that is not this car');
   ok(/deviceorientation/.test(view), 'tilt steering uses the phone’s own sensor — free where it exists');
   ok(/requestPermission/.test(view), 'and asks iOS for permission instead of silently doing nothing');
   ok(/ArrowLeft/.test(view) && /ArrowRight/.test(view), 'the arrow keys turn the vehicle');
   ok(/onPointerDown/.test(view) && /onPointerMove/.test(view), 'and so does a drag or a swipe');
   ok(PX_PER_FRAME > 0, 'the drag ratio is a real number, not a magic constant in the component');
+}
+
+say('\n3b) real-time feel: inertia, zoom, pan and a scrubber');
+{
+  const view = read('src/spin-view.jsx');
+  ok(/startInertia/.test(view) && /requestAnimationFrame/.test(view),
+    'a flick keeps the turntable turning, then settles (inertia), on one rAF chain');
+  ok(/cancelAnimationFrame/.test(view), 'and grabbing it again cancels that chain');
+  ok(/function wrapFrame|wrapFrame/.test(read('src/spin-frames.js')),
+    'the fractional position wraps, so spinning past the end continues from the start');
+  ok(wrapFrame(-1, 10) === 9 && wrapFrame(10, 10) === 0 && Math.abs(wrapFrame(3.4, 10) - 3.4) < 1e-9,
+    'wrapFrame handles both directions and keeps fractions');
+  ok(/type="range"/.test(view) && /aria-label=\{`Walkaround frame/.test(view),
+    'a scrubber drives every frame — keyboard and screen-reader reachable, not drag-only');
+  ok(/onWheel/.test(view) && /setZoom/.test(view), 'the wheel and pinch zoom the photograph');
+  ok(/startOffset/.test(view), 'and a drag pans it while zoomed, instead of turning the car');
+  ok(/onDoubleClick/.test(view), 'double-click still toggles the auto-spin');
 }
 
 say('\n4) its own dedicated button, not folded into the gallery');
@@ -78,6 +98,8 @@ say('\n4) its own dedicated button, not folded into the gallery');
   ok(/\.gallery-spin \{/.test(css) && /\.spin-overlay \{/.test(css), 'both the button and the overlay are styled');
   ok(/min-height: 44px/.test(css) || /min-height: 40px/.test(css), 'the controls keep a touch-sized target');
   ok(/position: fixed/.test(css), 'the viewer is a full-screen overlay');
+  ok(/createPortal\(overlay, document\.body\)/.test(read('src/spin-view.jsx')),
+    'the overlay is portalled to <body>, so no ancestor transform can shrink it into a corner');
 }
 
 say('');
