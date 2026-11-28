@@ -24,6 +24,11 @@ const PUBLIC_KEYS = [
   // model (a .glb URL in our own storage). Only finished models are published
   // by api/_model3d.js — status and task ids never reach this payload.
   'stock_models',
+  // 2026-11-28: which photographs of each car are the CABIN ("sit inside the
+  // car"). Public because the detail page needs them; written only by
+  // api/_model3d.js → writeInterior, so an exterior shot can never be moved
+  // inside a customer's cabin by a settings PATCH.
+  'stock_interiors',
   'exchange_rates', 'exchange_rates_updated',
   // The live campaign, as a JSON string published from the staff-only SEO desk
   // (or by the existing campaign automation). Public on purpose:
@@ -41,7 +46,7 @@ const WRITABLE_KEYS = new Set([
   // stock_models is public-readable but NOT hand-writable: every entry is
   // written by api/_model3d.js after the provider returned a real .glb, so a
   // PATCH cannot point the site at a model that does not exist.
-  ...PUBLIC_KEYS.filter(k => k !== 'exchange_rates_updated' && k !== 'stock_models'),
+  ...PUBLIC_KEYS.filter(k => k !== 'exchange_rates_updated' && k !== 'stock_models' && k !== 'stock_interiors'),
   'base_currency', 'default_customer_currency', 'exchange_rates_updated',
   'promo', 'stock_discounts',
   'goonet_search_url', 'goonet_min_photos', 'goonet_min_year',

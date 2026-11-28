@@ -127,7 +127,10 @@ import { socialStatus, connectPlatform, disconnectPlatform } from './_social.js'
 // the owner can prove it works from the CRM, with the provider's own answer,
 // rather than discovering weeks later that nothing was delivered.
 import { notifyLead, leadRecipients, leadSender, leadProviders } from './leads.js';
-import { model3dConfig, modelRef, readModels, advanceModel } from './_model3d.js';
+import {
+  model3dConfig, modelRef, readModels, advanceModel,
+  readInteriors, writeInterior, publicInterior
+} from './_model3d.js';
 // 2026-11-25 (owner: "an AI that generates a separate image for each article —
 // i need free"). Composed server-side with sharp, seeded from the article's own
 // slug: a distinct 1200×630 cover per article, no API key, no quota. The
@@ -765,6 +768,10 @@ export async function articleCoverImage(req, res, injected = {}) {
  *   GET  ?model3d=status  — what is configured, and every model we have
  *   POST ?model3d=advance {kind, ref, images, force}
  *                         — one step for one listing
+ *   GET  ?model3d=interior {ref}
+ *                         — which photographs are this car's cabin (public page)
+ *   POST ?model3d=interior {ref, photos, panorama}
+ *                         — the CRM records the cabin set for one car
  */
 export async function model3dDispatch(req, res, action, injected = {}) {
   const db = injected.db || adminClient();
@@ -813,6 +820,33 @@ export async function model3dDispatch(req, res, action, injected = {}) {
       env, fetch: fetchImpl, force: !!body.force
     });
     return send(res, result.ok ? 200 : 502, { ...result, ref, provider: config.provider });
+  }
+
+  if (action === 'interior') {
+    if (req.method === 'GET') {
+      const interiors = await readInteriors(db);
+      const ref = modelRef(req.query.kind || 'car', req.query.ref);
+      return send(res, 200, { ok: true, interior: ref ? publicInterior(interiors, ref) : null });
+    }
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const ref = modelRef(body.kind || 'car', body.ref || body.stock || body.stock_no);
+      if (!ref) return send(res, 400, { error: 'A stock reference is required (kind + ref).' });
+      try {
+        const interior = await writeInterior(db, ref, {
+          photos: Array.isArray(body.photos) ? body.photos : [],
+          panorama: body.panorama || null
+        });
+        return send(res, 200, {
+          ok: true, ref, interior,
+          note: interior
+            ? 'Saved. The public page will offer "Sit inside" for this car.'
+            : 'Cleared — this car no longer offers a cabin view.'
+        });
+      } catch (error) {
+        return send(res, error.status || 500, { error: error.message || 'The cabin set could not be saved.' });
+      }
+    }
   }
 
   return send(res, 405, { error: 'Method not allowed' });
