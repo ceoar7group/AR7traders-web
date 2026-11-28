@@ -99,7 +99,8 @@ say('\n4) its own dedicated button, not folded into the gallery');
 {
   const page = read('src/inner-page.jsx');
   ok(/className="gallery-spin"/.test(page), 'the vehicle page has a dedicated 360° button');
-  ok(/<Rotate3d\/> 360° view/.test(page), 'labelled "360° view" with a rotation icon');
+  ok(/<Rotate3d\/> 360° \/ 3D tour/.test(page),
+    'labelled "360° / 3D tour" with a rotation icon — the 3D walkaround is discoverable, not hidden');
   ok(/const \[spinOpen, setSpinOpen\] = useState\(false\)/.test(page),
     'and its own state, so opening the spin never opens the zoom lightbox');
   ok(/spinOpen && <SpinView/.test(page), 'the viewer is mounted by that state alone');

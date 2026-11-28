@@ -30,6 +30,7 @@ import { spinFrames, spinLabel, PX_PER_FRAME, wrapFrame } from './spin-frames.js
 import { cabinFor } from './cockpit.js';
 import Vehicle3D from './vehicle-3d.jsx';
 import VehicleCockpit from './vehicle-cockpit.jsx';
+import DepthView from './depth-view.jsx';
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 3;
@@ -44,8 +45,13 @@ export default function SpinView({
   const [loaded, setLoaded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
-  // Only a real, finished reconstruction of this car earns a 3D tab, and only
-  // this car's own cabin photographs earn "Sit inside". No cabin photos, no tab.
+  // Every listing can be walked in 3D from the photographs it already has
+  // (2026-11-28, third pass: "i want you to do it from available pics"). The
+  // depth view needs no key, no service and no CRM work; a real .glb, when one
+  // exists, is offered as a second, fuller option.
+  const hasDepth = frames.length > 0;
+  // Only a real, finished reconstruction of this car earns a 3D model tab, and
+  // only this car's own cabin photographs earn "Sit inside".
   const hasModel = !!(model && model.glb);
   const cabin = useMemo(() => cabinFor({ images, tagged: interior }), [images, interior]);
   const hasCabin = !!(cabin.panorama || cabin.photos.length);
@@ -236,7 +242,8 @@ export default function SpinView({
   const resetView = () => { setZoom(1); setOffset({ x: 0, y: 0 }); };
 
   const heading = mode === 'inside' ? 'Sitting inside the car'
-    : mode === 'model' ? 'Walkaround' : '360° photographs';
+    : mode === 'model' ? 'The whole car in 3D'
+      : mode === 'depth' ? '3D walkaround' : '360° photographs';
 
   const overlay = (
     <div
@@ -257,21 +264,34 @@ export default function SpinView({
           <button type="button" className="spin-close" onClick={onClose} aria-label="Close the 360° view">Close</button>
         </header>
 
-        {(hasModel || hasCabin) && (
-          <div className="spin-tabs" role="tablist" aria-label="How to view this vehicle">
-            <button type="button" role="tab" aria-selected={mode === 'photos'} className={mode === 'photos' ? 'active' : ''} onClick={() => setMode('photos')}>
-              Photographs{count ? ` (${count})` : ''}
+        <div className="spin-tabs" role="tablist" aria-label="How to view this vehicle">
+          <button type="button" role="tab" aria-selected={mode === 'photos'} className={mode === 'photos' ? 'active' : ''} onClick={() => setMode('photos')}>
+            Photographs{count ? ` (${count})` : ''}
+          </button>
+          {hasDepth && (
+            <button type="button" role="tab" aria-selected={mode === 'depth'} className={mode === 'depth' ? 'active' : ''} onClick={() => setMode('depth')}>
+              3D walkaround
             </button>
-            {hasModel && (
-              <button type="button" role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
-                Walk around
-              </button>
-            )}
-            {hasCabin && (
-              <button type="button" role="tab" aria-selected={mode === 'inside'} className={mode === 'inside' ? 'active' : ''} onClick={enterCabin}>
-                Sit inside
-              </button>
-            )}
+          )}
+          {hasModel && (
+            <button type="button" role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
+              Full 3D model
+            </button>
+          )}
+          {hasCabin && (
+            <button type="button" role="tab" aria-selected={mode === 'inside'} className={mode === 'inside' ? 'active' : ''} onClick={enterCabin}>
+              Sit inside
+            </button>
+          )}
+        </div>
+
+        {mode === 'depth' && hasDepth && (
+          <div className="spin-stage spin-stage-3d">
+            <DepthView
+              photo={frames[0]}
+              title={title}
+              onPhotographs={() => setMode('photos')}
+            />
           </div>
         )}
 
@@ -299,7 +319,7 @@ export default function SpinView({
           </div>
         )}
 
-        {(mode === 'photos' || (!hasModel && !hasCabin)) && (
+        {mode === 'photos' && (
           <>
             <div
               className="spin-stage"
@@ -361,7 +381,8 @@ export default function SpinView({
             <p className="spin-note">
               {spinLabel(count)} Drag the vehicle{zoom > 1 ? ' to pan' : ', or use the arrow keys'};
               {' '}the wheel zooms.
-              {hasModel ? ' The Walk around tab puts you beside this car at eye height.' : ''}
+              {' '}The <b>3D walkaround</b> lifts one of these photographs into real depth, in your browser.
+              {hasModel ? ' The Full 3D model tab puts you beside this car at eye height.' : ''}
               {hasCabin ? ' Sit inside puts you in the driver’s seat, looking out.' : ' Ask us for cabin photographs and you can sit inside this one.'}
             </p>
           </>
