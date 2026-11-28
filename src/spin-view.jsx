@@ -1,34 +1,42 @@
-// The 360° walkaround — the dedicated button beside Enlarge on a vehicle page.
+// The 360° experience — the dedicated button beside Enlarge on a vehicle page.
 //
 // 2026-11-25 (owner: "add a 3D/4D walkaround / 360° view with its own dedicated
 // button, using the best free AI/tech for it").
 //
 // 2026-11-28 (owner, after seeing a generated 3D car: "not this 3d model is not
 // good, not at all, in 3d model it should show the actual car which pics are
-// attached"). He is right, and the generated car is gone: a shape invented from
-// a body class is not this vehicle, and putting one under a $14,000 listing is
-// a lie the buyer can see. What is here now is the actual car — the listing's
-// own photographs, turned in real time:
+// attached"). He was right, and the invented body is gone.
 //
-//   • drag or swipe to turn it, and it keeps turning when you let go (inertia);
-//   • arrow keys step it, the scrubber jumps to any frame;
-//   • zoom (wheel, pinch or the +/− buttons) and pan while zoomed;
-//   • auto-spin until the buyer takes over, and tilt steering on a phone;
-//   • a frame counter, and honest wording about how many photographs exist.
+// 2026-11-28, second pass — what he actually wanted, in his words: "complete
+// experience of the car like he can rotate tilt or even sit inside the car and
+// view like he is sitting himself in real like a realistic car experience on
+// web, from 360 all i want was that, not some random 360 views".
 //
-// Turning these photographs into a photo-real 3D mesh needs gaussian splatting
-// or a neural 3D service — metered per car, which this site's free-tier rule
-// forbids. When a listing does carry a generated model, it will be shown here;
-// until then the photographs are the walkaround, because they are the car.
+// So there are three ways to be with this car, all of them this car:
+//
+//   PHOTOGRAPHS — the listing's own photographs, turned in real time (drag,
+//                 inertia, zoom, pan, scrubber, tilt steering, keyboard).
+//   3D MODEL    — the reconstruction of this car: walk around it at eye height,
+//                 or orbit it. Ends at the door with "Sit inside".
+//   SIT INSIDE  — the seated cabin view: this car's own cabin photographs
+//                 wrapped around the driver's seat, or a true 360° interior
+//                 panorama on the inside of a sphere. Look around, tilt, lean in.
+//
+// Nothing here invents a car or a cabin. A tab only exists when the thing behind
+// it exists, and the notes say exactly what the buyer is looking at.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { spinFrames, spinLabel, PX_PER_FRAME, wrapFrame } from './spin-frames.js';
+import { cabinFor } from './cockpit.js';
 import Vehicle3D from './vehicle-3d.jsx';
+import VehicleCockpit from './vehicle-cockpit.jsx';
 
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 3;
 
-export default function SpinView({ open, onClose, images = [], title = 'Vehicle', model = null }) {
+export default function SpinView({
+  open, onClose, images = [], title = 'Vehicle', model = null, interior = null, steering = ''
+}) {
   const frames = useMemo(() => spinFrames(images), [images]);
   const [index, setIndex] = useState(0);
   const [spinning, setSpinning] = useState(true);
@@ -36,15 +44,19 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
   const [loaded, setLoaded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
-  // Only a real, finished reconstruction of this car earns a 3D tab. No model,
-  // no tab — the photographs are the car.
+  // Only a real, finished reconstruction of this car earns a 3D tab, and only
+  // this car's own cabin photographs earn "Sit inside". No cabin photos, no tab.
   const hasModel = !!(model && model.glb);
+  const cabin = useMemo(() => cabinFor({ images, tagged: interior }), [images, interior]);
+  const hasCabin = !!(cabin.panorama || cabin.photos.length);
   const [mode, setMode] = useState('photos');
+  const [entering, setEntering] = useState(false);
   const dragRef = useRef(null);
   const tiltRef = useRef(null);
   const inertiaRef = useRef(null);
   const posRef = useRef(0);
   const zoomRef = useRef(1);
+  const enterTimer = useRef(null);
   const count = frames.length;
   zoomRef.current = zoom;
 
@@ -60,12 +72,31 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
     setIndex(wrapFrame(Math.round(posRef.current), count));
   }, [count]);
 
+  // Getting in and out of the car is a step, not a tab switch: a short fade
+  // says "you are moving into the cabin" instead of teleporting the buyer.
+  const enterCabin = useCallback(() => {
+    setEntering('in');
+    clearTimeout(enterTimer.current);
+    enterTimer.current = setTimeout(() => { setMode('inside'); setEntering(false); }, 420);
+  }, []);
+
+  const leaveCabin = useCallback(() => {
+    setEntering('out');
+    clearTimeout(enterTimer.current);
+    enterTimer.current = setTimeout(() => {
+      setMode(hasModel ? 'model' : 'photos');
+      setEntering(false);
+    }, 320);
+  }, [hasModel]);
+
+  useEffect(() => () => clearTimeout(enterTimer.current), []);
+
   // Auto-spin: a slow, steady rotation until the buyer takes over.
   useEffect(() => {
-    if (!open || !spinning || count < 2) return undefined;
+    if (!open || !spinning || count < 2 || mode !== 'photos') return undefined;
     const id = setInterval(() => step(1), 260);
     return () => clearInterval(id);
-  }, [open, spinning, count, step]);
+  }, [open, spinning, count, step, mode]);
 
   // Inertia: after a flick the vehicle keeps turning and settles, the way a
   // real turntable does. One rAF chain, cancelled the moment the buyer grabs it.
@@ -85,10 +116,15 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
   useEffect(() => () => { if (inertiaRef.current) cancelAnimationFrame(inertiaRef.current); }, []);
 
   useEffect(() => {
-    if (!open) { setLoaded(false); setSpinning(true); setZoom(1); setOffset({ x: 0, y: 0 }); setMode('photos'); posRef.current = 0; return undefined; }
+    if (!open) {
+      setLoaded(false); setSpinning(true); setZoom(1); setOffset({ x: 0, y: 0 });
+      setMode('photos'); setEntering(false); posRef.current = 0;
+      return undefined;
+    }
     setLoaded(false);
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); onClose?.(); }
+      else if (mode !== 'photos') return;
       else if (e.key === 'ArrowLeft') { e.preventDefault(); setSpinning(false); step(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); setSpinning(false); step(1); }
       else if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom(z => Math.min(ZOOM_MAX, Number((z + 0.25).toFixed(2)))); }
@@ -98,7 +134,7 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
-  }, [open, onClose, step]);
+  }, [open, onClose, step, mode]);
 
   // Frames are preloaded so a fast drag never shows a blank card.
   useEffect(() => {
@@ -199,102 +235,142 @@ export default function SpinView({ open, onClose, images = [], title = 'Vehicle'
 
   const resetView = () => { setZoom(1); setOffset({ x: 0, y: 0 }); };
 
+  const heading = mode === 'inside' ? 'Sitting inside the car'
+    : mode === 'model' ? 'Walkaround' : '360° photographs';
+
   const overlay = (
     <div
       className="spin-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={`360° walkaround — ${title}`}
+      aria-label={`360° vehicle experience — ${title}`}
       tabIndex={-1}
       onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose?.(); } }}
       onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}
     >
-      <div className="spin-card">
+      <div className={`spin-card ${entering ? 'is-entering' : ''}`}>
         <header className="spin-head">
           <div>
-            <b>360° walkaround</b>
+            <b>{heading}</b>
             <small>{title}</small>
           </div>
-          <button type="button" className="spin-close" onClick={onClose} aria-label="Close the 360° walkaround">Close</button>
+          <button type="button" className="spin-close" onClick={onClose} aria-label="Close the 360° view">Close</button>
         </header>
-        {hasModel && (
+
+        {(hasModel || hasCabin) && (
           <div className="spin-tabs" role="tablist" aria-label="How to view this vehicle">
             <button type="button" role="tab" aria-selected={mode === 'photos'} className={mode === 'photos' ? 'active' : ''} onClick={() => setMode('photos')}>
               Photographs{count ? ` (${count})` : ''}
             </button>
-            <button type="button" role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
-              3D model
-            </button>
+            {hasModel && (
+              <button type="button" role="tab" aria-selected={mode === 'model'} className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
+                Walk around
+              </button>
+            )}
+            {hasCabin && (
+              <button type="button" role="tab" aria-selected={mode === 'inside'} className={mode === 'inside' ? 'active' : ''} onClick={enterCabin}>
+                Sit inside
+              </button>
+            )}
           </div>
         )}
-        {hasModel && mode === 'model' ? (
+
+        {mode === 'model' && hasModel && (
           <div className="spin-stage spin-stage-3d">
-            <Vehicle3D glb={model.glb} title={title} />
+            <Vehicle3D
+              glb={model.glb}
+              title={title}
+              onSitInside={hasCabin ? enterCabin : null}
+              sitInsideLabel={`Sit inside${cabin.panorama ? ' — 360° cabin' : ''}`}
+            />
           </div>
-        ) : (
-        <div
-          className="spin-stage"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onWheel={onWheel}
-          onDoubleClick={() => setSpinning(s => !s)}
-        >
-          {count ? (
-            <img
-              src={frames[index]}
-              alt={`${title} — 360° view, frame ${index + 1} of ${count}`}
-              draggable="false"
-              onLoad={() => setLoaded(true)}
-              onError={() => setLoaded(false)}
-              width="820"
-              height="550"
-              decoding="async"
-              style={{
-                transform: `scale(${zoom}) translate(${offset.x * 30}%, ${offset.y * 30}%)`,
-                transition: dragRef.current ? 'none' : 'transform 140ms ease-out'
-              }}
-            />
-          ) : (
-            <div className="spin-empty">No photographs on file for this vehicle yet — ask our team for a walkaround video.</div>
-          )}
-          {count > 1 && <span className="spin-badge" aria-live="polite"><b>{index + 1}</b> / {count}</span>}
-          {!loaded && count ? <span className="spin-loading" aria-hidden="true">Loading frame…</span> : null}
-        </div>
         )}
-        {!hasModel || mode === 'photos' ? <>{count > 1 && (
-          <label className="spin-scrub">
-            <span>Frame <b>{index + 1}</b> of {count}</span>
-            <input
-              type="range"
-              min="1"
-              max={count}
-              step="1"
-              value={index + 1}
-              aria-label={`Walkaround frame, ${index + 1} of ${count}`}
-              onChange={e => { setSpinning(false); jumpTo(Number(e.target.value) - 1); }}
+
+        {mode === 'inside' && hasCabin && (
+          <div className="spin-stage spin-stage-3d">
+            <VehicleCockpit
+              photos={cabin.photos}
+              panorama={cabin.panorama}
+              steering={steering}
+              title={title}
+              labelled={cabin.tagged}
+              onExit={leaveCabin}
             />
-          </label>
+          </div>
         )}
-        <div className="spin-controls">
-          <button type="button" onClick={() => { setSpinning(false); step(-1); }} aria-label="Rotate left">◀</button>
-          <button type="button" className="spin-play" onClick={() => setSpinning(s => !s)} aria-pressed={spinning}>
-            {spinning ? 'Pause spin' : 'Auto-spin'}
-          </button>
-          <button type="button" onClick={() => { setSpinning(false); step(1); }} aria-label="Rotate right">▶</button>
-          <button type="button" onClick={() => setZoom(z => Math.min(ZOOM_MAX, Number((z + 0.25).toFixed(2))))} disabled={zoom >= ZOOM_MAX} aria-label="Zoom in">Zoom +</button>
-          <button type="button" onClick={() => setZoom(z => Math.max(ZOOM_MIN, Number((z - 0.25).toFixed(2))))} disabled={zoom <= ZOOM_MIN} aria-label="Zoom out">Zoom −</button>
-          <button type="button" onClick={resetView} disabled={zoom === 1 && !offset.x && !offset.y} aria-label="Reset the view">Reset</button>
-          <button type="button" className="spin-tilt" onClick={enableTilt} aria-pressed={tilt} disabled={tilt}>
-            {tilt ? 'Tilt steering on' : 'Tilt to look'}
-          </button>
-        </div>
-        <p className="spin-note">
-          {spinLabel(count)} Drag the vehicle{zoom > 1 ? ' to pan' : ', or use the arrow keys'};
-          {' '}the wheel zooms.
-        </p></> : (
-          <p className="spin-note">3D model reconstructed from this vehicle&rsquo;s own photographs — drag to orbit it, or switch to Photographs to see the originals.</p>
+
+        {(mode === 'photos' || (!hasModel && !hasCabin)) && (
+          <>
+            <div
+              className="spin-stage"
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              onWheel={onWheel}
+              onDoubleClick={() => setSpinning(s => !s)}
+            >
+              {count ? (
+                <img
+                  src={frames[index]}
+                  alt={`${title} — 360° view, frame ${index + 1} of ${count}`}
+                  draggable="false"
+                  onLoad={() => setLoaded(true)}
+                  onError={() => setLoaded(false)}
+                  width="820"
+                  height="550"
+                  decoding="async"
+                  style={{
+                    transform: `scale(${zoom}) translate(${offset.x * 30}%, ${offset.y * 30}%)`,
+                    transition: dragRef.current ? 'none' : 'transform 140ms ease-out'
+                  }}
+                />
+              ) : (
+                <div className="spin-empty">No photographs on file for this vehicle yet — ask our team for a walkaround video.</div>
+              )}
+              {count > 1 && <span className="spin-badge" aria-live="polite"><b>{index + 1}</b> / {count}</span>}
+              {!loaded && count ? <span className="spin-loading" aria-hidden="true">Loading frame…</span> : null}
+            </div>
+            {count > 1 && (
+              <label className="spin-scrub">
+                <span>Frame <b>{index + 1}</b> of {count}</span>
+                <input
+                  type="range"
+                  min="1"
+                  max={count}
+                  step="1"
+                  value={index + 1}
+                  aria-label={`Walkaround frame, ${index + 1} of ${count}`}
+                  onChange={e => { setSpinning(false); jumpTo(Number(e.target.value) - 1); }}
+                />
+              </label>
+            )}
+            <div className="spin-controls">
+              <button type="button" onClick={() => { setSpinning(false); step(-1); }} aria-label="Rotate left">◀</button>
+              <button type="button" className="spin-play" onClick={() => setSpinning(s => !s)} aria-pressed={spinning}>
+                {spinning ? 'Pause spin' : 'Auto-spin'}
+              </button>
+              <button type="button" onClick={() => { setSpinning(false); step(1); }} aria-label="Rotate right">▶</button>
+              <button type="button" onClick={() => setZoom(z => Math.min(ZOOM_MAX, Number((z + 0.25).toFixed(2))))} disabled={zoom >= ZOOM_MAX} aria-label="Zoom in">Zoom +</button>
+              <button type="button" onClick={() => setZoom(z => Math.max(ZOOM_MIN, Number((z - 0.25).toFixed(2))))} disabled={zoom <= ZOOM_MIN} aria-label="Zoom out">Zoom −</button>
+              <button type="button" onClick={resetView} disabled={zoom === 1 && !offset.x && !offset.y} aria-label="Reset the view">Reset</button>
+              <button type="button" className="spin-tilt" onClick={enableTilt} aria-pressed={tilt} disabled={tilt}>
+                {tilt ? 'Tilt steering on' : 'Tilt to look'}
+              </button>
+            </div>
+            <p className="spin-note">
+              {spinLabel(count)} Drag the vehicle{zoom > 1 ? ' to pan' : ', or use the arrow keys'};
+              {' '}the wheel zooms.
+              {hasModel ? ' The Walk around tab puts you beside this car at eye height.' : ''}
+              {hasCabin ? ' Sit inside puts you in the driver’s seat, looking out.' : ' Ask us for cabin photographs and you can sit inside this one.'}
+            </p>
+          </>
+        )}
+
+        {entering && (
+          <div className="spin-enter-fade" aria-live="polite">
+            {entering === 'in' ? 'Stepping into the cabin…' : 'Getting out…'}
+          </div>
         )}
       </div>
     </div>

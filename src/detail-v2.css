@@ -1421,3 +1421,100 @@ html[data-theme=dark] .detail-mobile-cta .dmc-enquire {
 .v3d-controls button[aria-pressed="true"] { border-color: #7ee2b0; color: #7ee2b0; }
 .v3d-note { font: 500 11.5px/1.4 Manrope, system-ui, sans-serif; color: #9fc7b3; }
 .v3d-credit { margin: 6px 2px 0; font: 500 11px/1.5 Manrope, system-ui, sans-serif; color: #86a596; }
+
+/* 2026-11-28 (owner: "complete experience of the car … rotate tilt or even sit
+   inside the car and view like he is sitting himself in real"). The exterior
+   viewer became a first-person walkaround, and the cabin viewer puts the buyer
+   in the driver's seat. Both stay inside the existing overlay. */
+.v3d-stage.is-walk { cursor: grab; }
+.v3d-stage:focus-visible { outline: 2px solid #7ee2b0; outline-offset: -2px; }
+.v3d-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .5);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35);
+  pointer-events: none;
+}
+.v3d-modes { display: flex; gap: 6px; padding: 10px 2px 0; }
+.v3d-modes button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(255, 255, 255, .04);
+  color: #b7d6c8;
+  font: 600 11.5px/1 Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}
+.v3d-modes button.active { background: #f0ab42; border-color: #f0ab42; color: #04150d; }
+.v3d-controls .v3d-sit { border-color: #f0ab42; color: #f8c877; }
+
+/* Seated cabin view */
+.vcabin { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.vcabin-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 280px;
+  cursor: grab;
+  touch-action: none;
+  background: #0a0d0c;
+  outline: none;
+}
+.vcabin-stage:active { cursor: grabbing; }
+.vcabin-stage:focus-visible { outline: 2px solid #7ee2b0; outline-offset: -2px; }
+.vcabin-stage canvas { display: block; width: 100%; height: 100%; }
+.vcabin-status {
+  position: absolute;
+  inset: auto 0 50% 0;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  font: 600 13px/1.5 Manrope, system-ui, sans-serif;
+  color: #9fc7b3;
+}
+.vcabin-error { color: #ffb4a2; }
+/* A soft dark frame at the edges: the buyer is looking through a windscreen,
+   not at a flat picture. Pure vignette — no drawn dashboard, nothing invented. */
+.vcabin-aperture {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 45%, transparent 52%, rgba(4, 10, 8, .72) 100%);
+}
+.vcabin-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 2px 0; }
+.vcabin-controls button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(255, 255, 255, .06);
+  color: #cfe9dc;
+  font: 600 11.5px/1 Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}
+.vcabin-controls button[aria-pressed="true"] { border-color: #7ee2b0; color: #7ee2b0; }
+.vcabin-controls .vcabin-exit { border-color: #f0ab42; color: #f8c877; margin-left: auto; }
+.vcabin-note { margin: 8px 2px 0; font: 500 11px/1.55 Manrope, system-ui, sans-serif; color: #9fc7b3; }
+
+/* Getting in and out is a step through the door, not a tab switch */
+.spin-card { position: relative; }
+.spin-enter-fade {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 12, 9, .82);
+  color: #f8c877;
+  font: 700 13px/1.4 Manrope, system-ui, sans-serif;
+  letter-spacing: .3px;
+  animation: spin-enter .42s ease-out both;
+  pointer-events: none;
+  border-radius: inherit;
+}
+@keyframes spin-enter { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .spin-enter-fade { animation: none; } }

@@ -247,3 +247,91 @@ export async function advanceModel({ db, ref, images, env = process.env, fetch: 
   await writeModel(db, ref, entry);
   return { ok: true, entry, pending: true };
 }
+
+// ---------------------------------------------------------------------------
+// Cabin photographs — "sit inside the car" (owner, 2026-11-28: "even sit inside
+// the car and view like he is sitting himself in real like a realistic car
+// experience on web").
+//
+// The exterior .glb above is a reconstruction of the OUTSIDE. It has no
+// dashboard, and a photogrammetry shell has nothing to sit in — so the cabin is
+// shown from the car's own interior photographs (or, best of all, a 360°
+// panorama the owner shoots on a phone for nothing).
+//
+// Which photographs are cabin photographs is a fact about this car, not a guess
+// the browser can make reliably. The CRM records it here:
+//
+//   site_settings.stock_interiors = { "car:<stock ref>": {photos:[url], panorama, at} }
+//
+// Public-readable (the page needs it), and like stock_models it is NOT in the
+// settings API's writable keys: only this module writes it, so a stray PATCH
+// cannot put an exterior shot inside a customer's cabin.
+export const INTERIOR_SETTING = 'stock_interiors';
+export const MAX_CABIN_PHOTOS = 9;
+
+const usableUrl = value => {
+  const src = String(value ?? '').trim();
+  if (!src) return null;
+  // Millions of base64 characters inside a settings row is not a photograph.
+  if (/^(data|blob):/i.test(src)) return null;
+  if (/^https?:\/\//i.test(src) || src.startsWith('/')) return src;
+  return null;
+};
+
+export function parseInteriors(value) {
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value || '{}') : value;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
+}
+
+/** What the CRM sent, made safe: real URLs only, bounded, de-duplicated. */
+export function sanitiseInterior({ photos = [], panorama = null, at = null } = {}) {
+  const list = (Array.isArray(photos) ? photos : [])
+    .map(usableUrl)
+    .filter(Boolean);
+  const pano = usableUrl(panorama);
+  const unique = [...new Set(pano ? [pano, ...list] : list)].slice(0, MAX_CABIN_PHOTOS);
+  return {
+    photos: unique,
+    panorama: pano && unique.includes(pano) ? pano : null,
+    at: at || new Date().toISOString()
+  };
+}
+
+/** Only what the public page may see: photographs, and whether one is a pano.
+ *  No staff notes, and never an entry for a car with nothing tagged. */
+export function publicInterior(interiors, ref) {
+  const entry = interiors?.[ref];
+  if (!entry) return null;
+  const photos = (Array.isArray(entry.photos) ? entry.photos : []).map(usableUrl).filter(Boolean);
+  const panorama = usableUrl(entry.panorama);
+  if (!photos.length && !panorama) return null;
+  return { photos, panorama: panorama || null, at: entry.at || null };
+}
+
+export async function readInteriors(db) {
+  const { data } = await db.from('site_settings').select('key,value').eq('key', INTERIOR_SETTING);
+  const row = Array.isArray(data) ? data[0] : data;
+  return parseInteriors(row?.value);
+}
+
+/** Save one car's cabin photographs, leaving every other car alone. */
+export async function writeInterior(db, ref, interior) {
+  if (!ref) throw Object.assign(new Error('A stock reference is required.'), { status: 400 });
+  const interiors = await readInteriors(db);
+  const clean = sanitiseInterior({ ...interior, ref });
+  if (!clean.photos.length) delete interiors[ref];
+  else interiors[ref] = clean;
+  const refs = Object.keys(interiors);
+  if (refs.length > 400) {
+    const sorted = refs.sort((a, b) => String(interiors[a]?.at || '').localeCompare(String(interiors[b]?.at || '')));
+    for (const old of sorted.slice(0, refs.length - 400)) delete interiors[old];
+  }
+  const { error } = await db.from('site_settings').upsert(
+    { key: INTERIOR_SETTING, value: JSON.stringify(interiors), updated_at: new Date().toISOString() },
+    { onConflict: 'key' }
+  );
+  if (error) throw Object.assign(new Error(error.message), { status: 500 });
+  return publicInterior(interiors, ref);
+}

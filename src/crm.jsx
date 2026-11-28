@@ -24,6 +24,10 @@ import GrowthHub from './growth-hub.jsx';
 import { MACHINES, MACHINE_TYPES, listPriceUSD, machineYearText } from './machinery-data.js';
 import { buildDiscountStockRows } from './stock-discount-catalogue.js';
 import { RIGHTS } from './machinery-source.js';
+// 2026-11-28: the two cards in the vehicle photo editor — photo → 3D, and which
+// photographs are the cabin ("sit inside the car").
+import CrmModel3D from './crm-model3d.jsx';
+import CrmCabin from './crm-cabin.jsx';
 
 /** How many candidates one scraper run may return to the desk. */
 export const SCRAPER_RUN_LIMIT = 24;
@@ -4954,6 +4958,16 @@ export function VehiclePhotoManager({ entity, row, token = null, onClose, onSave
               </div>
             )}
           </section>
+
+          {/* Which photographs are the cabin ("sit inside the car"), and the
+              free phone-panorama route to the best version of it. */}
+          {entity !== 'machinery' && (
+            <CrmCabin
+              token={token}
+              stock={row.stock_no || row.goonet_id || row.id}
+              photos={photos}
+            />
+          )}
 
           {/* Photo → 3D (2026-11-28). Only vehicles: a machine has no
               photographs on a public URL to reconstruct from. */}
