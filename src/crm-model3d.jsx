@@ -10,7 +10,17 @@
 //
 // Flow: Generate → the server creates the task (one short request) → this card
 // asks again every 12 s → when the model is ready the server downloads it into
-// our own storage and the public 360° view gains a "3D model" tab.
+// our own storage and the public 3D walkaround becomes real.
+//
+// 2026-11-29 (owner: "its not combining all images to build a complete car 3d
+// walkaround"). The card no longer sends "whatever four photos are first": it
+// sends none, and the server looks at every photograph of the car (Gemini, the
+// key the article desk already uses) to choose the four that show the whole
+// vehicle — front, rear and both sides — and at the same time marks the cabin
+// photographs so "Sit inside" appears by itself.
+//
+// "Build 3D for every car" is the same pipeline for the whole published garage,
+// budgeted per month, because a model that exists on one car is not a feature.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const POLL_MS = 12000;
@@ -55,9 +65,12 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
     setBusy(true);
     setNote('');
     try {
-      const data = await call(token, 'advance', { kind: 'car', ref: stock, images, force });
+      // No image list on purpose: the server reads ALL of this car's
+      // photographs and picks the four that show the whole car.
+      const data = await call(token, 'advance', { kind: 'car', ref: stock, images: [], force });
       setState(prev => ({ ...prev, entry: data.entry || prev.entry, keyConfigured: true }));
-      if (data.pending) setNote('Meshy is reconstructing the car — this page will check again on its own.');
+      if (data.chosen?.length) setNote(`Reconstructing from ${data.chosen.length} views chosen out of all ${images.length || 'the'} photographs.`);
+      if (data.pending) setNote(prev => prev || 'Meshy is reconstructing the car — this page will check again on its own.');
       if (data.entry?.status === 'ready') setNote('Model ready — the 360° view on the website now has a 3D tab for this vehicle.');
       if (data.code === 'PROVIDER_FAILED') setNote(data.error || 'Meshy could not reconstruct this vehicle.');
     } catch (error) {
@@ -65,7 +78,7 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
     } finally {
       setBusy(false);
     }
-  }, [token, stock, images, ref]);
+  }, [token, stock, images.length, ref]);
 
   // Keep asking while a job is in flight, so the owner never has to babysit it.
   useEffect(() => {
@@ -87,9 +100,9 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
         <span className={`crm-model3d-pill ${status}`}>{label(status)}</span>
       </div>
       <p>
-        Build a real 3D model of this car from its own photographs, then orbit it in the
-        website&rsquo;s 360° view. Meshy&rsquo;s free plan is enough: 200 credits a month, about
-        20&ndash;30 per vehicle, no card.
+        Build one 3D model of the whole car from all of its photographs, then walk around it on
+        the website. The four best views are chosen automatically by looking at every photograph.
+        Meshy&rsquo;s free plan is enough: 200 credits a month, about 20&ndash;30 per vehicle, no card.
       </p>
       {!state.keyConfigured && !state.loading && (
         <p className="crm-alert">
@@ -113,6 +126,28 @@ export default function CrmModel3D({ token, stock, images = [], publicHref = nul
         {status === 'failed' && (
           <button type="button" className="outline-btn" disabled={busy} onClick={() => advance({ force: true })}>Try again</button>
         )}
+      </div>
+      <div className="crm-model3d-actions">
+        <button
+          type="button"
+          className="outline-btn"
+          disabled={busy || !state.keyConfigured}
+          onClick={async () => {
+            setBusy(true);
+            setNote('');
+            try {
+              const data = await call(token, 'auto', { budget: 4 });
+              setNote(data.note || 'Working through the published cars.');
+              await load();
+            } catch (error) {
+              setNote(error.message || 'The garage build could not start.');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Build 3D for every car
+        </button>
       </div>
       {note && <p className="crm-hint">{note}</p>}
       {entry?.at && <p className="crm-hint">Last update {new Date(entry.at).toLocaleString()}</p>}

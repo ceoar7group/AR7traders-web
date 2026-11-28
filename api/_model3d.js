@@ -335,3 +335,116 @@ export async function writeInterior(db, ref, interior) {
   if (error) throw Object.assign(new Error(error.message), { status: 500 });
   return publicInterior(interiors, ref);
 }
+
+// ---------------------------------------------------------------------------
+// Building the whole garage, not one car at a time.
+//
+// 2026-11-29 (owner: "i wanted a complete 3d walk around around of the whole
+// car"). A 3D model is useless if it only exists on the one car somebody
+// remembered to press Generate on. `autoBuild` walks the published stock:
+//
+//   • first it advances the jobs already in flight (queued → running → ready),
+//     because that is free — the credits were spent when the task was created;
+//   • then it starts new reconstructions for published cars that have none,
+//     never more than `budget` in one call;
+//   • and never past the monthly car budget (Meshy's free plan is 200 credits a
+//     month, about 20–30 a car, so six cars is a safe month).
+//
+// `fetch`, `db` and the clock are injected, so the suite drives it.
+export const MONTHLY_CAR_BUDGET = 6;
+
+export async function publishedCars(db, limit = 300) {
+  try {
+    const { data } = await db.from('site_listings')
+      .select('stock_no,make,model,year,images,image,published')
+      .eq('published', true)
+      .limit(limit);
+    const rows = Array.isArray(data) ? data : [];
+    return rows
+      .map(row => {
+        const ref = String(row?.stock_no || '').trim();
+        let images = row?.images;
+        if (typeof images === 'string') {
+          try { images = JSON.parse(images); } catch { images = images.split(',').map(s => s.trim()); }
+        }
+        const list = (Array.isArray(images) ? images : []).map(src => String(src || '').trim()).filter(Boolean);
+        if (!list.length && row?.image) list.push(String(row.image).trim());
+        return { ref, label: [row?.year, row?.make, row?.model].filter(Boolean).join(' '), images: list };
+      })
+      .filter(row => row.ref && row.images.length);
+  } catch {
+    return [];
+  }
+}
+
+/** Cars that still need a model, oldest-scanned first by whatever order the
+ *  database returns — the desk does not care, as long as it is deterministic. */
+export async function carsNeedingModels(db, models = null) {
+  const map = models || await readModels(db);
+  const cars = await publishedCars(db);
+  return cars.filter(car => {
+    const entry = map[`car:${car.ref}`];
+    return !entry || (entry.status !== 'ready' && entry.status !== 'running' && entry.status !== 'queued');
+  });
+}
+
+export async function autoBuild({
+  db, env = process.env, fetch: fetchImpl = globalThis.fetch, budget = 3,
+  classify = null, now = () => new Date().toISOString()
+} = {}) {
+  const config = model3dConfig(env);
+  if (!config) {
+    return {
+      ok: false, code: 'NO_KEY',
+      error: 'No 3D provider key is set. Add MESHY_API_KEY in Vercel — the Meshy free plan needs no card.',
+      note: 'Until then the website shows the photographs and says the 3D walkaround is not ready.'
+    };
+  }
+  const models = await readModels(db);
+  const month = String(now()).slice(0, 7);
+
+  // 1) Everything already in flight gets one free step.
+  const inFlight = Object.entries(models).filter(([, entry]) => entry?.status === 'queued' || entry?.status === 'running');
+  const advanced = [];
+  for (const [ref, entry] of inFlight.slice(0, 4)) {
+    const step = await advanceModel({ db, ref, env, fetch: fetchImpl, now });
+    advanced.push({ ref, status: step.entry?.status || (step.ok ? 'unknown' : 'failed'), error: step.error || null });
+  }
+
+  // 2) New reconstructions, within the month's budget.
+  const used = Object.entries(models).filter(([, entry]) => {
+    if (!entry) return false;
+    if (entry.status === 'failed') return false;
+    return String(entry.created_at || entry.at || '').startsWith(month);
+  }).length;
+  const cap = Math.max(0, Number(env.MESHY_MONTHLY_CARS || MONTHLY_CAR_BUDGET));
+  const remaining = Math.max(0, Math.min(Number(budget) || 0, cap - used));
+  const started = [];
+  const skipped = [];
+  if (remaining > 0) {
+    const waiting = await carsNeedingModels(db, models);
+    for (const car of waiting.slice(0, remaining)) {
+      let images = car.images.slice(0, 4);
+      if (classify) {
+        // The four views that show the WHOLE car, chosen by looking at all of
+        // them, not the first four the importer happened to list.
+        const guessed = await classify(car.images).catch(() => null);
+        if (guessed?.ok && guessed.views?.length) images = guessed.views.slice(0, 4);
+      }
+      const step = await advanceModel({ db, ref: `car:${car.ref}`, images, env, fetch: fetchImpl, now });
+      started.push({ ref: car.ref, label: car.label, ok: step.ok, status: step.entry?.status || null, error: step.error || null });
+    }
+  } else {
+    skipped.push(`Monthly budget reached (${used}/${cap} cars) — it refills next month, or set MESHY_MONTHLY_CARS.`);
+  }
+
+  return {
+    ok: true, provider: config.provider, month, used: used + started.length, cap,
+    advanced, started, skipped,
+    note: started.length
+      ? `Started ${started.length} reconstruction${started.length === 1 ? '' : 's'} from the photographs of the whole car.`
+      : (advanced.length
+        ? 'Advanced the models already being built.'
+        : (skipped[0] || 'Every published car already has a model.'))
+  };
+}
