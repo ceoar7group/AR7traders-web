@@ -4917,3 +4917,32 @@ html[data-crm-theme="light"] .crm-shell,
 .crm-leadmail .crm-hint { color: var(--crm-muted); }
 .crm-leadmail .crm-alert { color: var(--crm-danger); }
 .crm-leadmail .outline-btn { align-self: flex-start; }
+
+/* 2026-11-28 — photo → 3D card in the vehicle photo editor (src/crm-model3d.jsx).
+   Theme tokens only, so it reads correctly in all three CRM themes. */
+.crm-model3d {
+  margin: 18px 0 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--crm-border);
+  border-radius: 14px;
+  background: var(--crm-panel-sub);
+  color: var(--crm-ink);
+}
+.crm-model3d-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.crm-model3d-head b { font: 800 13.5px/1.3 var(--crm-font); }
+.crm-model3d p { margin: 6px 0 0; font: 500 12px/1.55 var(--crm-font); color: var(--crm-muted); max-width: 68ch; }
+.crm-model3d .crm-alert { color: var(--crm-danger); }
+.crm-model3d code { font-family: ui-monospace, SFMono-Regular, monospace; color: var(--crm-ink); }
+.crm-model3d-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 700 11px/1 var(--crm-font);
+  border: 1px solid var(--crm-border);
+  color: var(--crm-muted);
+}
+.crm-model3d-pill.ready { color: var(--crm-ok); border-color: var(--crm-ok-border); background: var(--crm-ok-bg); }
+.crm-model3d-pill.running, .crm-model3d-pill.queued, .crm-model3d-pill.storing { color: var(--crm-gold); border-color: var(--crm-gold); }
+.crm-model3d-pill.failed { color: var(--crm-danger); border-color: var(--crm-danger-border); background: var(--crm-danger-bg); }
+.crm-model3d-bar { margin: 10px 0 0; height: 6px; border-radius: 999px; background: var(--crm-input-bg); overflow: hidden; }
+.crm-model3d-bar i { display: block; height: 100%; background: var(--crm-gold); transition: width .3s ease; }
+.crm-model3d-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

@@ -2179,6 +2179,7 @@ export default function CrmApp() {
         <VehiclePhotoManager
           entity={photoTarget.entity}
           row={photoTarget.row}
+          token={session?.access_token || null}
           onClose={() => setPhotoTarget(null)}
           onSave={photos => savePhotos(photoTarget.entity, photoTarget.row, photos)}
         />
@@ -4777,7 +4778,7 @@ function ActivityView({ rows }) {
 // ---------------------------------------------------------------------
 //  Vehicle Photo Manager Modal
 // ---------------------------------------------------------------------
-export function VehiclePhotoManager({ entity, row, onClose, onSave }) {
+export function VehiclePhotoManager({ entity, row, token = null, onClose, onSave }) {
   const initialPhotos = useMemo(() => extractPhotos(row), [row]);
   const [photos, setPhotos] = useState(initialPhotos);
   const [newUrl, setNewUrl] = useState('');
@@ -4953,6 +4954,17 @@ export function VehiclePhotoManager({ entity, row, onClose, onSave }) {
               </div>
             )}
           </section>
+
+          {/* Photo → 3D (2026-11-28). Only vehicles: a machine has no
+              photographs on a public URL to reconstruct from. */}
+          {entity !== 'machinery' && (
+            <CrmModel3D
+              token={token}
+              stock={row.stock_no || row.goonet_id || row.id}
+              images={photos.filter(src => /^https?:/i.test(src)).slice(0, 4)}
+              publicHref={row.stock_no ? `/vehicle/${encodeURIComponent(row.stock_no)}` : null}
+            />
+          )}
         </div>
 
         <footer className="photo-modal-foot">

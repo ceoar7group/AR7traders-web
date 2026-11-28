@@ -50,17 +50,27 @@ say('\n3) free tech only, and the actual car — not a generated stand-in');
   const frames = read('src/spin-frames.js');
   ok(!/https?:\/\//.test(view) && !/https?:\/\//.test(frames), 'no third-party viewer, CDN or API is called');
   const imports = (view.match(/^import .*$/gm) || []).join('\n');
-  ok(!/three|babylon|model-viewer|sirv|cloudimage|@google/i.test(imports),
-    'no WebGL engine and no paid spin service — three.js is gone entirely');
-  // 2026-11-28: a generated 3D body was shipped for a day and the owner was
-  // right to reject it ("in 3d model it should show the actual car which pics
-  // are attached"). The frame set is the car; there is no invented mesh.
+  ok(!/babylon|model-viewer|sirv|cloudimage|@google/i.test(imports),
+    'no paid spin service and no hosted viewer');
+  // 2026-11-28 (owner: "i dont have paid 3d service but i want realistic 3d
+  // model of the same cars in the pics"). A generated body was shipped for a
+  // day and rightly rejected. What replaced it is a reconstruction built from
+  // the listing's own photographs, so the frame set is still the car, and the
+  // engine that draws the reconstruction may only load when one exists.
   const pkg = JSON.parse(read('package.json'));
-  ok(!pkg.dependencies.three, 'and three is not in package.json either');
+  const engine = read('src/vehicle-3d.jsx');
+  ok(!!pkg.dependencies.three, 'three.js is a dependency again — for the reconstructed model only');
+  ok(/await import\('three'\)/.test(engine) && !/^import .*from 'three'/m.test(engine),
+    'and it is loaded dynamically, so a visitor whose car has no model downloads none of it');
+  ok(/hasModel/.test(view) && /model\.glb/.test(view + engine),
+    'the 3D tab exists only when a real stored .glb does');
+  ok(/reconstructed from (this listing|its photographs)|Reconstructed from this listing/i.test(engine),
+    'and the model is labelled as a reconstruction of the photographed car');
   ok(!existsSync(new URL('../src/walkaround-3d.jsx', import.meta.url)) &&
      !existsSync(new URL('../src/car-model.js', import.meta.url)),
     'the procedural car model files are deleted, not merely unhooked');
-  ok(!/Generated 3D model|3D model<\/button>/.test(view), 'and the viewer no longer offers a model that is not this car');
+  ok(!/Generated 3D model/.test(view) && !/car-model/.test(view),
+    'and nothing offers an invented stand-in body');
   ok(/deviceorientation/.test(view), 'tilt steering uses the phone’s own sensor — free where it exists');
   ok(/requestPermission/.test(view), 'and asks iOS for permission instead of silently doing nothing');
   ok(/ArrowLeft/.test(view) && /ArrowRight/.test(view), 'the arrow keys turn the vehicle');
