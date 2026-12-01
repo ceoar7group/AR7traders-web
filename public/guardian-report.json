@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-30T13:55:46.093Z",
+  "generatedAt": "2026-12-01T21:26:54.149Z",
   "summary": {
     "total": 18,
-    "pass": 18,
-    "warn": 0,
+    "pass": 17,
+    "warn": 1,
     "fail": 0
   },
   "checks": [
@@ -108,9 +108,9 @@
     {
       "area": "health",
       "name": "Static promo fallback",
-      "status": "pass",
-      "detail": "fallback: Excavators on the China desk (until 2026-11-30)",
-      "fix": null
+      "status": "warn",
+      "detail": "\"Excavators on the China desk\" ended 2026-11-30 and remains in public/promo.json",
+      "fix": "Review or clear the live campaign in CRM → SEO desk → Campaign launchpad; update the static fallback if this deploy needs it."
     },
     {
       "area": "health",
