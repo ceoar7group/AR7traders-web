@@ -34,6 +34,7 @@ import {
 import { photoSrcSet, photoThumb } from './photo-srcset.js';
 import { useMachineryVersion } from './machinery-hydrate.jsx';
 import {useStockDiscounts, stockDiscountFor, priceWithOffer, formatDate} from './offers.js';
+import {compareNewestListed, compareOldestListed} from './listing-order.js';
 import {useShareAction} from './share-action.js';
 import {MACHINERY_FAQS} from './seo.js';
 import './pages.css';
@@ -409,7 +410,10 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   const [make, setMake] = useState('All');
   const [band, setBand] = useState('Any');
   const [yearFrom, setYearFrom] = useState('Any');
-  const [sort, setSort] = useState('Featured');
+  // 2026-11-29 (owner: "same goes for machines"). A freshly imported machine is
+  // the one a buyer has not seen yet, so it leads the catalogue; "Featured"
+  // (the hand-set order) is still in the dropdown.
+  const [sort, setSort] = useState('Newest listed');
   const [mchView, setMchView] = useState(() => {
     try { return localStorage.getItem('ar7-mch-view') === 'list' ? 'list' : 'grid'; }
     catch { return 'grid'; }
@@ -435,10 +439,12 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
     if (hi != null) out = out.filter(m => listPriceUSD(m) <= hi);
     if (yearFrom !== 'Any') out = out.filter(m => (machineYear(m) || 0) >= Number(yearFrom));
     const by = {
+      'Newest listed': compareNewestListed,
+      'Oldest listed': compareOldestListed,
       'Featured': null,
       'FOB price: low to high': (a, b) => listPriceUSD(a) - listPriceUSD(b),
       'FOB price: high to low': (a, b) => listPriceUSD(b) - listPriceUSD(a),
-      'Newest first': (a, b) => (machineYear(b) || 0) - (machineYear(a) || 0),
+      'Model year: newest first': (a, b) => (machineYear(b) || 0) - (machineYear(a) || 0),
       'Lowest hours': (a, b) => (machineHours(a) || 0) - (machineHours(b) || 0)
     }[sort];
     return by ? [...out].sort(by) : out;
@@ -535,7 +541,7 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
           <label>
             <span>Sort</span>
             <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort machines">
-              {['Featured', 'FOB price: low to high', 'FOB price: high to low', 'Newest first', 'Lowest hours'].map(x => <option key={x}>{x}</option>)}
+              {['Newest listed', 'Oldest listed', 'Featured', 'FOB price: low to high', 'FOB price: high to low', 'Model year: newest first', 'Lowest hours'].map(x => <option key={x}>{x}</option>)}
             </select>
           </label>
           {filtersOn && <button className="mch-clear" type="button" onClick={() => { setMake('All'); setBand('Any'); setYearFrom('Any'); }}>Clear filters</button>}

@@ -906,6 +906,54 @@ say('\n== each market has its own indexable page ==');
     `exactly one sitemap entry per market in DEST (${sitemapMarkets.length} entries, ${DEST.length} markets)`);
 }
 
+// ---- newest listed first (owner, 2026-11-29) -------------------------------
+// "in inventory there should be an option or filter or sorting where newly
+// listed cars should appear first. even by default the newly listed cars should
+// show first in inventory and same goes for machines"
+{
+  const { compareNewestListed } = await import('../src/listing-order.js');
+
+  const inv = await renderPage('/inventory');
+  ok(/Newest listings first|Newest additions first/.test(inv),
+    'the inventory results line states the order it is showing');
+  ok(/value="Newest listed"[^>]*>Newest listed first/.test(inv),
+    'and the Sort dropdown offers "Newest listed first"');
+  ok(inv.indexOf('Newest listed first') < inv.indexOf('Featured (showroom first)'),
+    'listing order sits above the curated Featured order in the dropdown');
+  const expectedNewest = [...CARS].sort(compareNewestListed)[0];
+  const firstCard = /class="car-card page-car"\s+href="([^"]+)"/.exec(inv);
+  ok(!!firstCard, 'the grid renders car cards');
+  ok(firstCard && decodeURIComponent(firstCard[1]).includes(carRef(expectedNewest)),
+    `the first card is the newest listing (${expectedNewest.stock_no || expectedNewest.id})`);
+  ok(!/inventory-group-head/.test(inv), 'the showroom/Japan grouping is opt-in now, not the default view');
+
+  // Featuring (showroom block, then Japan stock) is kept — it is just no longer
+  // the order a buyer lands on.
+  const source = readFileSync('src/inner-page.jsx', 'utf8');
+  ok(/const groupedView = body === 'All' && sortF === 'Featured'/.test(source),
+    'the curated showroom/Japan grouping survives, gated on the Featured option');
+  ok(/'Featured', 'Featured \(showroom first\)'/.test(source),
+    'and the dropdown names it plainly, so nobody mistakes it for "newest"');
+
+  const mch = await renderPage('/machinery');
+  ok(/<option value="Newest listed"[^>]*>Newest listed<\/option>/.test(mch) || /Newest listed<\/option>/.test(mch),
+    'the machinery Sort offers "Newest listed"');
+  ok(mch.indexOf('>Newest listed<') < mch.indexOf('>Featured<'),
+    'and offers it first');
+  // The built-in catalogue carries no dates, so "newest listed" must fall back
+  // to the reference sequence — and the first card on the page must be the
+  // highest reference of that type, not whatever order the file is written in.
+  const { machinesByType } = await import('../src/machinery-data.js');
+  const { compareNewestListed: newest } = await import('../src/listing-order.js');
+  const type = /<option[^>]*selected[^>]*>([A-Za-z]+)<\/option>/.test(mch) ? null : 'Excavators';
+  const stock = machinesByType(type || 'Excavators');
+  const expectedFirst = [...stock].sort(newest)[0];
+  const firstMachine = /<article class="mch-card">([\s\S]*?)<\/article>/.exec(mch);
+  ok(!!firstMachine, 'machine cards render');
+  ok(firstMachine && firstMachine[1].includes(expectedFirst.ref),
+    `the first machine card is the newest listed (${expectedFirst.ref})`);
+}
+
 console.error = realError; console.warn = realWarn;
 const real = warnings.filter(w => !/not wrapped in act|useLayoutEffect does nothing on the server/.test(w));
 ok(real.length === 0, `React logged no warnings${real.length ? ': ' + real.slice(0, 3).join(' | ') : ''}`);

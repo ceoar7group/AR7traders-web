@@ -681,3 +681,8 @@
 .detail-vehicle-nav button:disabled{opacity:.45;cursor:not-allowed}
 .detail-vehicle-nav button svg{width:16px;height:16px}
 .detail-vehicle-nav span{color:var(--muted);font-size:11px;text-align:center}
+
+/* 2026-11-29 (owner: "even by default the newly listed cars should show first
+   in inventory"). The results line now says which order the grid is in, so the
+   default is something a buyer can see instead of infer from the dates. */
+.results-line .sort-hint{font-style:normal;font:600 9px/1 Manrope,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--gold-ink);background:color-mix(in srgb,var(--gold) 14%,transparent);border:1px solid color-mix(in srgb,var(--gold) 30%,transparent);border-radius:999px;padding:4px 8px;white-space:nowrap}
