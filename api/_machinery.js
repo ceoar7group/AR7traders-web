@@ -606,6 +606,10 @@ export function toPublic(row) {
     price_changed_at: row.price_changed_at || null,
     source_missing_since: row.source_missing_since || null,
     sort_order: row.sort_order || 0,
+    // 2026-11-29: the public catalogue sorts "newest listed first", so the
+    // listing timestamp has to reach the browser. updated_at is not it — an
+    // edited price must not jump a machine back to the top.
+    created_at: row.created_at || null,
     updated_at: row.updated_at || null,
     // From the file fallback, not stored: AR7 does not hold these machines.
     _db: true

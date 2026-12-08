@@ -335,8 +335,25 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
 }
 
 // The showroom must not bury Japan inventory under every curated car.
+// 2026-11-29: /inventory now opens on "Newest listed first", so the curated
+// showroom block is reached by choosing Featured — the feature is kept, it is
+// just no longer the default order.
 {
   await goto('/inventory');
+  const sortSelect = () => [...document.querySelectorAll('.inv-facets select')]
+    .find(el => el.getAttribute('aria-label') === 'Sort filter');
+  const chooseSort = async value => {
+    const select = sortSelect();
+    if (!select) return;
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(select, value);
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+  };
+  ok(!!sortSelect() && sortSelect().value === 'Newest listed',
+    'the inventory opens on newest-listed first');
+  await chooseSort('Featured');
   let showroom = document.querySelector('.showroom-group');
   ok(!!showroom && showroom.querySelectorAll('.car-card').length === 6, 'showroom initially renders six cards');
   let more = showroom?.querySelector('.showroom-more button');
@@ -349,6 +366,8 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
   ok(!!more && /Show fewer/.test(more.textContent), 'expanded showroom can be collapsed');
   if (more) await act(async () => { more.dispatchEvent(new dom.window.MouseEvent('click', {bubbles:true})); });
   ok(showroom?.querySelectorAll('.car-card').length === 6, 'collapse restores six cards');
+  await chooseSort('Newest listed');   // leave the page as a visitor finds it
+  ok(!document.querySelector('.showroom-group'), 'and newest-listed puts the merged list back');
 }
 
 // ---- back navigation from a car details page returns to inventory ----------
@@ -420,10 +439,14 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
 
   await goto('/machinery');
   ok(!!document.querySelector('.mch-card'), 'the machinery catalogue renders machine cards');
-  const card = document.querySelector('.mch-view') || document.querySelector('.mch-photo-link');
+  // 2026-11-29: machines now lead with the newest listing (the highest
+  // reference on the built-in catalogue), so the test follows the card for
+  // AR7-MC-001 wherever it sits rather than assuming the first card is it.
+  const links = [...document.querySelectorAll('.mch-view, .mch-photo-link')];
+  const card = links.find(a => a.getAttribute('href') === path) || links[0];
   ok(!!card, 'a machine card exposes a "View machine" link with a real href');
   ok((card?.getAttribute('href') || '') === path,
-    `the card's href is the machine's own page (${card?.getAttribute('href')})`);
+    `every card links to the machine's own page (AR7-MC-001 → ${path})`);
 
   if (card) {
     await act(async () => { card.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });

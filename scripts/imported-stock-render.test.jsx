@@ -136,7 +136,14 @@ await goto('/inventory');
 ok(!text().includes('The page failed to load'), 'the app did not crash');
 ok(text().includes('Mazda') && text().includes('CX-30 20S L Package'),
   'the imported dealer car appears in the inventory');
-ok(text().includes('Japan inventory'), 'it is listed under Japan inventory, not showroom');
+// 2026-11-29: /inventory opens on "Newest listed first" — one merged list, not
+// the curated Showroom/Japan blocks. The grouping is one dropdown away.
+ok(!document.querySelector('.inventory-group'), 'by default there is one merged list, not curated groups');
+{
+  const cards = [...document.querySelectorAll('.car-card')];
+  ok(cards.some(card => (card.textContent || '').includes('CX-30')),
+    'the imported dealer car is in the default newest-first grid');
+}
 ok(!text().includes('Vezel Hybrid Z'), 'a parked (rotation) row is not rendered');
 ok(!/goo-?net/i.test(text()), 'no source name appears in the inventory copy');
 ok(![...document.querySelectorAll('a')].some(a => /goo-?net/i.test(a.getAttribute('href') || '')),
@@ -144,11 +151,31 @@ ok(![...document.querySelectorAll('a')].some(a => /goo-?net/i.test(a.getAttribut
 ok([...document.querySelectorAll('img')].every(i => !/goo-?net/i.test(i.getAttribute('src') || '') || /^https:\/\/picture1\.goo-net\.com\//.test(i.getAttribute('src'))),
   'the only source-host reference is the car photo itself (never the listing page)');
 {
+  // Choosing the curated order still puts the imported car in Japan stock —
+  // the featuring feature was kept, it just stopped being the default.
+  const select = [...document.querySelectorAll('.inv-facets select')]
+    .find(el => el.getAttribute('aria-label') === 'Sort filter');
+  ok(!!select, 'the Sort facet is on the page');
+  if (select) {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(select, 'Featured');
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+  }
   const groups = [...document.querySelectorAll('.inventory-group')];
   const japan = groups.find(sec => (sec.textContent || '').includes('Japan inventory'));
   const showroom = groups.find(sec => (sec.textContent || '').includes('Showroom cars'));
-  ok(!!japan && japan.textContent.includes('CX-30'), 'the imported car sits in the Japan inventory group');
-  ok(!!showroom && !showroom.textContent.includes('CX-30'), 'it is not in the showroom group');
+  ok(!!japan && japan.textContent.includes('CX-30'), 'Featured puts the imported car in the Japan inventory group');
+  ok(!!showroom && !showroom.textContent.includes('CX-30'), 'and never in the showroom group');
+  // Back to the default, because the rest of the suite expects the plain grid.
+  if (select) {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(select, 'Newest listed');
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+  }
 }
 ok(/41,000/.test(text()), 'its mileage renders');
 ok(text().includes('$14,100'), 'its dealer price renders (no conversion invented)');
