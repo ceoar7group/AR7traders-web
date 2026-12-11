@@ -185,12 +185,14 @@ export async function readLhdRows(db, { publishedOnly = false } = {}) {
  * Nothing is deleted here; the desk's Unpublish is the only way off the page.
  */
 export async function importLhdPreviews(db, previews, {
-  markupPct = 0, minPhotos = 3, addedBy = null, fetchImpl = null, mirror = true
+  markupPct = 0, minPhotos = 3, addedBy = null, fetchImpl = null, mirror = true, refresh = false
 } = {}) {
   const existing = await readLhdRows(db);
   const seenUrls = new Set(existing.map(r => normUrl(r.source_url)).filter(Boolean));
   const seenKeys = new Set(existing.map(r => dedupeKey(r)).filter(Boolean));
+  const byUrl = new Map(existing.map(r => [normUrl(r.source_url), r]).filter(([u]) => u));
   const created = [];
+  const refreshed = [];
   const skipped = [];
   const invalid = [];
 
@@ -200,6 +202,34 @@ export async function importLhdPreviews(db, previews, {
     if (problems.length) { invalid.push({ preview, problems }); continue; }
     const key = dedupeKey(row);
     const url = normUrl(row.source_url);
+    const known = url ? byUrl.get(url) : null;
+    // 2026-12-11: a car that is already in the desk can now be repaired in
+    // place — same row, same reference, same published state — when the desk
+    // asked for a refresh. Without the flag the old skip stands.
+    if (known && (refresh || preview?.refresh)) {
+      const photos = await (async () => {
+        if (!mirror) return { copied: row.images, failed: [] };
+        // A stable storage prefix per row means a refresh overwrites the old
+        // photographs instead of leaving orphans behind.
+        return mirrorLhdPhotos(db, row.images, { ref: `lhd-${known.id}`, fetchImpl });
+      })();
+      if (!photos.copied.length) { invalid.push({ preview, problems: ['photographs could not be copied — the existing row was left alone'] }); continue; }
+      const patch = {
+        title: row.title, brand: row.brand, model: row.model, year: row.year, km: row.km,
+        fuel: row.fuel, body: row.body, transmission: row.transmission, engine: row.engine,
+        steering: row.steering,
+        price_usd: row.price_usd, source_price_usd: row.source_price_usd,
+        images: photos.copied, photos_rejected: row.photos_rejected,
+        photos_mirrored: photos.copied.length, photos_failed: photos.failed.length,
+        summary: row.summary, source: row.source, source_url: row.source_url || known.source_url,
+        source_last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      };
+      const { data, error } = await db.from(LHD_TABLE).update(patch).eq('id', known.id).select('*').single();
+      if (error) { invalid.push({ preview, problems: [error.message] }); continue; }
+      if (key) seenKeys.add(key);
+      refreshed.push(data);
+      continue;
+    }
     if ((url && seenUrls.has(url)) || (key && seenKeys.has(key))) {
       skipped.push({ preview, reason: 'already in the desk' });
       continue;
@@ -222,7 +252,7 @@ export async function importLhdPreviews(db, previews, {
     if (key) seenKeys.add(key);
     created.push(data);
   }
-  return { created, skipped, invalid };
+  return { created, refreshed, skipped, invalid };
 }
 
 function dedupeKey(row) {

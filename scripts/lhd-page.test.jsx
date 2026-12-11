@@ -102,6 +102,8 @@ has(deskHtml, 'Watermarked listings are rejected outright', 'the watermark rule 
 has(deskHtml, 'Price: low → high', 'the desk crawls cheapest-first by default');
 has(deskHtml, 'lhd-desk-stats', 'the desk shows its stock stats');
 has(deskHtml, 'lhd-stock-tools', 'the desk renders its status/sort tools (the bulk bar appears once stock exists)');
+has(deskHtml, 'Refresh cars already in the desk', 'the desk can repair a car it already holds (refresh instead of skip)');
+has(deskHtml, 'lhd-refresh-toggle', 'the refresh switch is styled with the desk’s own namespace');
 
 // The regression that took the whole CRM down (2026-11-25): crm.jsx mounted
 // <LhdDesk token=… notify=…> with two identifiers that do not exist in its

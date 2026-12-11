@@ -42,6 +42,7 @@ export async function runLhdScraper(db, {
   maxPrice = null,
   minPhotos = null,
   markup = null,
+  refresh = false,
   fetch: fetchImpl = null,
   sleep: sleepImpl = null,
   now = Date.now,
@@ -56,7 +57,7 @@ export async function runLhdScraper(db, {
   const previews = [];
   const stats = {
     pages: 0, links: 0, fetched: 0, watermarkRejected: 0, deduped: 0,
-    priceFiltered: 0, capped: 0, robotsBlocked: 0
+    priceFiltered: 0, capped: 0, robotsBlocked: 0, refreshable: 0
   };
 
   let settings = {};
@@ -146,7 +147,15 @@ export async function runLhdScraper(db, {
       const key = normUrl(row.url);
       if (seenCandidate.has(key)) continue;
       seenCandidate.add(key);
-      if (seenUrls.has(key)) { stats.deduped++; skipped.push({ url: row.url, reason: 'already in the desk' }); continue; }
+      if (seenUrls.has(key)) {
+        // 2026-12-11: a known car was skipped outright, which meant a bad
+        // gallery could never be repaired — the crawl that would fix it never
+        // looked at the car again. With `refresh` the car is re-read and comes
+        // back as a preview flagged `refresh`, which the import updates in
+        // place (same row, same published state, new photographs).
+        if (!refresh) { stats.deduped++; skipped.push({ url: row.url, reason: 'already in the desk' }); continue; }
+        stats.refreshable++;
+      }
       if (maxPriceUsd && row.price_usd && row.price_usd > maxPriceUsd) {
         stats.priceFiltered++;
         skipped.push({ url: row.url, reason: `US$${row.price_usd.toLocaleString()} exceeds the ceiling` });
@@ -203,6 +212,9 @@ export async function runLhdScraper(db, {
     previews.push({
       ...kept,
       markupPct,
+      // `refresh` tells the import this car is already in the desk: update that
+      // row instead of inserting a second copy.
+      refresh: !!refresh && seenUrls.has(normUrl(kept.url)),
       // The desk's own ordering key; the row builder applies the markup.
       price_usd: kept.price_usd
     });
@@ -212,7 +224,9 @@ export async function runLhdScraper(db, {
   const keptFinal = finalPlan.kept;
   for (const out of finalPlan.filteredOut) skipped.push({ url: out.row?.url || null, reason: out.reason });
 
-  if (timedOut) warnings.push('Time limit reached. The previews collected so far are complete; run again for the next batch — links already in the desk are skipped.');
+  if (timedOut) warnings.push(refresh
+    ? 'Time limit reached. The previews collected so far are complete; run again for the next batch.'
+    : 'Time limit reached. The previews collected so far are complete; run again for the next batch — links already in the desk are skipped.');
   if (!keptFinal.length && !warnings.length) {
     warnings.push('No car passed the rules this run. If the source is Made-in-China, its photographs are watermarked and every listing is rejected by the owner’s rule — switch the source or paste a clean listing link.');
   }
