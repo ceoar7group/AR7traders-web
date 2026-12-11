@@ -653,10 +653,34 @@ say('\n-- a datacenter-IP wall is rescued once through the keyed relay --');
       ? { ok: false, status: 451, text: async () => '' }
       : { ok: false, status: 403, text: async () => '' },
   });
-  ok(!relayDown.ok && relayDown.status === 403 && relayDown.relayError === 'the relay answered 451',
-    'a failed relay keeps the honest 403 and records what the relay said');
-  ok(describeFetchFailure(relayDown) === 'the site answered 403 — the relay answered 451',
+  ok(!relayDown.ok && relayDown.status === 403 && relayDown.relayError === 'the relay answered HTTP 451 → HTTP 451 (without proxy) → HTTP 451 (browser engine)',
+    'a failed relay keeps the honest 403 and records every answer it got');
+  ok(describeFetchFailure(relayDown) === 'the site answered 403 — the relay answered HTTP 451 → HTTP 451 (without proxy) → HTTP 451 (browser engine)',
     'the operator warning carries both halves of the story');
+
+  // 2026-12-11 (owner's desk banner: `the site answered 403 — the relay
+  // answered 402`): a payment/quota refusal on the PROXIED request says
+  // nothing about the plain reader. The rescue must try again without the
+  // proxy pool before giving up — the proxy is a separate paid entitlement.
+  const ladder = [];
+  const paidRung = await fetchWithRetry(catUrl, {
+    sleep: async () => {},
+    fetchImpl: async (url, opts = {}) => {
+      if (!String(url).startsWith('https://r.jina.ai/')) return { ok: false, status: 403, text: async () => '' };
+      ladder.push(opts.headers || {});
+      const proxied = (opts.headers || {})['X-Proxy'];
+      if (proxied) return { ok: false, status: 402, text: async () => 'Payment Required' };
+      return { ok: true, status: 200, text: async () => '<html>category via plain reader</html>' };
+    },
+  });
+  ok(paidRung.ok && paidRung.via === 'relay' && paidRung.relayRung === 'without proxy',
+    'a 402 from the proxied rung is retried on the plain rung and rescued');
+  ok(paidRung.text === '<html>category via plain reader</html>', 'the rescued HTML is what the caller parses');
+  ok(paidRung.relayTrail === 'HTTP 402', 'the refusal that was climbed over is reported, not hidden');
+  ok(ladder.length === 2 && ladder[0]['X-Proxy'] === 'auto' && !ladder[1]['X-Proxy'],
+    'the ladder drops only the proxy header, keeping the same key and honest user agent');
+  ok(ladder[1]['Authorization'] === 'Bearer relay_test_key' && ladder[1]['User-Agent'] === SCRAPER_UA,
+    'the plain rung is still keyed and still identifies us honestly');
 
   let relayAsked = 0;
   const notFound = await fetchWithRetry(catUrl, {

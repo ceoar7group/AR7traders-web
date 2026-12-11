@@ -291,23 +291,57 @@ export async function fetchWithRetry(url, options = {}) {
   const key = relayApiKey();
   if (!key) return { ...direct, relaySkipped: 'no relay key configured' };
   const { deadline = Infinity, now = Date.now, fetchImpl = globalThis.fetch } = options;
-  const remaining = deadline - now();
-  if (remaining <= 0) return direct;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), Math.max(1, Math.min(RELAY_TIMEOUT_MS, remaining)));
-  try {
-    const res = await fetchImpl(relayBaseUrl() + url, {
-      signal: ctrl.signal,
-      redirect: 'follow',
-      headers: relayRequestHeaders({ userAgent: SCRAPER_UA }),
-    });
-    if (!res.ok) return { ...direct, relayError: `the relay answered ${res.status}` };
-    return { ok: true, status: res.status, text: await res.text(), networkError: false, attempts: direct.attempts + 1, via: 'relay', directStatus: direct.status };
-  } catch (error) {
-    return { ...direct, relayError: `the relay failed (${error.message})` };
-  } finally {
-    clearTimeout(timer);
+
+  // 2026-12-11 (owner: the desk reported `the site answered 403 — the relay
+  // answered 402`): the relay was asked exactly ONE way — keyed, plain engine,
+  // routed through its proxy pool — and a refusal on that one shape ended the
+  // rescue. 402/403/429 from the relay mean "this REQUEST is refused", not
+  // "this page is unreachable": the paid proxy pool is a separate entitlement
+  // from the reader itself, and the render engine is a separate queue again.
+  // So the rescue is now a short ladder, every rung inside the caller's
+  // deadline, cheapest first, and every answer is reported so the operator
+  // sees all of them instead of the last one:
+  //   1. exactly the request the importer has always made (proxy pool, plain
+  //      engine) — unchanged, so nothing that worked before changes;
+  //   2. the same request WITHOUT the proxy pool (the part that is billed as a
+  //      paid feature and is the likeliest source of a 402);
+  //   3. the browser engine without the proxy pool, as the last resort.
+  // A 404-shaped page is never relayed (see the caller's early return), and no
+  // rung runs once the run budget is spent.
+  const ladder = [
+    { rung: null, headers: () => relayRequestHeaders({ userAgent: SCRAPER_UA }) },
+    { rung: 'without proxy', headers: () => relayRequestHeaders({ userAgent: SCRAPER_UA, proxy: '' }) },
+    { rung: 'browser engine', headers: () => relayRequestHeaders({ userAgent: SCRAPER_UA, engine: 'browser', proxy: '' }) },
+  ];
+  const answers = [];
+  for (const step of ladder) {
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.max(1, Math.min(RELAY_TIMEOUT_MS, remaining)));
+    try {
+      const res = await fetchImpl(relayBaseUrl() + url, {
+        signal: ctrl.signal,
+        redirect: 'follow',
+        headers: step.headers(),
+      });
+      if (res.ok) {
+        return {
+          ok: true, status: res.status, text: await res.text(), networkError: false,
+          attempts: direct.attempts + 1, via: 'relay', directStatus: direct.status,
+          relayRung: step.rung || 'proxy pool',
+          relayTrail: answers.length ? answers.join(' → ') : null,
+        };
+      }
+      answers.push(`HTTP ${res.status}${step.rung ? ` (${step.rung})` : ''}`);
+    } catch (error) {
+      answers.push(`${error.message}${step.rung ? ` (${step.rung})` : ''}`);
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  if (!answers.length) return direct; // no time left in the run budget
+  return { ...direct, relayError: `the relay answered ${answers.join(' → ')}` };
 }
 
 async function directFetchWithRetry(url, {
