@@ -455,8 +455,12 @@ r = await fetchPage(listUrl, { timeoutMs: 2000 });
 ok(!r.ok && r.status === 0, 'an unreachable goo-net still reports a failed fetch');
 ok(r.diagnostics.relayAttempted === true, 'the report records that the relay was tried');
 ok(calls.some(c => c.url.startsWith(JINA_RELAY)), 'the relay really was called before giving up');
-eq(r.diagnostics.relayError, 'fast engine: HTTP 500 — browser engine: HTTP 500',
-  'the failure names BOTH rungs of the relay ladder');
+// 2026-11-25: the ladder gained a keyless tier after the keyed rungs refuse
+// (the owner's reader balance went negative). The message still leads with
+// both keyed rungs; the free attempts are appended, never substituted.
+ok(String(r.diagnostics.relayError).startsWith('fast engine: HTTP 500 — browser engine: HTTP 500'),
+  'the failure names BOTH keyed rungs of the relay ladder');
+ok(!/free reader .*: HTTP 200/.test(String(r.diagnostics.relayError)), 'and never claims a free reader succeeded');
 
 // 7a2) the relay's refusal body is read, not discarded: Jina's 422 carries
 //      the actual reason as JSON, and the owner notice must show it.
@@ -474,9 +478,9 @@ calls = mockFetch(u => {
   throw new Error('fetch failed');
 });
 r = await fetchPage(listUrl, { timeoutMs: 2000 });
-eq(r.diagnostics.relayError,
-  'fast engine: HTTP 422 (AssertionFailureError: target denied) — browser engine: HTTP 422 (AssertionFailureError: target denied)',
-  'both rungs report the relay-stated reason, not a bare status code');
+ok(String(r.diagnostics.relayError).startsWith(
+  'fast engine: HTTP 422 (AssertionFailureError: target denied) — browser engine: HTTP 422 (AssertionFailureError: target denied)'),
+  'both keyed rungs report the relay-stated reason, not a bare status code');
 
 // 7b) the relay engine ladder: goo-net refuses the fast no-JS engine with a
 //     422, so the relay climbs to the browser engine with the time it saved.

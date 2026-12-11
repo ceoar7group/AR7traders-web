@@ -36,7 +36,10 @@
 import { previewMachine, toRow, findExisting } from './_machinery-import.js';
 import { machinerySettings, readMachineryRows } from './_machinery.js';
 import { parseAmount } from '../src/machinery-source.js';
-import { relayBaseUrl, relayApiKey, relayRequestHeaders, RELAY_TIMEOUT_MS } from '../scripts/goonet-core.mjs';
+import {
+  relayBaseUrl, relayApiKey, relayRequestHeaders, RELAY_TIMEOUT_MS,
+  freeReaderRungs, fetchViaFreeReader
+} from '../scripts/goonet-core.mjs';
 
 /** The honest identity the importer already uses elsewhere. */
 export const SCRAPER_UA = 'AR7Traders-Import/1.0 (+https://ar7traders.com)';
@@ -338,6 +341,33 @@ export async function fetchWithRetry(url, options = {}) {
       answers.push(`${error.message}${step.rung ? ` (${step.rung})` : ''}`);
     } finally {
       clearTimeout(timer);
+    }
+  }
+  // ---- Free rungs: the answer to an exhausted reader balance --------------
+  // The owner's Jina key went negative on 2026-11-25, so all three rungs above
+  // answered 402 and both scrapers sat at zero. When the keyed relay refuses,
+  // try the keyless public proxies — one at a time, inside the time left. A
+  // success is reported as such, so the desk can show which route read the
+  // page instead of a wall of 402s.
+  const freeRungs = freeReaderRungs();
+  if (freeRungs.length) {
+    for (const rung of freeRungs) {
+      const remaining = deadline - now();
+      if (remaining <= 0) break;
+      const attempt = await fetchViaFreeReader(url, {
+        fetchImpl,
+        timeoutMs: Math.max(1, Math.min(RELAY_TIMEOUT_MS, remaining)),
+        reader: rung
+      });
+      if (attempt.ok) {
+        return {
+          ok: true, status: attempt.status, text: attempt.text, networkError: false,
+          attempts: direct.attempts + 1, via: 'free-reader', directStatus: direct.status,
+          relayRung: `free reader: ${attempt.readerLabel}`,
+          relayTrail: [...answers, `free reader ${rung.key}: ok`].join(' → ')
+        };
+      }
+      answers.push(`free reader ${rung.key}: HTTP ${attempt.status}${attempt.error ? ` (${attempt.error})` : ''}`);
     }
   }
   if (!answers.length) return direct; // no time left in the run budget

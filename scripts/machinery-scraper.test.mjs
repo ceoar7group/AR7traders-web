@@ -653,10 +653,26 @@ say('\n-- a datacenter-IP wall is rescued once through the keyed relay --');
       ? { ok: false, status: 451, text: async () => '' }
       : { ok: false, status: 403, text: async () => '' },
   });
-  ok(!relayDown.ok && relayDown.status === 403 && relayDown.relayError === 'the relay answered HTTP 451 → HTTP 451 (without proxy) → HTTP 451 (browser engine)',
-    'a failed relay keeps the honest 403 and records every answer it got');
-  ok(describeFetchFailure(relayDown) === 'the site answered 403 — the relay answered HTTP 451 → HTTP 451 (without proxy) → HTTP 451 (browser engine)',
+  // 2026-11-25: after the three keyed rungs the ladder now also tries the
+  // keyless public readers (the owner's Jina balance went negative and the
+  // scraper stopped). With those stubbed to 403 as well, the report keeps the
+  // honest direct 403 and lists every rung it tried, keyed and free.
+  ok(!relayDown.ok && relayDown.status === 403, 'a failed relay keeps the honest 403');
+  ok(/the relay answered HTTP 451 → HTTP 451 \(without proxy\) → HTTP 451 \(browser engine\)/.test(relayDown.relayError || ''),
+    'the record keeps every keyed answer in order');
+  ok(/free reader codetabs: HTTP 403/.test(relayDown.relayError || ''),
+    'and names the keyless readers it fell back to');
+  ok(/the site answered 403 — the relay answered/.test(describeFetchFailure(relayDown)),
     'the operator warning carries both halves of the story');
+  // The free tier can be switched off per deployment.
+  const savedFree = process.env.GOONET_FREE_READERS;
+  process.env.GOONET_FREE_READERS = 'off';
+  const noFree = await fetchWithRetry(catUrl, {
+    sleep: async () => {},
+    fetchImpl: async () => ({ ok: false, status: 403, text: async () => '' }),
+  });
+  process.env.GOONET_FREE_READERS = savedFree ?? '';
+  ok(!/free reader/.test(noFree.relayError || ''), 'GOONET_FREE_READERS=off drops the keyless tier');
 
   // 2026-12-11 (owner's desk banner: `the site answered 403 — the relay
   // answered 402`): a payment/quota refusal on the PROXIED request says

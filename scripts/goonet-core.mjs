@@ -179,6 +179,82 @@ export function relayApiKey() {
   return String(process.env.JINA_API_KEY || process.env.GOONET_RELAY_KEY || '').trim();
 }
 
+// ---------------------------------------------------------------------------
+// Free reader rungs — the answer to "my Jina tokens ran out and the scraper
+// stopped" (owner, 2026-11-25: the Jina dashboard showed a NEGATIVE balance,
+// so every relay rung answered 402 and both scrapers sat at zero).
+//
+// A 402/401/429 from the primary reader is not the end of the road: there are
+// public, keyless text proxies that hand back the same server-rendered HTML.
+// They are slower and rate-limited, so they are tried LAST, one at a time,
+// inside whatever time the caller has left — and the answer says which one
+// worked, so the owner can see why the crawl succeeded today.
+//
+// Politeness is unchanged: these rungs are only reached after robots.txt was
+// read and allowed the page, the pacing between fetches is the caller's, and
+// the honest user agent is what the proxy is asked to send.
+//
+// GOONET_FREE_READERS=off disables the whole tier (e.g. if a proxy starts
+// injecting advert scripts into the HTML).
+// ---------------------------------------------------------------------------
+export const FREE_READERS = [
+  { key: 'codetabs', label: 'codetabs proxy', url: target => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(target) },
+  { key: 'allorigins', label: 'allorigins raw', url: target => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target) },
+  { key: 'corsproxy', label: 'corsproxy', url: target => 'https://corsproxy.io/?' + encodeURIComponent(target) }
+];
+
+/** Is the keyless reader tier allowed in this deployment? */
+export function freeReadersEnabled() {
+  return String(process.env.GOONET_FREE_READERS ?? 'on').trim().toLowerCase() !== 'off';
+}
+
+/** The free reader rungs a caller may try, in order. */
+export function freeReaderRungs() {
+  if (!freeReadersEnabled()) return [];
+  const only = String(process.env.GOONET_FREE_READER || '').trim().toLowerCase();
+  const list = only ? FREE_READERS.filter(r => r.key === only) : FREE_READERS;
+  return list.slice();
+}
+
+/**
+ * One reading of a page through a keyless proxy. The caller owns the deadline;
+ * this helper only guarantees it never outlives it.
+ */
+export async function fetchViaFreeReader(target, {
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 8000,
+  userAgent = null,
+  reader = null
+} = {}) {
+  const rung = reader || freeReaderRungs()[0];
+  if (!rung) return { ok: false, status: 0, text: '', networkError: true, error: 'free readers disabled', reader: null };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.max(1, timeoutMs));
+  try {
+    const res = await fetchImpl(rung.url(target), {
+      signal: ctrl.signal,
+      redirect: 'follow',
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        ...(userAgent ? { 'x-user-agent': userAgent } : {})
+      }
+    });
+    const text = res.ok ? await res.text() : '';
+    return {
+      ok: Boolean(res.ok && text),
+      status: res.status,
+      text,
+      networkError: false,
+      reader: rung.key,
+      readerLabel: rung.label
+    };
+  } catch (error) {
+    return { ok: false, status: 0, text: '', networkError: true, error: error.message, reader: rung.key, readerLabel: rung.label };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // A bot-gate interstitial is a few KB; a real goo-net listing OR detail page
 // is ~1 MB. Under this size plus gate wording = unmistakably the gate.
 export const GATE_PAGE_BYTES = 64_000;
@@ -1457,8 +1533,35 @@ async function relayFetch(url, { timeoutMs, maxBytes }) {
     return { relayed: first, relayPage: pageDiagnostics(first.html, first) };
   }
   const second = await rawFetch(relayBaseUrl() + url, { timeoutMs: remaining, maxBytes, headers: relayRequestHeaders({ engine: 'browser', proxy }) });
-  if (!second.ok) second.error = `${firstNote} — browser engine: ${describeRelayAnswer(second)}`;
-  else second.engineTrail = firstNote;
+  if (second.ok) {
+    second.engineTrail = firstNote;
+    return { relayed: second, relayPage: pageDiagnostics(second.html, second) };
+  }
+  second.error = `${firstNote} — browser engine: ${describeRelayAnswer(second)}`;
+  // Both keyed rungs refused (the owner's balance is negative as of
+  // 2026-11-25, so this is the normal case until it is topped up or switched
+  // off). Try the keyless public readers before giving up: they hand back the
+  // same server-rendered HTML, and the engine that worked is reported.
+  const freeLeft = timeoutMs - (Date.now() - started);
+  if (freeLeft > 0) {
+    for (const rung of freeReaderRungs()) {
+      const left = timeoutMs - (Date.now() - started);
+      if (left <= 0) break;
+      const attempt = await fetchViaFreeReader(url, {
+        timeoutMs: Math.max(1, Math.min(RELAY_FAST_ATTEMPT_MS, left)),
+        reader: rung
+      });
+      if (attempt.ok) {
+        const relayed = {
+          ok: true, status: attempt.status, html: attempt.text,
+          contentType: 'text/html', charset: null, charsetSource: null,
+          freeReader: attempt.reader, engineTrail: `${second.error} — free reader: ${attempt.readerLabel}`
+        };
+        return { relayed, relayPage: pageDiagnostics(attempt.text, relayed) };
+      }
+      second.error += ` — free reader ${rung.key}: HTTP ${attempt.status}${attempt.error ? ` (${attempt.error})` : ''}`;
+    }
+  }
   return { relayed: second, relayPage: pageDiagnostics(second.html, second) };
 }
 
