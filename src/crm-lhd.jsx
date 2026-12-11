@@ -87,6 +87,11 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   const [statusFilter, setStatusFilter] = useState('all');
   const [sort, setSort] = useState('price_asc');
   const [busyId, setBusyId] = useState(null);
+  // 2026-12-11: the crawl used to skip every car already in the desk, so a bad
+  // gallery or a wrong spec could never be repaired. With this ticked the crawl
+  // re-reads those cars and the import updates the row in place (same
+  // reference, same published state, fresh photographs).
+  const [refreshExisting, setRefreshExisting] = useState(false);
 
   const load = useCallback(async () => {
     setDesk(d => ({ ...d, loading: true, error: null }));
@@ -119,7 +124,8 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
         body: JSON.stringify({
           source: desk.settings?.lhd_scraper_source || null,
           sort: desk.settings?.lhd_scraper_sort || 'price_asc',
-          limit: Number(desk.settings?.lhd_scraper_batch) || 8
+          limit: Number(desk.settings?.lhd_scraper_batch) || 8,
+          refresh: refreshExisting
         })
       });
       const rows = asArray(report?.previews);
@@ -142,9 +148,9 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
     try {
       const out = await api(token, '/api/site-content?lhd=import', {
         method: 'POST',
-        body: JSON.stringify({ previews: chosen })
+        body: JSON.stringify({ previews: chosen, refresh: refreshExisting })
       });
-      notify(`Imported ${out.imported} car${out.imported === 1 ? '' : 's'}${out.skipped?.length ? `, ${out.skipped.length} already on the desk` : ''}.`);
+      notify(`Imported ${out.imported} car${out.imported === 1 ? '' : 's'}${out.refreshed ? `, refreshed ${out.refreshed}` : ''}${out.skipped?.length ? `, ${out.skipped.length} already on the desk` : ''}.`);
       setSelected(new Set());
       setRun({ busy: false, report: null, error: null });
       await load();
@@ -293,12 +299,22 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                 <option value="source">Source order</option>
               </select>
             </label>
+            <label className="lhd-refresh-toggle" title="Re-read cars that are already in the desk and update them in place — this is how a wrong gallery or spec gets repaired.">
+              <input
+                type="checkbox"
+                checked={refreshExisting}
+                disabled={!isAdmin || run.busy}
+                onChange={e => setRefreshExisting(e.target.checked)}
+              />
+              Refresh cars already in the desk
+            </label>
             <button className="crm-sync" onClick={runScraper} disabled={!isAdmin || run.busy} type="button">
               {run.busy ? <Loader2 className="spin" /> : <Play />} {run.busy ? 'Crawling…' : 'Run scraper (preview only)'}
             </button>
           </div>
           <p className="lhd-runbar-note">
             Watermarked listings are rejected outright — a car whose photos carry someone else's mark never reaches this desk.
+            {' '}Leave "Refresh cars already in the desk" unticked for a normal run: known cars are skipped, new ones collected.
           </p>
         </section>
 

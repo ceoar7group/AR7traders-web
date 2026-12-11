@@ -1357,7 +1357,8 @@ async function lhdDispatch(req, res, action, injected = {}) {
         limit: body.limit ?? null,
         sort: body.sort || null,
         maxPrice: body.maxPrice ?? null,
-        minPhotos: body.minPhotos ?? null
+        minPhotos: body.minPhotos ?? null,
+        refresh: body.refresh === true
       });
       return send(res, 200, out);
     }
@@ -1375,14 +1376,18 @@ async function lhdDispatch(req, res, action, injected = {}) {
         markupPct,
         minPhotos,
         addedBy: auth.user?.id || null,
-        fetchImpl: injected.fetch || globalThis.fetch
+        fetchImpl: injected.fetch || globalThis.fetch,
+        refresh: body.refresh === true
       });
       return send(res, 200, {
         imported: out.created.length,
+        refreshed: out.refreshed.length,
         skipped: out.skipped.map(s => ({ url: s.preview?.url || null, reason: s.reason })),
         failed: out.invalid.map(i => ({ url: i.preview?.url || null, problems: i.problems })),
         cars: out.created.map(r => toPublicLhd({ ...r, published: true })),
-        note: 'Photographs were copied into our own storage — no supplier URL was published.'
+        note: out.refreshed.length
+          ? `${out.created.length} new car(s) and ${out.refreshed.length} existing car(s) refreshed. Photographs were copied into our own storage — no supplier URL was published.`
+          : 'Photographs were copied into our own storage — no supplier URL was published.'
       });
     }
 

@@ -140,3 +140,26 @@
   border: 1px solid #e3aca5; background: #fff; border-radius: 9px; padding: 8px 12px;
   font: inherit; font-size: 12.5px; cursor: pointer; color: #8c2318;
 }
+
+/* 2026-12-11: the refresh switch sits in the run bar, next to the source and
+   order selectors, so a repair run is two clicks rather than a new screen. */
+.lhd-refresh-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px dashed color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  font: 700 11px Manrope, sans-serif;
+  color: inherit;
+  cursor: pointer;
+}
+
+.lhd-refresh-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}

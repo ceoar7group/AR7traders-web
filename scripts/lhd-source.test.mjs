@@ -291,15 +291,23 @@ function memDb() {
         _filters: [], _op: 'select', _rows: [],
         select() { return api; },
         in() { return api; },
-        eq() { return api; },
         eqFilter() { return api; },
         order() { return api; },
         insert(rows) { api._op = 'insert'; api._rows = Array.isArray(rows) ? rows : [rows]; return api; },
+        update(patch) { api._op = 'update'; api._rows = [patch]; return api; },
+        eq(col, val) { api._eq = [col, val]; return api; },
         single() { api._single = true; return api; },
         async then(resolve, reject) {
           try { resolve(await api._run()); } catch (e) { reject(e); }
         },
         async _run() {
+          if (api._op === 'update') {
+            const patch = api._rows[0] || {};
+            const [col, val] = api._eq || [];
+            const hits = tables[table].filter(r => r[col] === val);
+            for (const r of hits) Object.assign(r, patch);
+            return { data: api._single ? hits[0] : hits, error: null };
+          }
           if (api._op === 'insert') {
             const out = api._rows.map(r => {
               serial += 1;
@@ -525,6 +533,63 @@ eq(scoped.fuel, 'Petrol', 'the parsed page does not claim Electric');
 eq(scoped.body, 'SUV', 'the parsed page does not claim Pickup');
 eq(scoped.year, 2022, 'the parsed page uses the model year');
 eq(scoped.km ?? 10000, 10000, 'mileage still reads');
+
+
+// ------------------------------------------------- refresh (2026-12-11)
+// The crawl used to skip every car already in the desk, so a bad gallery or a
+// wrong spec could never be repaired: the run that would fix the car never
+// looked at it. `refresh` re-reads those cars and the import updates the row in
+// place — same id, same reference, same published state.
+const deskDb = memDb();
+deskDb.tables.lhd_cars.push({
+  id: 77,
+  ref: 'AR7-LHD-0077',
+  source_url: 'https://bymotorcar.com/product/used-wuling-xingchi-2022-70315/',
+  title: 'Used 2022 Wuling Xingchi', brand: 'Wuling', model: 'Xingchi',
+  year: 2023, km: 10000, fuel: 'Electric', body: 'Pickup', steering: 'LHD',
+  price_usd: 6200, images: ['https://cdn.ar7traders.com/lhd-photos/old-thumb.webp'],
+  published: true, status: 'Available', photos_mirrored: 1
+});
+const refreshFetch = async url => {
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  if (u.includes('/product-tag/')) return { ok: true, status: 200, text: async () => bymotorListing, headers: {} };
+  return { ok: true, status: 200, text: async () => scopedPage, headers: {} };
+};
+const plainRun = await runLhdScraper(deskDb, { fetch: refreshFetch, sleep: async () => {}, budgetMs: 9000, minPhotos: 1, pages: 1 });
+ok(plainRun.previews.every(p => p.refresh !== true), 'a normal run never marks a known car for refresh');
+ok(plainRun.skipped.some(s => /already in the desk/.test(s.reason || '')), 'a normal run still skips known cars');
+
+const refreshRun = await runLhdScraper(deskDb, { fetch: refreshFetch, sleep: async () => {}, budgetMs: 9000, minPhotos: 1, pages: 1, refresh: true });
+const knownPreview = refreshRun.previews.find(p => /used-wuling-xingchi-2022-70315/.test(String(p.url)));
+ok(!!knownPreview, 'a refresh run re-reads the car that is already in the desk');
+eq(knownPreview?.refresh, true, 'and flags it so the import updates instead of inserting');
+ok(refreshRun.stats.refreshable >= 1, 'the run reports how many known cars it re-read');
+eq(knownPreview?.fuel, 'Petrol', 'the re-read carries the corrected fuel');
+
+const imageFetch = async () => ({
+  ok: true, status: 200,
+  headers: { get: () => 'image/webp' },
+  arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer
+});
+const refreshed = await importLhdPreviews(deskDb, [knownPreview], { markupPct: 0, minPhotos: 1, refresh: true, fetchImpl: imageFetch });
+eq(refreshed.created.length, 0, 'a refresh does not insert a second row');
+eq(refreshed.refreshed.length, 1, 'it updates the existing row instead');
+eq(deskDb.tables.lhd_cars.length, 1, 'the desk still holds exactly one row for the car');
+const row77 = deskDb.tables.lhd_cars[0];
+eq(row77.id, 77, 'the same row id is kept');
+eq(row77.fuel, 'Petrol', 'the wrong fuel is repaired');
+eq(row77.body, 'SUV', 'the wrong body is repaired');
+eq(row77.year, 2022, 'the model year is corrected');
+eq(row77.published, true, 'a refresh never unpublishes the car');
+eq(row77.status, 'Available', 'the desk status is preserved');
+ok(row77.images.length >= 2 && row77.images.every(u => u.startsWith('https://cdn.ar7traders.com/')), 'the photographs are re-mirrored into our own storage');
+ok(!row77.images.includes('https://cdn.ar7traders.com/lhd-photos/old-thumb.webp'), 'the old thumbnail is replaced, not appended');
+eq(row77.photos_mirrored, row77.images.length, 'the mirrored count follows the new gallery');
+
+const skippedRefresh = await importLhdPreviews(deskDb, [{ ...knownPreview, refresh: false }], { markupPct: 0, minPhotos: 1 });
+eq(skippedRefresh.refreshed.length, 0, 'without the flag the known car is skipped, exactly as before');
+eq(skippedRefresh.skipped.length, 1, 'and it is reported as already in the desk');
 
 
 console.log(`\nlhd: ${pass} passed, ${fail} failed`);
