@@ -36,7 +36,10 @@
 import { previewMachine, toRow, findExisting } from './_machinery-import.js';
 import { machinerySettings, readMachineryRows } from './_machinery.js';
 import { parseAmount } from '../src/machinery-source.js';
-import { relayBaseUrl, relayApiKey, relayRequestHeaders, RELAY_TIMEOUT_MS } from '../scripts/goonet-core.mjs';
+import {
+  relayBaseUrl, relayApiKey, relayRequestHeaders, RELAY_TIMEOUT_MS,
+  freeReaderRungs, fetchViaFreeReader
+} from '../scripts/goonet-core.mjs';
 
 /** The honest identity the importer already uses elsewhere. */
 export const SCRAPER_UA = 'AR7Traders-Import/1.0 (+https://ar7traders.com)';
@@ -288,8 +291,14 @@ export async function fetchWithRetry(url, options = {}) {
   if (direct.ok) return direct;
   const blocked = direct.status === 401 || direct.status === 403 || direct.status === 429;
   if (!blocked && !direct.networkError) return direct; // 404s etc. are honest answers, not walls
+  // 2026-11-25 (owner deleted the Jina key after its balance went negative):
+  // a missing key must NOT skip the rescue. The keyless reader tier is free and
+  // rate-limited, which is exactly what a small catalogue crawl needs, so the
+  // ladder runs either way — with the key it sends Authorization + the proxy
+  // pool, without one it sends neither (relayRequestHeaders handles that), and
+  // if every rung refuses the report says the key is missing so the owner
+  // knows a top-up is the lever.
   const key = relayApiKey();
-  if (!key) return { ...direct, relaySkipped: 'no relay key configured' };
   const { deadline = Infinity, now = Date.now, fetchImpl = globalThis.fetch } = options;
 
   // 2026-12-11 (owner: the desk reported `the site answered 403 — the relay
@@ -340,8 +349,40 @@ export async function fetchWithRetry(url, options = {}) {
       clearTimeout(timer);
     }
   }
+  // ---- Free rungs: the answer to an exhausted reader balance --------------
+  // The owner's Jina key went negative on 2026-11-25, so all three rungs above
+  // answered 402 and both scrapers sat at zero. When the keyed relay refuses,
+  // try the keyless public proxies — one at a time, inside the time left. A
+  // success is reported as such, so the desk can show which route read the
+  // page instead of a wall of 402s.
+  const freeRungs = freeReaderRungs();
+  if (freeRungs.length) {
+    for (const rung of freeRungs) {
+      const remaining = deadline - now();
+      if (remaining <= 0) break;
+      const attempt = await fetchViaFreeReader(url, {
+        fetchImpl,
+        timeoutMs: Math.max(1, Math.min(RELAY_TIMEOUT_MS, remaining)),
+        reader: rung
+      });
+      if (attempt.ok) {
+        return {
+          ok: true, status: attempt.status, text: attempt.text, networkError: false,
+          attempts: direct.attempts + 1, via: 'free-reader', directStatus: direct.status,
+          relayRung: `free reader: ${attempt.readerLabel}`,
+          relayTrail: [...answers, `free reader ${rung.key}: ok`].join(' → ')
+        };
+      }
+      answers.push(`free reader ${rung.key}: HTTP ${attempt.status}${attempt.error ? ` (${attempt.error})` : ''}`);
+    }
+  }
   if (!answers.length) return direct; // no time left in the run budget
-  return { ...direct, relayError: `the relay answered ${answers.join(' → ')}` };
+  return {
+    ...direct,
+    relayError: `the relay answered ${answers.join(' → ')}`,
+    // Context, not an excuse: with no key the reader is on its free tier.
+    relayKeyState: key ? 'configured' : 'missing (free tier)'
+  };
 }
 
 async function directFetchWithRetry(url, {
@@ -394,6 +435,9 @@ export function describeFetchFailure(page) {
   let base = page.networkError ? `network error${page.error ? ': ' + page.error : ''}` : 'the site answered ' + page.status;
   if (page.relayError) base += ` — ${page.relayError}`;
   else if (page.relaySkipped) base += ` — ${page.relaySkipped}`;
+  if (page.relayError && page.relayKeyState === 'missing (free tier)') {
+    base += ' — no reader key is configured (free tier, rate-limited); a key makes this reliable';
+  }
   return base;
 }
 

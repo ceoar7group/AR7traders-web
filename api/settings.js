@@ -54,6 +54,10 @@ const WRITABLE_KEYS = new Set([
   'goonet_weekly_delist_limit', 'goonet_weekly_promote_limit',
   'goonet_jpy_usd_rate', 'goonet_bookmark_page', 'goonet_auto_promote',
   'goonet_sort_order', 'goonet_max_price_jpy', 'goonet_min_price_jpy',
+  // Search band + value pass (2026-11-25): the band chooses WHICH price shelf
+  // is crawled (so low → high really is cheap cars), the value pass decides
+  // which of those cheap cars are good buys. Both are owner-tunable.
+  'goonet_search_band', 'goonet_deal_scout',
   // Per-run promotion (2026-11-03): where a passing import is copied the
   // moment it lands ('listings' | 'vehicles' | 'both') and how many fresh
   // rows one run may promote. The stuck-bookmark auto-reset stays opt-in.
@@ -144,6 +148,15 @@ function validate(key, value) {
     const n = Number(s);
     if (!s || !Number.isInteger(n) || n < lo || n > hi)
       return `"${key}" must be a whole number between ${lo} and ${hi}`;
+    return null;
+  }
+  if (key === 'goonet_search_band') {
+    if (!['cheap', 'value', 'mid', 'custom'].includes(s))
+      return '"goonet_search_band" must be cheap, value, mid, or custom';
+    return null;
+  }
+  if (key === 'goonet_deal_scout') {
+    if (s && !['true', 'false'].includes(s)) return '"goonet_deal_scout" must be true or false';
     return null;
   }
   if (key === 'goonet_sort_order' || key === 'machinery_scraper_sort') {

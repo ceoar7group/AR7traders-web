@@ -76,6 +76,9 @@ export function destinationPath(country) {
 
 export function hrefFor(page, carId) {
   if (!page || page === 'home') return '/';
+  // The LHD catalogue lives at a spelled-out path, not /lhd, so the address
+  // reads the way a buyer would say it and the sitemap entry matches.
+  if (page === 'lhd') return '/left-hand-drive';
   if ((page === 'inventory' || page === 'news') && carId) {
     return '/' + page + '/' + encodeURIComponent(String(carId));
   }

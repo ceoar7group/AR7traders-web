@@ -43,6 +43,123 @@ export const DEFAULT_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_
 // (price--100 = anything under ¥1,000,000).
 export const FALLBACK_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search';
 
+// ---------------------------------------------------------------------------
+// Search bands — the owner-facing "what price of car do we crawl?" control.
+//
+// Why this exists (2026-11-25): the crawler was walking ¥1,000,000–3,000,000
+// and sorting that band low → high. The sort was right and the complaint was
+// still right: the CHEAPEST car in a ¥1–3M band is a US$6,800 car, so the site
+// filled with expensive stock. "Low to high" only means cheap cars if the band
+// starts at cheap. The band is therefore a first-class setting with a cheap
+// default, and the price order keeps working exactly as it always did inside
+// whatever band is chosen.
+//
+// `custom` keeps the old behaviour: whatever URL is saved in
+// goonet_search_url is crawled verbatim.
+// ---------------------------------------------------------------------------
+export const SEARCH_BANDS = {
+  cheap: {
+    label: 'Under ¥1,000,000 — cheapest stock',
+    minJpy: null,
+    maxJpy: 1_000_000,
+    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search'
+  },
+  value: {
+    label: '¥500,000–1,500,000 — budget best-sellers',
+    minJpy: 500_000,
+    maxJpy: 1_500_000,
+    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=500000&b_to_b_price_max=1500000&search_type=price_search'
+  },
+  mid: {
+    label: '¥1,000,000–3,000,000 — the old default',
+    minJpy: 1_000_000,
+    maxJpy: 3_000_000,
+    url: DEFAULT_SEARCH_URL
+  },
+  custom: {
+    label: 'Custom — use the saved search URL',
+    minJpy: null,
+    maxJpy: null,
+    url: null
+  }
+};
+
+/** The band a crawl uses when the operator has not chosen one. */
+export const DEFAULT_SEARCH_BAND = 'cheap';
+
+/** Normalise a stored band value; anything unrecognised falls back to the default. */
+export function normalizeSearchBand(band) {
+  const b = String(band || '').trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SEARCH_BANDS, b) ? b : DEFAULT_SEARCH_BAND;
+}
+
+/** The search URL a band crawls, or null for `custom` (caller keeps its saved URL). */
+export function searchUrlForBand(band) {
+  const key = normalizeSearchBand(band);
+  return SEARCH_BANDS[key]?.url || null;
+}
+
+/** Hard price bounds the band implies, used when the settings leave them blank. */
+export function bandPriceBounds(band) {
+  const key = normalizeSearchBand(band);
+  const spec = SEARCH_BANDS[key];
+  if (!spec || key === 'custom') return { minJpy: null, maxJpy: null };
+  return { minJpy: spec.minJpy ?? null, maxJpy: spec.maxJpy ?? null };
+}
+
+/**
+ * The search URL the importer uses, in one testable place:
+ *
+ *   band 'custom'        → the saved goonet_search_url, translated
+ *   band cheap/value/mid → that band's own exchange search
+ *   no band at all       → the cheap band, EXCEPT when the saved URL is a
+ *                          search of its own (a make/model landing, a keyword
+ *                          search, an operator's own query). Those are
+ *                          honoured: the band answers the price-shelf question,
+ *                          it is not a veto on a deliberate search. A saved URL
+ *                          that is itself a price shelf (the old price-100-300,
+ *                          the ¥1–3M exchange search) is NOT honoured, because
+ *                          that shelf is exactly what filled the site with dear
+ *                          cars.
+ */
+export function resolveSearchUrl({ band = null, customUrl = null } = {}) {
+  const explicit = String(band || '').trim();
+  const key = normalizeSearchBand(band);
+  const saved = translateSearchUrl(customUrl);
+  if (key === 'custom') return saved || DEFAULT_SEARCH_URL;
+  if (!explicit && saved && bandFromSearchUrl(saved) === null) return saved;
+  return SEARCH_BANDS[key].url;
+}
+
+/**
+ * The whole search decision for one run: the URL plus the price bounds the
+ * band implies (blank for an honoured custom search — its own query decides).
+ */
+export function resolveSearchPlan({ band = null, customUrl = null } = {}) {
+  const explicit = String(band || '').trim();
+  const saved = translateSearchUrl(customUrl);
+  const url = resolveSearchUrl({ band, customUrl });
+  const honouredCustom = normalizeSearchBand(band) === 'custom' || (!explicit && saved && bandFromSearchUrl(saved) === null);
+  return honouredCustom
+    ? { url, band: 'custom', minJpy: null, maxJpy: null }
+    : { url, band: normalizeSearchBand(band), ...bandPriceBounds(band) };
+}
+
+/** Which band a saved search URL falls into (null when it is a custom search). */
+export function bandFromSearchUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return null;
+  const q = /[?&]b_to_b_price_min=(\d+)/.exec(raw);
+  const x = /[?&]b_to_b_price_max=(\d+)/.exec(raw);
+  const min = q ? Number(q[1]) : null;
+  const max = x ? Number(x[1]) : null;
+  for (const [key, spec] of Object.entries(SEARCH_BANDS)) {
+    if (key === 'custom' || !spec.url) continue;
+    if ((spec.minJpy ?? null) === min && (spec.maxJpy ?? null) === max) return key;
+  }
+  return null;
+}
+
 // Free reader relay. goo-net serves datacenter IPs (Vercel, CI) a stub page
 // with no car data; the relay fetches the very same URL from a residential-ish
 // edge and hands back the real HTML.
@@ -60,6 +177,82 @@ export function relayBaseUrl() {
 }
 export function relayApiKey() {
   return String(process.env.JINA_API_KEY || process.env.GOONET_RELAY_KEY || '').trim();
+}
+
+// ---------------------------------------------------------------------------
+// Free reader rungs — the answer to "my Jina tokens ran out and the scraper
+// stopped" (owner, 2026-11-25: the Jina dashboard showed a NEGATIVE balance,
+// so every relay rung answered 402 and both scrapers sat at zero).
+//
+// A 402/401/429 from the primary reader is not the end of the road: there are
+// public, keyless text proxies that hand back the same server-rendered HTML.
+// They are slower and rate-limited, so they are tried LAST, one at a time,
+// inside whatever time the caller has left — and the answer says which one
+// worked, so the owner can see why the crawl succeeded today.
+//
+// Politeness is unchanged: these rungs are only reached after robots.txt was
+// read and allowed the page, the pacing between fetches is the caller's, and
+// the honest user agent is what the proxy is asked to send.
+//
+// GOONET_FREE_READERS=off disables the whole tier (e.g. if a proxy starts
+// injecting advert scripts into the HTML).
+// ---------------------------------------------------------------------------
+export const FREE_READERS = [
+  { key: 'codetabs', label: 'codetabs proxy', url: target => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(target) },
+  { key: 'allorigins', label: 'allorigins raw', url: target => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target) },
+  { key: 'corsproxy', label: 'corsproxy', url: target => 'https://corsproxy.io/?' + encodeURIComponent(target) }
+];
+
+/** Is the keyless reader tier allowed in this deployment? */
+export function freeReadersEnabled() {
+  return String(process.env.GOONET_FREE_READERS ?? 'on').trim().toLowerCase() !== 'off';
+}
+
+/** The free reader rungs a caller may try, in order. */
+export function freeReaderRungs() {
+  if (!freeReadersEnabled()) return [];
+  const only = String(process.env.GOONET_FREE_READER || '').trim().toLowerCase();
+  const list = only ? FREE_READERS.filter(r => r.key === only) : FREE_READERS;
+  return list.slice();
+}
+
+/**
+ * One reading of a page through a keyless proxy. The caller owns the deadline;
+ * this helper only guarantees it never outlives it.
+ */
+export async function fetchViaFreeReader(target, {
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 8000,
+  userAgent = null,
+  reader = null
+} = {}) {
+  const rung = reader || freeReaderRungs()[0];
+  if (!rung) return { ok: false, status: 0, text: '', networkError: true, error: 'free readers disabled', reader: null };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.max(1, timeoutMs));
+  try {
+    const res = await fetchImpl(rung.url(target), {
+      signal: ctrl.signal,
+      redirect: 'follow',
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        ...(userAgent ? { 'x-user-agent': userAgent } : {})
+      }
+    });
+    const text = res.ok ? await res.text() : '';
+    return {
+      ok: Boolean(res.ok && text),
+      status: res.status,
+      text,
+      networkError: false,
+      reader: rung.key,
+      readerLabel: rung.label
+    };
+  } catch (error) {
+    return { ok: false, status: 0, text: '', networkError: true, error: error.message, reader: rung.key, readerLabel: rung.label };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // A bot-gate interstitial is a few KB; a real goo-net listing OR detail page
@@ -1340,8 +1533,35 @@ async function relayFetch(url, { timeoutMs, maxBytes }) {
     return { relayed: first, relayPage: pageDiagnostics(first.html, first) };
   }
   const second = await rawFetch(relayBaseUrl() + url, { timeoutMs: remaining, maxBytes, headers: relayRequestHeaders({ engine: 'browser', proxy }) });
-  if (!second.ok) second.error = `${firstNote} — browser engine: ${describeRelayAnswer(second)}`;
-  else second.engineTrail = firstNote;
+  if (second.ok) {
+    second.engineTrail = firstNote;
+    return { relayed: second, relayPage: pageDiagnostics(second.html, second) };
+  }
+  second.error = `${firstNote} — browser engine: ${describeRelayAnswer(second)}`;
+  // Both keyed rungs refused (the owner's balance is negative as of
+  // 2026-11-25, so this is the normal case until it is topped up or switched
+  // off). Try the keyless public readers before giving up: they hand back the
+  // same server-rendered HTML, and the engine that worked is reported.
+  const freeLeft = timeoutMs - (Date.now() - started);
+  if (freeLeft > 0) {
+    for (const rung of freeReaderRungs()) {
+      const left = timeoutMs - (Date.now() - started);
+      if (left <= 0) break;
+      const attempt = await fetchViaFreeReader(url, {
+        timeoutMs: Math.max(1, Math.min(RELAY_FAST_ATTEMPT_MS, left)),
+        reader: rung
+      });
+      if (attempt.ok) {
+        const relayed = {
+          ok: true, status: attempt.status, html: attempt.text,
+          contentType: 'text/html', charset: null, charsetSource: null,
+          freeReader: attempt.reader, engineTrail: `${second.error} — free reader: ${attempt.readerLabel}`
+        };
+        return { relayed, relayPage: pageDiagnostics(attempt.text, relayed) };
+      }
+      second.error += ` — free reader ${rung.key}: HTTP ${attempt.status}${attempt.error ? ` (${attempt.error})` : ''}`;
+    }
+  }
   return { relayed: second, relayPage: pageDiagnostics(second.html, second) };
 }
 

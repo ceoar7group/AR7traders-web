@@ -598,18 +598,27 @@ say('\n-- bounded retry/backoff respects blocks and the run deadline --');
   ok(retried.ok && retried.attempts === 3 && calls === 3, 'a transient 5xx is retried at most twice and then succeeds');
   ok(JSON.stringify(sleeps) === JSON.stringify([500, 1000]), 'backoff is bounded and exponential');
 
+  // Count DIRECT calls only: the rescue rungs (relay + free readers) hit the
+  // same injected transport, and they are allowed to try.
+  const TARGET = 'https://www.made-in-china.com/product/fixture.html';
+  const isDirect = u => String(u) === TARGET;
   let blockedCalls = 0;
-  const blocked = await fetchWithRetry('https://www.made-in-china.com/product/fixture.html', {
+  const blocked = await fetchWithRetry(TARGET, {
     sleep: async () => { throw new Error('must not sleep'); },
-    fetchImpl: async () => { blockedCalls++; return { ok: false, status: 403, text: async () => '' }; },
+    fetchImpl: async (u) => { if (isDirect(u)) blockedCalls++; return { ok: false, status: 403, text: async () => '' }; },
   });
   ok(!blocked.ok && blocked.status === 403 && blockedCalls === 1 && blocked.attempts === 1, 'a 403 block is not hammered with direct retries');
-  ok(blocked.relaySkipped === 'no relay key configured', 'without a relay key a 403 stays a 403, and says why');
+  // 2026-11-25 (owner deleted the Jina key): a missing key no longer skips the
+  // rescue. The keyless reader tier is free, so the ladder runs — with no
+  // Authorization and no proxy header — and only then reports the state.
+  ok(!blocked.ok && blocked.status === 403, 'a 403 block still reports the direct 403');
+  ok(/the relay answered/.test(blocked.relayError || ''), 'and now records the keyless relay attempts');
+  ok(blocked.relayKeyState === 'missing (free tier)', 'while naming the keyless tier');
 
   let limitedCalls = 0;
-  const limited = await fetchWithRetry('https://www.made-in-china.com/product/fixture.html', {
+  const limited = await fetchWithRetry(TARGET, {
     sleep: async () => { throw new Error('must not sleep'); },
-    fetchImpl: async () => { limitedCalls++; return { ok: false, status: 429, text: async () => '' }; },
+    fetchImpl: async (u) => { if (isDirect(u)) limitedCalls++; return { ok: false, status: 429, text: async () => '' }; },
   });
   ok(!limited.ok && limited.status === 429 && limitedCalls === 1, 'a 429 rate limit is surfaced, not hammered');
 
@@ -653,10 +662,26 @@ say('\n-- a datacenter-IP wall is rescued once through the keyed relay --');
       ? { ok: false, status: 451, text: async () => '' }
       : { ok: false, status: 403, text: async () => '' },
   });
-  ok(!relayDown.ok && relayDown.status === 403 && relayDown.relayError === 'the relay answered HTTP 451 → HTTP 451 (without proxy) → HTTP 451 (browser engine)',
-    'a failed relay keeps the honest 403 and records every answer it got');
-  ok(describeFetchFailure(relayDown) === 'the site answered 403 — the relay answered HTTP 451 → HTTP 451 (without proxy) → HTTP 451 (browser engine)',
+  // 2026-11-25: after the three keyed rungs the ladder now also tries the
+  // keyless public readers (the owner's Jina balance went negative and the
+  // scraper stopped). With those stubbed to 403 as well, the report keeps the
+  // honest direct 403 and lists every rung it tried, keyed and free.
+  ok(!relayDown.ok && relayDown.status === 403, 'a failed relay keeps the honest 403');
+  ok(/the relay answered HTTP 451 → HTTP 451 \(without proxy\) → HTTP 451 \(browser engine\)/.test(relayDown.relayError || ''),
+    'the record keeps every keyed answer in order');
+  ok(/free reader codetabs: HTTP 403/.test(relayDown.relayError || ''),
+    'and names the keyless readers it fell back to');
+  ok(/the site answered 403 — the relay answered/.test(describeFetchFailure(relayDown)),
     'the operator warning carries both halves of the story');
+  // The free tier can be switched off per deployment.
+  const savedFree = process.env.GOONET_FREE_READERS;
+  process.env.GOONET_FREE_READERS = 'off';
+  const noFree = await fetchWithRetry(catUrl, {
+    sleep: async () => {},
+    fetchImpl: async () => ({ ok: false, status: 403, text: async () => '' }),
+  });
+  process.env.GOONET_FREE_READERS = savedFree ?? '';
+  ok(!/free reader/.test(noFree.relayError || ''), 'GOONET_FREE_READERS=off drops the keyless tier');
 
   // 2026-12-11 (owner's desk banner: `the site answered 403 — the relay
   // answered 402`): a payment/quota refusal on the PROXIED request says
@@ -702,6 +727,13 @@ say('\n-- a datacenter-IP wall is rescued once through the keyed relay --');
 
   ok(describeFetchFailure({ ok: false, status: 403, relaySkipped: 'no relay key configured' })
     === 'the site answered 403 — no relay key configured', 'a keyless 403 tells the operator what is missing');
+  const keylessMsg = describeFetchFailure({
+    ok: false, status: 403,
+    relayError: 'the relay answered HTTP 429 → free reader codetabs: HTTP 503',
+    relayKeyState: 'missing (free tier)'
+  });
+  ok(/no reader key is configured/.test(keylessMsg), 'a keyless failure explains that a key makes it reliable');
+  ok(/codetabs/.test(keylessMsg), 'and still names the rung that was tried');
   ok(describeFetchFailure({ ok: false, status: 0, networkError: true, error: 'socket hang up' })
     === 'network error: socket hang up', 'network failures still read honestly');
 }

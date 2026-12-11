@@ -96,6 +96,15 @@ import {
 // The category scraper: same pattern — a shared module, dispatched below on
 // step=scraper, previews only (the confirm step does the writing).
 import { runScraper } from './_machinery-scraper.js';
+// LHD desk (left-hand-drive stock imported from China). Shared modules, so the
+// deployment stays at its function budget: the public read and the desk actions
+// both dispatch through ?lhd=… below.
+import {
+  LHD_TABLE, readLhdRows, lhdPublicList, importLhdPreviews,
+  readLhdSettings, LHD_SOURCES, normalizeLhdSource, lhdNumber
+} from './_lhd.js';
+import { runLhdScraper } from './_lhd-scraper.js';
+import { toPublicLhd } from '../src/lhd-source.js';
 // Search Console and IndexNow share this function, preserving the 12-function
 // Vercel limit. The workflow is staff-only and records submissions in activities.
 import { handleSeoWorkflow } from './_seo-workflows.js';
@@ -1267,6 +1276,137 @@ async function agentDispatch(req, res, action, injected = {}) {
  * the Team & permissions grid stays the single place that decides who may
  * edit it.
  */
+// ---------------------------------------------------------------------------
+// LHD dispatch — ?lhd=list (public) and the desk actions (authed).
+//
+//   GET  ?lhd=list                     published, watermark-free, cheapest first
+//   GET  ?lhd=desk&token               every row, for the CRM desk
+//   POST ?lhd=scrape                   crawl the source → PREVIEW ONLY
+//   POST ?lhd=import                   write the previews the operator kept
+//   POST ?lhd=publish                  { id, published } — show/hide one car
+//   POST ?lhd=delete                   { id } — remove a row for good
+//
+// The scrape action writes nothing: the desk renders the previews, the operator
+// unticks what they do not want, and only ?lhd=import writes. That is the
+// "let me unselect some cars" step the owner asked for.
+// ---------------------------------------------------------------------------
+async function lhdDispatch(req, res, action, injected = {}) {
+  let db;
+  try { db = injected.db || adminClient(); }
+  catch (e) { return send(res, 500, { error: e.message, stage: 'database-configuration' }); }
+
+  const sendErr = e => send(res, e.status || 500, {
+    error: e.message || 'LHD request failed',
+    stage: e.stage || null,
+    storage: e.storage || null,
+    ownerAction: e.storage?.ownerAction || null
+  });
+
+  // ---- Public read (anonymous) --------------------------------------------
+  if (action === 'list' && req.method === 'GET') {
+    try {
+      const rows = await readLhdRows(db, { publishedOnly: true });
+      const settings = await readLhdSettings(db);
+      const list = lhdPublicList(rows, { sort: req.query.sort || settings.lhd_scraper_sort });
+      return send(res, 200, { cars: list, count: list.length, updatedAt: new Date().toISOString() });
+    } catch (e) {
+      // A missing table must not 500 the public page — it renders its
+      // "stock arriving" state instead, exactly like the machinery hub.
+      return send(res, 200, { cars: [], count: 0, storage: { state: 'unavailable', file: 'supabase/lhd-cars.sql' }, error: e.message });
+    }
+  }
+
+  // ---- Everything below is desk work --------------------------------------
+  let auth;
+  try {
+    auth = injected.getUser ? await injected.getUser(req) : await requireUser(req);
+  } catch (error) {
+    return send(res, error.status || 401, { error: error.message || 'Unauthorized' });
+  }
+  try { await assertSiteWrite(auth.profile, injected); }
+  catch (error) { return send(res, error.status || 403, { error: error.message || 'Not allowed' }); }
+
+  const body = (req.body && typeof req.body === 'object') ? req.body : {};
+
+  try {
+    if (action === 'desk' && req.method === 'GET') {
+      const rows = await readLhdRows(db);
+      const settings = await readLhdSettings(db);
+      return send(res, 200, {
+        cars: rows.map(row => ({
+          ...toPublicLhd({ ...row, published: true }) || {
+            ref: row.ref, name: [row.brand, row.model].filter(Boolean).join(' '),
+            year: row.year, km: row.km, price_usd: row.price_usd, images: row.images || []
+          },
+          id: row.id,
+          published: row.published !== false,
+          status: row.status || 'Available',
+          photos_rejected: row.photos_rejected || 0,
+          photos_mirrored: row.photos_mirrored || 0,
+          created_at: row.created_at || null
+        })),
+        settings,
+        sources: Object.values(LHD_SOURCES).map(s => ({ key: s.key, label: s.label }))
+      });
+    }
+
+    if (action === 'scrape' && req.method === 'POST') {
+      const out = await runLhdScraper(db, {
+        source: body.source || null,
+        pages: body.pages ?? null,
+        limit: body.limit ?? null,
+        sort: body.sort || null,
+        maxPrice: body.maxPrice ?? null,
+        minPhotos: body.minPhotos ?? null
+      });
+      return send(res, 200, out);
+    }
+
+    if (action === 'import' && req.method === 'POST') {
+      const previews = Array.isArray(body.previews) ? body.previews : [];
+      if (!previews.length) return send(res, 400, { error: 'No cars were selected — untick fewer, or run the scraper again.' });
+      const settings = await readLhdSettings(db);
+      const markupPct = (() => {
+        const n = Number(body.markup ?? settings.lhd_scraper_markup);
+        return Number.isFinite(n) && n >= 0 && n <= 1 ? n : 0.12;
+      })();
+      const minPhotos = Math.max(1, Math.floor(lhdNumber(body.minPhotos ?? settings.lhd_min_photos, { min: 1, max: 20 }) || 3));
+      const out = await importLhdPreviews(db, previews, {
+        markupPct,
+        minPhotos,
+        addedBy: auth.user?.id || null,
+        fetchImpl: injected.fetch || globalThis.fetch
+      });
+      return send(res, 200, {
+        imported: out.created.length,
+        skipped: out.skipped.map(s => ({ url: s.preview?.url || null, reason: s.reason })),
+        failed: out.invalid.map(i => ({ url: i.preview?.url || null, problems: i.problems })),
+        cars: out.created.map(r => toPublicLhd({ ...r, published: true })),
+        note: 'Photographs were copied into our own storage — no supplier URL was published.'
+      });
+    }
+
+    if (action === 'publish' && req.method === 'POST') {
+      const id = body.id;
+      if (!id) return send(res, 400, { error: 'A car id is required' });
+      const published = body.published !== false;
+      const { error } = await db.from(LHD_TABLE).update({ published }).eq('id', id);
+      if (error) throw error;
+      return send(res, 200, { id, published });
+    }
+
+    if (action === 'delete' && req.method === 'POST') {
+      const id = body.id;
+      if (!id) return send(res, 400, { error: 'A car id is required' });
+      const { error } = await db.from(LHD_TABLE).delete().eq('id', id);
+      if (error) throw error;
+      return send(res, 200, { id, deleted: true });
+    }
+
+    return send(res, 400, { error: `Unknown LHD action: ${action}. Use list, desk, scrape, import, publish or delete.` });
+  } catch (e) { return sendErr(e); }
+}
+
 async function machineryDispatch(req, res, action, injected = {}) {
   let db;
   try { db = injected.db || adminClient(); }
@@ -1749,6 +1889,10 @@ export default async function handler(req, res, injected = {}) {
   // deployment stays at 12 Serverless Functions.
   const machineAction = String(req.query.machinery || '');
   if (machineAction) return machineryDispatch(req, res, machineAction, injected);
+
+  // ---- LHD stock: ?lhd=list (public) + the LHD desk actions ---------------
+  const lhdAction = String(req.query.lhd || '');
+  if (lhdAction) return lhdDispatch(req, res, lhdAction, injected);
 
   // ---- Machinery import agent: ?import=machinery&step=preview|confirm
   if (String(req.query.import || '') === 'machinery') return importDispatch(req, res, injected);

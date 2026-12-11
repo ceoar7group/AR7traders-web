@@ -371,6 +371,7 @@ const es = {
   'nav.brands': 'Marcas',
   'nav.more': 'Más',
   'nav.allInventory': 'Todo el inventario',
+  'nav.lhdCars': 'Coches con volante a la izquierda',
   'nav.machineryEquip': 'Maquinaria y equipos',
   'nav.world': 'Red mundial',
   'nav.liveAuctions': 'Subastas en vivo',

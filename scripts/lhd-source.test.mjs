@@ -1,0 +1,429 @@
+// LHD source tests: parsing, the watermark rejection rule (owner's "option a"),
+// cheapest-first ordering, and the promise that nothing about the source can
+// reach the public payload.
+//
+// Fixtures mirror the two real sources' markup as it renders today:
+//   • bymotorcar.com — a WooCommerce-style grid, one <li> per car;
+//   • made-in-china.com — supplier product pages whose photos live on
+//     image.made-in-china.com (always marked), which is exactly why the owner's
+//     rule rejects them.
+import {
+  LHD_SOURCES, DEFAULT_LHD_SOURCE, normalizeLhdSource, lhdListingUrl, extractLhdLinks,
+  parseLhdListing, parseLhdProduct, parseUsd, parseKm, parseYear, parseSpecs,
+  splitBrandModel, sanitiseLhdText, lhdPhotoRejected, splitLhdPhotos,
+  filterAndSortLhd, normalizeLhdSort, toPublicLhd, lhdRef,
+  LHD_FORBIDDEN_PUBLIC_KEYS
+} from '../src/lhd-source.js';
+import {
+  LHD_TABLE, lhdPreviewToRow, validateLhdRow, lhdListPriceUsd, lhdPublicList,
+  importLhdPreviews, readLhdSettings, LHD_DEFAULTS, MAX_LHD_PER_RUN
+} from '../api/_lhd.js';
+import { runLhdScraper } from '../api/_lhd-scraper.js';
+
+let pass = 0, fail = 0;
+function ok(cond, msg) { if (cond) pass++; else { fail++; console.error('FAIL: ' + msg); } }
+function eq(a, b, msg) { ok(a === b, `${msg} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`); }
+function deep(a, b, msg) { eq(JSON.stringify(a), JSON.stringify(b), msg); }
+
+// ---------------------------------------------------------------- source registry
+eq(normalizeLhdSource('madeinchina'), 'madeinchina', 'source keys normalise');
+eq(normalizeLhdSource('nonsense'), DEFAULT_LHD_SOURCE, 'unknown source falls back to the default');
+eq(DEFAULT_LHD_SOURCE, 'bymotorcar', 'the default source is the structured one');
+eq(lhdListingUrl('bymotorcar', 1), 'https://bymotorcar.com/product-tag/lhd-left-hand-drive/', 'page 1 URL');
+eq(lhdListingUrl('bymotorcar', 3), 'https://bymotorcar.com/product-tag/lhd-left-hand-drive/page/3/', 'page 3 URL');
+eq(LHD_SOURCES.madeinchina.origin + LHD_SOURCES.madeinchina.listingPath,
+  'https://www.made-in-china.com/products-search/hot-china-products/Left_Hand_Drive_Cars.html',
+  'the owner-supplied Made-in-China LHD catalogue is a first-class source');
+
+// ---------------------------------------------------------------- scalar parsers
+eq(parseUsd('$22,000'), 22000, 'plain dollar price');
+eq(parseUsd('US$ 7,900'), 7900, 'US$ prefix');
+eq(parseUsd('FOB 12775.00 USD'), 12775, 'USD suffix');
+eq(parseUsd('Year 2024, LHD'), null, 'a year is not a price');
+eq(parseKm('Mileage22000 km'), 22000, 'mileage glued to its label');
+eq(parseKm('51000km'), 51000, 'mileage with no space');
+eq(parseKm('Year 2024'), null, 'no km is null');
+eq(parseYear('Year2027'), 2027, 'year glued to its label');
+eq(parseYear('Used 2024 Chery Tiggo 9'), 2024, 'year inside a title');
+eq(parseYear('1999 Toyota'), 1999, 'a 1999 car is still a car');
+eq(parseYear('no year here'), null, 'no year is null');
+deep(parseSpecs('Fuel / Body EV | SUV Steering LHD'), { fuel: 'Electric', body: 'SUV', steering: 'LHD', transmission: null }, 'fuel/body/steering read off a card');
+eq(parseSpecs('Steering RHD').steering, 'RHD', 'RHD is detected (and rejected later)');
+eq(parseSpecs('Gasoline | Pickup Truck').body, 'Pickup', 'pickup body');
+eq(parseSpecs('Plug-in hybrid Automatic').fuel, 'Plug-in hybrid', 'plug-in hybrid fuel');
+eq(parseSpecs('Automatic').transmission, 'Automatic', 'transmission');
+
+// ---------------------------------------------------------------- titles → brand/model
+deep(splitBrandModel('Used 2024 Chery Tiggo 9'), { brand: 'Chery', model: 'Tiggo 9' }, 'brand and model split');
+deep(splitBrandModel('2027 BAIC Xingtan 5X'), { brand: 'BAIC', model: 'Xingtan 5X' }, 'year prefix removed');
+deep(splitBrandModel('China Frontlander Reliable Used Gasoline Automobiles Low Mileage Left Hand Drive Fuel Cars'),
+  { brand: 'Frontlander', model: 'Reliable Used Gasoline Automobiles Low Mileage Left Hand Drive Fuel Cars' },
+  'the marketplace "China" prefix and its keyword soup are stripped from the brand');
+
+// ---------------------------------------------------------------- anonymising text
+eq(sanitiseLhdText('China Frontlander Reliable Used Cars'), 'Frontlander Reliable Used Cars', 'leading "China" removed');
+ok(!/made-in-china/i.test(sanitiseLhdText('Made-in-China.com supplier listing')), 'marketplace name removed');
+ok(!/co\.,? ?ltd/i.test(sanitiseLhdText('Guangzhou FXCAutoCar Co., Ltd')), 'company suffix removed');
+ok(!/@|http|\+86/.test(sanitiseLhdText('Contact sales@example.com or +86 158 1438 0728 or https://x.test')), 'e-mail, phone and URL removed');
+eq(sanitiseLhdText('<b>2024</b>  Chery   Tiggo&nbsp;9'), '2024 Chery Tiggo 9', 'tags and entities cleaned');
+eq(sanitiseLhdText(''), '', 'empty stays empty');
+ok(sanitiseLhdText('x'.repeat(600), { max: 100 }).length <= 100, 'length is capped');
+
+// ---------------------------------------------------------------- watermark rule
+ok(lhdPhotoRejected('https://image.made-in-china.com/2f0j00abc/Frontlander.jpg'), 'a Made-in-China photo is marked');
+ok(lhdPhotoRejected('https://sc04.alicdn.com/kf/abc.jpg'), 'an Alibaba CDN photo is marked');
+ok(lhdPhotoRejected('https://cdn.example.com/watermark/car.jpg'), 'an explicit watermark stem is rejected');
+ok(lhdPhotoRejected('https://cdn.example.com/car-logo-overlay.jpg'), 'a logo overlay is rejected');
+ok(lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/10/logo.png'), 'a site logo is not a car photo');
+ok(lhdPhotoRejected(''), 'an empty photo is rejected');
+ok(!lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/11/baic-xingtan-5x-2027-main-front-three-quarter-exterior.webp'),
+  'a clean supplier photo is publishable');
+const split = splitLhdPhotos([
+  'https://bymotorcar.com/a.webp',
+  'https://image.made-in-china.com/b.jpg',
+  'https://bymotorcar.com/a.webp',
+  'https://bymotorcar.com/c.webp'
+]);
+deep(split.clean, ['https://bymotorcar.com/a.webp', 'https://bymotorcar.com/c.webp'], 'only clean photos survive, deduped');
+eq(split.rejected.length, 1, 'the marked photo is counted as rejected');
+
+// ---------------------------------------------------------------- listing fixture
+const bymotorListing = `<html><body><ul class="products">
+<li class="product">
+  <a href="https://bymotorcar.com/product/used-wuling-hongguang-mini-ev-2024-29652/">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-hongguang-mini-ev-2024-29652-1-768x526.webp">
+    <h2 class="woocommerce-loop-product__title">Used 2024 Wuling Hongguang mini EV</h2>
+  </a>
+  <span class="spec">Year2024</span><span class="spec">Mileage27000 km</span>
+  <span class="spec">Fuel / Body EV | Hatchback</span><span class="spec">SteeringLHD</span>
+  <span class="price"><bdi>$4,963</bdi></span>
+</li>
+<li class="product">
+  <a href="https://bymotorcar.com/product/used-wuling-xingchi-2022-70315/">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1-768x576.webp">
+    <h2 class="woocommerce-loop-product__title">Used 2022 Wuling Xingchi</h2>
+  </a>
+  <span class="spec">Year2022</span><span class="spec">Mileage10000 km</span>
+  <span class="spec">Fuel / Body Gasoline | SUV</span><span class="spec">SteeringLHD</span>
+  <span class="price"><bdi>$5,551</bdi></span>
+</li>
+<li class="product">
+  <a href="https://bymotorcar.com/product/used-baic-x55-2023-11001/">
+    <img src="https://image.made-in-china.com/marked-baic.jpg">
+    <h2 class="woocommerce-loop-product__title">Used 2023 BAIC X55</h2>
+  </a>
+  <span class="spec">Year2023</span><span class="spec">Mileage 41000 km</span>
+  <span class="spec">Fuel / Body Gasoline | SUV</span><span class="spec">SteeringLHD</span>
+  <span class="price"><bdi>$8,900</bdi></span>
+</li>
+<li class="product">
+  <a href="https://bymotorcar.com/product/rhd-example-2019-22222/">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/09/rhd.webp">
+    <h2>Used 2019 Toyota Harrier</h2>
+  </a>
+  <span class="spec">Year2019</span><span class="spec">Mileage 60000 km</span>
+  <span class="spec">Steering RHD</span><span class="price"><bdi>$18,000</bdi></span>
+</li>
+</ul></body></html>`;
+
+const listing = parseLhdListing(bymotorListing, { baseUrl: lhdListingUrl('bymotorcar', 1) });
+eq(listing.length, 4, 'four cards parsed');
+eq(listing[0].price_usd, 4963, 'first card price');
+eq(listing[0].year, 2024, 'first card year');
+eq(listing[0].km, 27000, 'first card mileage');
+eq(listing[0].body, 'Hatchback', 'first card body');
+eq(listing[0].fuel, 'Electric', 'first card fuel');
+eq(listing[0].steering, 'LHD', 'first card steering');
+eq(listing[1].price_usd, 5551, 'second card price — cards do not borrow each other’s price');
+eq(listing[3].steering, 'RHD', 'the RHD card is recognised as RHD');
+eq(listing[2].image, null, 'a marked card photo is not offered to the desk');
+eq(listing[2].photos_rejected, 1, 'and the rejection is counted');
+ok(listing[0].brand === 'Wuling', 'brand from the card title: ' + listing[0].brand);
+ok(/Hongguang/i.test(listing[0].model), 'model from the card title');
+
+const links = extractLhdLinks(bymotorListing, lhdListingUrl('bymotorcar', 1), 'bymotorcar');
+eq(links.length, 4, 'product links extracted');
+ok(links.every(l => l.startsWith('https://bymotorcar.com/product/')), 'links are absolute and on the source host');
+eq(extractLhdLinks('<a href="https://bymotorcar.com/product-category/suv/">x</a>', 'https://bymotorcar.com/', 'bymotorcar').length, 0,
+  'a category link is not a product');
+eq(extractLhdLinks('<a href="https://other.example.com/product/car/">x</a>', 'https://bymotorcar.com/', 'bymotorcar').length, 0,
+  'an off-host product link is not followed');
+
+// ---------------------------------------------------------------- product fixture
+const bymotorProduct = `<html><head>
+<meta property="og:title" content="Used 2024 Chery Tiggo 9">
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/10/used-chery-tiggo-9-2024-36807-1.jpg">
+</head><body>
+<h1 class="product_title">Used 2024 Chery Tiggo 9</h1>
+<div class="gallery">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/10/used-chery-tiggo-9-2024-36807-1.jpg">
+  <img data-src="https://bymotorcar.com/wp-content/uploads/2026/10/used-chery-tiggo-9-2024-36807-1-768x576.jpg">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/10/used-chery-tiggo-9-2024-36807-2.jpg">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/10/used-chery-tiggo-9-2024-36807-3.jpg">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/10/logo.png">
+</div>
+<div class="specs">Year 2024 · Mileage 22000 km · Fuel / Body Gasoline | SUV · Steering LHD · Automatic · Engine 2.0 L</div>
+<div class="price"><bdi>$12,775</bdi></div>
+<p>Guangzhou FXCAutoCar Co., Ltd — contact sales@fxc.example or +86 158 1438 0728, see https://fxcautocar.en.made-in-china.com</p>
+</body></html>`;
+const product = parseLhdProduct(bymotorProduct, { url: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024-36807/', sourceKey: 'bymotorcar' });
+eq(product.title, 'Used 2024 Chery Tiggo 9', 'title from h1');
+eq(product.price_usd, 12775, 'product price');
+eq(product.year, 2024, 'product year');
+eq(product.km, 22000, 'product mileage');
+eq(product.body, 'SUV', 'product body');
+eq(product.fuel, 'Petrol', 'product fuel');
+eq(product.steering, 'LHD', 'product steering');
+eq(product.transmission, 'Automatic', 'product transmission');
+eq(product.engine, '2.0L', 'engine displacement');
+eq(product.images.length, 3, 'three distinct clean photos (derivatives collapse, logo rejected)');
+eq(product.photos_rejected, 1, 'the logo is counted as rejected, not published');
+ok(!product.images.some(src => /logo/i.test(src)), 'no logo in the gallery');
+
+const micProduct = `<html><body><h1>China Frontlander Reliable Used Gasoline Automobiles Low Mileage Left Hand Drive Fuel Cars</h1>
+<img src="https://image.made-in-china.com/2f0j00abc/frontlander-1.jpg">
+<img src="https://image.made-in-china.com/2f0j00def/frontlander-2.jpg">
+<div>US$ 9,800 - 11,500 · Steering LHD · Year 2021 · Mileage 30000 km · Made-in-China.com</div></body></html>`;
+const mic = parseLhdProduct(micProduct, { url: 'https://fxcautocar.en.made-in-china.com/product/mpLRQzjwIxYh/x.html', sourceKey: 'madeinchina' });
+eq(mic.images.length, 0, 'every Made-in-China photo is marked → no publishable photo');
+eq(mic.photos_rejected, 2, 'both marked photos counted');
+ok(!/made-in-china|china frontlander/i.test(mic.title.toLowerCase().slice(0, 12)), 'title does not lead with the marketplace prefix: ' + mic.title);
+
+// ---------------------------------------------------------------- gates + ordering
+const rows = [
+  { ...listing[0], images: ['https://bymotorcar.com/a.webp', 'https://bymotorcar.com/b.webp', 'https://bymotorcar.com/c.webp'] },
+  { ...listing[1], images: ['https://bymotorcar.com/d.webp', 'https://bymotorcar.com/e.webp', 'https://bymotorcar.com/f.webp'] },
+  { ...listing[3], images: ['https://bymotorcar.com/g.webp', 'https://bymotorcar.com/h.webp', 'https://bymotorcar.com/i.webp'] },
+  { ...listing[2], images: [], price_usd: 8900 }
+];
+const plan = filterAndSortLhd(rows, { sort: 'price_asc', minPhotos: 2 });
+eq(plan.kept.length, 2, 'the RHD car and the photo-less car are out');
+deep(plan.kept.map(r => r.price_usd), [4963, 5551], 'lowest price first');
+ok(plan.filteredOut.some(o => /right-hand drive/.test(o.reason)), 'RHD rejection is explained');
+ok(plan.filteredOut.some(o => /clean photo/.test(o.reason)), 'photo rejection is explained');
+const desc = filterAndSortLhd(rows, { sort: 'price_desc', minPhotos: 2 });
+deep(desc.kept.map(r => r.price_usd), [5551, 4963], 'price_desc honoured when asked');
+const capped = filterAndSortLhd(rows, { sort: 'price_asc', minPhotos: 2, maxPriceUsd: 5000 });
+deep(capped.kept.map(r => r.price_usd), [4963], 'the ceiling applies');
+eq(normalizeLhdSort('nonsense'), 'price_asc', 'unknown sort → cheapest first');
+
+// ---------------------------------------------------------------- row shaping
+const settings = await readLhdSettings({ from: () => ({ select: () => ({ in: async () => ({ data: null }) }) }) });
+eq(settings.lhd_scraper_sort, LHD_DEFAULTS.lhd_scraper_sort, 'settings fall back to defaults when the table is unreadable');
+eq(settings.lhd_scraper_source, LHD_DEFAULTS.lhd_scraper_source, 'default source comes from the defaults');
+eq(lhdListPriceUsd(4963, 0.12), 5550, 'a 12% markup rounds to a quote-like price');
+eq(lhdListPriceUsd(null, 0.12), null, 'no price → no list price');
+eq(lhdListPriceUsd(1000, 0), 1000, 'no markup keeps the price');
+
+const row = lhdPreviewToRow({
+  ...listing[0],
+  images: ['https://bymotorcar.com/a.webp', 'https://image.made-in-china.com/marked.jpg'],
+  summary: 'Contact sales@fxc.example or Made-in-China.com',
+  url: 'https://bymotorcar.com/product/used-wuling-hongguang-mini-ev-2024-29652/'
+}, { markupPct: 0.12, addedBy: 'owner-1' });
+eq(row.price_usd, 5550, 'row price carries the markup');
+eq(row.source_price_usd, 4963, 'the source price is kept internally');
+eq(row.images.length, 1, 'marked photos never enter the row');
+eq(row.photos_rejected, 1, 'the rejection count is stored for the desk');
+ok(!/made-in-china|@/i.test(row.summary), 'the stored summary is anonymised');
+eq(row.ref, null, 'the reference is assigned by the database');
+eq(validateLhdRow(row, { minPhotos: 1 }).length, 0, 'a complete row validates');
+ok(validateLhdRow({ ...row, images: [] }, { minPhotos: 1 }).some(e => /photo/.test(e)), 'a photo-less row does not validate');
+ok(validateLhdRow({ ...row, year: null }, { minPhotos: 1 }).some(e => /year/.test(e)), 'a year-less row does not validate');
+ok(validateLhdRow({ ...row, price_usd: null }, { minPhotos: 1 }).some(e => /price/.test(e)), 'a priceless row does not validate');
+
+// ---------------------------------------------------------------- public payload
+const dbRow = { ...row, id: 42, published: true, source_url: 'https://bymotorcar.com/product/used-wuling-hongguang-mini-ev-2024-29652/', source: 'bymotorcar', cost_price: 4000 };
+const pub = toPublicLhd(dbRow);
+eq(pub.ref, 'AR7-LHD-0042', 'public reference is AR7’s own');
+eq(pub.steering, 'LHD', 'steering is stated');
+eq(pub.location, 'China', 'origin country only — no supplier location');
+const pubJson = JSON.stringify(pub);
+ok(!/bymotorcar|made-in-china|supplier|source_url|cost_price/i.test(pubJson.replace(/"images":\[[^\]]*\]|"image":"[^"]*"/g, '')),
+  'the public payload names no source in its fields');
+ok(!/supplier|source|cost_price/i.test(pubJson), 'no internal field names appear at all');
+for (const key of LHD_FORBIDDEN_PUBLIC_KEYS) {
+  ok(!(key in pub), `public payload must not carry "${key}"`);
+}
+eq(toPublicLhd({ ...dbRow, published: false }), null, 'an unpublished car is not public');
+eq(toPublicLhd({ ...dbRow, images: [] }), null, 'a car with no clean photo is not public');
+eq(toPublicLhd({ ...dbRow, images: ['https://image.made-in-china.com/x.jpg'] }), null, 'a watermarked car is not public');
+eq(lhdRef({ id: 7 }), 'AR7-LHD-0007', 'reference falls back to the row id');
+const list = lhdPublicList([
+  { ...dbRow, id: 2, images: ['https://bymotorcar.com/b1.webp'], price_usd: 9000, brand: 'Chery', model: 'Tiggo 9', year: 2024 },
+  { ...dbRow, id: 1, images: ['https://bymotorcar.com/a1.webp'], price_usd: 5000, brand: 'Wuling', model: 'Xingchi', year: 2022 }
+]);
+deep(list.map(c => c.price_usd), [5000, 9000], 'the public list is cheapest first');
+deep(list.map(c => c.ref), ['AR7-LHD-0001', 'AR7-LHD-0002'], 'references come from the row id');
+
+// ---------------------------------------------------------------- import (dedupe)
+const fakeImageFetch = async () => ({
+  ok: true,
+  status: 200,
+  headers: { get: () => 'image/webp' },
+  arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer
+});
+
+function memDb() {
+  const tables = { site_settings: [], lhd_cars: [] };
+  let serial = 0;
+  const uploads = [];
+  const db = {
+    tables,
+    uploads,
+    storage: {
+      from(bucket) {
+        return {
+          async upload(path, body, opts) {
+            uploads.push({ bucket, path, bytes: body?.byteLength || 0, contentType: opts?.contentType });
+            return { data: { path }, error: null };
+          },
+          getPublicUrl(path) {
+            return { data: { publicUrl: `https://cdn.ar7traders.com/${bucket}/${path}` } };
+          }
+        };
+      }
+    },
+    from(table) {
+      const api = {
+        _filters: [], _op: 'select', _rows: [],
+        select() { return api; },
+        in() { return api; },
+        eq() { return api; },
+        eqFilter() { return api; },
+        order() { return api; },
+        insert(rows) { api._op = 'insert'; api._rows = Array.isArray(rows) ? rows : [rows]; return api; },
+        single() { api._single = true; return api; },
+        async then(resolve, reject) {
+          try { resolve(await api._run()); } catch (e) { reject(e); }
+        },
+        async _run() {
+          if (api._op === 'insert') {
+            const out = api._rows.map(r => {
+              serial += 1;
+              const stored = { ...r, id: serial, ref: `AR7-LHD-${String(serial).padStart(4, '0')}` };
+              tables[table].push(stored);
+              return stored;
+            });
+            return { data: api._single ? out[0] : out, error: null };
+          }
+          return { data: tables[table].slice(), error: null };
+        }
+      };
+      return api;
+    }
+  };
+  return db;
+}
+const db = memDb();
+const preview = {
+  ...listing[0],
+  images: ['https://bymotorcar.com/a.webp', 'https://bymotorcar.com/b.webp', 'https://bymotorcar.com/c.webp'],
+  url: 'https://bymotorcar.com/product/used-wuling-hongguang-mini-ev-2024-29652/'
+};
+const first = await importLhdPreviews(db, [preview, preview], { markupPct: 0.12, minPhotos: 2, fetchImpl: fakeImageFetch });
+eq(first.created.length, 1, 'a duplicate inside one batch is imported once');
+eq(first.skipped.length, 1, 'and reported as skipped');
+eq(db.tables.lhd_cars.length, 1, 'exactly one row written');
+const second = await importLhdPreviews(db, [preview], { markupPct: 0.12, minPhotos: 2, fetchImpl: fakeImageFetch });
+eq(second.created.length, 0, 'a second run cannot double-list the same car');
+const other = await importLhdPreviews(db, [{ ...preview, url: 'https://bymotorcar.com/product/other/' }], { markupPct: 0.12, minPhotos: 2, fetchImpl: fakeImageFetch });
+ok(db.tables.lhd_cars.every(r => r.images.every(src => src.startsWith('https://cdn.ar7traders.com/'))),
+  'stored photographs are ours, never the supplier’s');
+ok(db.uploads.length >= 3, 'every published photo was copied into our bucket');
+ok(db.tables.lhd_cars.every(r => !JSON.stringify(r.images).includes('bymotorcar')), 'no supplier host on a stored photo');
+const deadPhotos = await importLhdPreviews(memDb(), [{ ...preview, url: 'https://bymotorcar.com/product/dead/' }], {
+  markupPct: 0.12, minPhotos: 2, fetchImpl: async () => ({ ok: false, status: 404, headers: { get: () => 'text/html' }, arrayBuffer: async () => new ArrayBuffer(0) })
+});
+eq(deadPhotos.created.length, 0, 'a car whose photographs cannot be copied is not imported');
+ok(String(deadPhotos.invalid[0]?.problems?.[0] || '').includes('copied'), 'and the reason says so');
+eq(other.created.length, 0, 'the same brand+model+year is not listed twice under a second link');
+eq(LHD_TABLE, 'lhd_cars', 'the table name is fixed');
+ok(MAX_LHD_PER_RUN >= 8 && MAX_LHD_PER_RUN <= 24, 'a run is bounded');
+
+// ---------------------------------------------------------------- the scraper
+function listingHtml(make, extra = '') {
+  const cards = make.map((c, i) => `<li class="product">
+  <a href="https://bymotorcar.com/product/${c.slug}/">
+    <img src="https://bymotorcar.com/wp-content/uploads/${c.slug}.webp">
+    <h2>${c.title}</h2></a>
+  <span>Year${c.year}</span><span>Mileage ${c.km} km</span>
+  <span>Fuel / Body ${c.fuel} | ${c.body}</span><span>Steering ${c.steering || 'LHD'}</span>
+  <span class="price"><bdi>$${c.price.toLocaleString()}</bdi></span>
+</li>`).join('');
+  return `<html><body><ul>${cards}${extra}</ul></body></html>`;
+}
+function productHtml(c) {
+  return `<html><head></head><body><h1>${c.title}</h1>
+  ${[1, 2, 3].map(n => `<img src="https://bymotorcar.com/wp-content/uploads/${c.slug}-${n}.webp">`).join('')}
+  <div>Year ${c.year} · Mileage ${c.km} km · Fuel / Body ${c.fuel} | ${c.body} · Steering ${c.steering || 'LHD'} · Automatic</div>
+  <div class="price"><bdi>$${c.price.toLocaleString()}</bdi></div></body></html>`;
+}
+const cars = [
+  { slug: 'used-wuling-xingchi-2022', title: 'Used 2022 Wuling Xingchi', year: 2022, km: 10000, fuel: 'Gasoline', body: 'SUV', price: 5551 },
+  { slug: 'used-leapmotor-t03-2023', title: 'Used 2023 Leapmotor T03', year: 2023, km: 42000, fuel: 'EV', body: 'Sedan', price: 5727 },
+  { slug: 'used-chery-tiggo-9-2024', title: 'Used 2024 Chery Tiggo 9', year: 2024, km: 22000, fuel: 'Gasoline', body: 'SUV', price: 12775 },
+  { slug: 'used-rhd-harrier-2019', title: 'Used 2019 Toyota Harrier', year: 2019, km: 60000, fuel: 'Gasoline', body: 'SUV', steering: 'RHD', price: 18000 }
+];
+const urls = [];
+const fakeFetch = async (url) => {
+  urls.push(url);
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  if (u.includes('/product-tag/lhd-left-hand-drive/')) {
+    return { ok: true, status: 200, text: async () => listingHtml(cars), headers: {} };
+  }
+  const hit = cars.find(c => u.includes(`/product/${c.slug}/`));
+  if (hit) return { ok: true, status: 200, text: async () => productHtml(hit), headers: {} };
+  return { ok: false, status: 404, text: async () => '', headers: {} };
+};
+const run = await runLhdScraper(memDb(), {
+  source: 'bymotorcar', pages: 1, limit: 8, sort: 'price_asc', fetch: fakeFetch,
+  sleep: async () => {}, budgetMs: 20000
+});
+eq(run.source.key, 'bymotorcar', 'the run reports its source');
+eq(run.previews.length, 3, 'three LHD cars pass (the RHD one is out)');
+deep(run.previews.map(p => p.price_usd), [5551, 5727, 12775], 'previews are cheapest first');
+ok(run.previews.every(p => p.images.length >= 3), 'each preview carries its clean gallery');
+ok(run.previews.every(p => p.url), 'the preview keeps its link for dedupe (never published)');
+ok(run.skipped.some(s => /right-hand drive/.test(s.reason || '')), 'the RHD car is reported as skipped');
+ok(String(run.note).includes('nothing was written'), 'the run is preview-only and says so');
+ok(urls.filter(u => u.endsWith('/robots.txt')).length === 1, 'robots.txt is read once per host');
+ok(urls.filter(u => u.includes('/product-tag/')).length === 1, 'one listing page fetched');
+
+// Time budget: nothing hangs, and the run says it was cut short.
+const slowFetch = async (url) => {
+  if (String(url).endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  return { ok: true, status: 200, text: async () => '<html></html>', headers: {} };
+};
+const slow = await runLhdScraper(memDb(), { fetch: slowFetch, sleep: async () => {}, budgetMs: 1000, pages: 3 });
+eq(slow.ok, true, 'an empty crawl still answers');
+ok(Array.isArray(slow.warnings), 'and explains itself');
+eq(slow.previews.length, 0, 'with no previews');
+
+// robots.txt blocks everything → stop, no cars, a clear warning.
+const blockedFetch = async (url) => String(url).endsWith('/robots.txt')
+  ? { ok: true, status: 200, text: async () => 'User-agent: *\nDisallow: /', headers: {} }
+  : { ok: true, status: 200, text: async () => listingHtml(cars), headers: {} };
+const blocked = await runLhdScraper(memDb(), { fetch: blockedFetch, sleep: async () => {}, budgetMs: 5000 });
+eq(blocked.previews.length, 0, 'a disallowed host is not crawled');
+ok(blocked.warnings.some(w => /robots\.txt/.test(w)), 'and the warning names robots.txt');
+
+// A source whose photos are all marked (the owner's Made-in-China URL) yields
+// no previews and a warning that explains the watermark rule.
+const markedFetch = async (url) => {
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  if (u.includes('Left_Hand_Drive_Cars.html')) {
+    return { ok: true, status: 200, text: async () => `<html><body>
+      <a href="https://fxcautocar.en.made-in-china.com/product/mpLRQzjwIxYh/x.html">China Frontlander LHD</a>
+    </body></html>`, headers: {} };
+  }
+  return { ok: true, status: 200, text: async () => micProduct, headers: {} };
+};
+const marked = await runLhdScraper(memDb(), { source: 'madeinchina', fetch: markedFetch, sleep: async () => {}, budgetMs: 8000, minPhotos: 1 });
+eq(marked.previews.length, 0, 'watermarked listings are not previewed');
+ok(marked.stats.watermarkRejected >= 1 || marked.skipped.some(s => /watermark/i.test(s.reason || '')), 'the watermark rejection is counted');
+
+console.log(`\nlhd: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

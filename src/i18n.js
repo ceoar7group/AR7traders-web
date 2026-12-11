@@ -449,6 +449,7 @@ const en = {
   'nav.brands': 'Brands',
   'nav.more': 'More',
   'nav.allInventory': 'All Inventory',
+  'nav.lhdCars': 'Left-hand-drive cars',
   'nav.machineryEquip': 'Machinery & equipment',
   'nav.world': 'World network',
   'nav.liveAuctions': 'Live auctions',
