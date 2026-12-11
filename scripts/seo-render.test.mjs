@@ -416,7 +416,11 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
   // 2026-11-08: market expansion (owner direction) — 19 new destination
   // guides (East/Southern Africa, Caribbean, Pacific, South Asia, Gulf,
   // RHD Europe, Mongolia) — 49 → 68.
-  ok(locs.length === 68, `sitemap lists 68 URLs (found ${locs.length})`);
+  // 2026-12-12: /japan-cars (the Japan car desk's own public page) — 68 → 69.
+  ok(locs.length === 69, `sitemap lists 69 URLs (found ${locs.length})`);
+  ok(locs.includes('https://ar7traders.com/japan-cars'), 'the Japan cars page is in the sitemap');
+  ok(locs.filter(u => u === 'https://ar7traders.com/japan-cars').length === 1,
+    'and it is listed exactly once');
   {
     const { DEST, destinationHref } = await import('../src/destinations.js');
     for (const d of DEST) {

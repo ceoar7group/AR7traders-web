@@ -53,6 +53,9 @@ const ROUTES = {
   '/inventory': ['Find your next', 'inv-toolbar'],
   '/inventory?make=Toyota': ['inv-toolbar', 'brand-context-card'],
   '/japan-stock': ['inv-toolbar'],   // retired page — resolves to the merged /inventory
+  // 2026-12-12: the Japan desk's cars have their own page, built on the
+  // inventory surface (same toolbar, same cards, same canonical car page).
+  '/japan-cars': ['Japan', 'inv-toolbar'],
   '/auction': ['inner-page'],
   '/services': ['inner-page'],
   '/brands': ['inner-page'],

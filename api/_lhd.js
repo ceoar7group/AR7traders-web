@@ -154,6 +154,32 @@ export function lhdPreviewToRow(preview, { markupPct = 0, addedBy = null } = {})
   };
 }
 
+/**
+ * Operator edits made in the preview, applied to the row BEFORE validation.
+ *
+ * The desk shows every photograph a preview carries and lets the operator
+ * untick any of them, and it lets them set the public price before the car is
+ * written. Both are the operator's decision, so they land here — but the
+ * watermark rule is not negotiable: an unticked photo disappears, and a photo
+ * that is still marked is still dropped, whatever the desk sent back.
+ */
+export function applyLhdPreviewEdits(row, preview) {
+  if (!row || !preview) return row;
+  const kept = Array.isArray(preview.keep_images) ? preview.keep_images.filter(u => typeof u === 'string' && u.trim()) : null;
+  if (kept) {
+    const split = splitLhdPhotos(kept);
+    row.images = split.clean;
+    row.photos_rejected = split.rejected.length;
+  }
+  const price = Number(preview.list_price_usd);
+  if (Number.isFinite(price) && price > 0) {
+    // Rounded to the same US$50 step as every other LHD quote, so an edited
+    // price does not look like a different kind of number on the page.
+    row.price_usd = Math.max(50, Math.round(price / 50) * 50);
+  }
+  return row;
+}
+
 /** Reasons a preview cannot be imported (empty array = importable). */
 export function validateLhdRow(row, { minPhotos = 3 } = {}) {
   const errors = [];
@@ -197,7 +223,7 @@ export async function importLhdPreviews(db, previews, {
   const invalid = [];
 
   for (const preview of Array.isArray(previews) ? previews : []) {
-    const row = lhdPreviewToRow(preview, { markupPct, addedBy });
+    const row = applyLhdPreviewEdits(lhdPreviewToRow(preview, { markupPct, addedBy }), preview);
     const problems = validateLhdRow(row, { minPhotos });
     if (problems.length) { invalid.push({ preview, problems }); continue; }
     const key = dedupeKey(row);
@@ -255,6 +281,64 @@ export async function importLhdPreviews(db, previews, {
   return { created, refreshed, skipped, invalid };
 }
 
+/**
+ * Storage hygiene (owner, 2026-12-12: "clear extra storage by removing cache or
+ * other unnecessary things and make sure any function or anything on web must
+ * not get affected").
+ *
+ * Every photograph this desk imports is a COPY in our own bucket, and a copy
+ * stops being referenced the moment a car's gallery is rebuilt, a car is
+ * deleted, or a junk photo is dropped. Nothing ever cleaned those up before, so
+ * the bucket slowly filled with files no row points at.
+ *
+ * The rule is deliberately one-sided: a file is only removed when NO row —
+ * published or hidden — references it. The objects the site actually serves are
+ * never touched, and the report says how many it found and how much they weigh,
+ * so an operator can dry-run it first.
+ */
+export async function pruneLhdPhotos(db, { dryRun = true, limit = 1000 } = {}) {
+  const rows = await readLhdRows(db);
+  const keep = new Set();
+  for (const row of rows) {
+    const images = Array.isArray(row?.images) ? row.images : [];
+    for (const url of images) {
+      const marker = `/public/${LHD_BUCKET}/`;
+      const at = String(url || '').indexOf(marker);
+      if (at >= 0) keep.add(String(url).slice(at + marker.length));
+    }
+  }
+
+  // Objects live one folder down inside the bucket (lhd-photos/<file>).
+  const listed = await db.storage.from(LHD_BUCKET).list(LHD_BUCKET, { limit });
+  if (listed?.error) throw new Error(listed.error.message || 'could not list the photo bucket');
+  const objects = Array.isArray(listed?.data) ? listed.data : [];
+  const orphans = objects
+    .map(o => ({
+      name: `${LHD_BUCKET}/${o.name}`,
+      size: Number(o?.metadata?.size) || 0
+    }))
+    .filter(o => !keep.has(o.name));
+
+  const bytes = orphans.reduce((sum, o) => sum + o.size, 0);
+  if (dryRun || !orphans.length) {
+    return { dryRun, kept: keep.size, scanned: objects.length, removed: [], removedBytes: 0, orphanBytes: bytes, orphanCount: orphans.length };
+  }
+
+  const removed = [];
+  // Batched so one bad path cannot take the whole sweep down.
+  for (let i = 0; i < orphans.length; i += 50) {
+    const batch = orphans.slice(i, i + 50).map(o => o.name);
+    const out = await db.storage.from(LHD_BUCKET).remove(batch);
+    if (out?.error) continue;
+    removed.push(...batch);
+  }
+  return {
+    dryRun: false, kept: keep.size, scanned: objects.length,
+    removed, removedBytes: orphans.filter(o => removed.includes(o.name)).reduce((sum, o) => sum + o.size, 0),
+    orphanCount: orphans.length, orphanBytes: bytes
+  };
+}
+
 function dedupeKey(row) {
   const brand = String(row?.brand || '').trim().toLowerCase();
   const model = String(row?.model || '').trim().toLowerCase();
@@ -281,5 +365,6 @@ export {
 };
 export default {
   LHD_TABLE, LHD_BUCKET, readLhdSettings, lhdPreviewToRow, validateLhdRow, readLhdRows,
-  importLhdPreviews, lhdPublicList, toPublicLhd, lhdListPriceUsd, mirrorLhdPhotos
+  importLhdPreviews, lhdPublicList, toPublicLhd, lhdListPriceUsd, mirrorLhdPhotos,
+  pruneLhdPhotos, applyLhdPreviewEdits
 };

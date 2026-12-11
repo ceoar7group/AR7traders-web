@@ -372,6 +372,7 @@ const ru = {
   'nav.more': 'Ещё',
   'nav.allInventory': 'Весь склад',
   'nav.lhdCars': 'Автомобили с левым рулём',
+  'nav.japanCars': 'Автомобили из Японии',
   'nav.machineryEquip': 'Техника и оборудование',
   'nav.world': 'Мировая сеть',
   'nav.liveAuctions': 'Живые аукционы',

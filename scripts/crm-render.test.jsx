@@ -135,7 +135,7 @@ say('\nEvery sidebar tab renders');
 // 2026-11-07: 'SEO desk' + the separate 'AI Growth' tab merged into ONE
 // 'Growth studio' tab (owner's request — two tabs confused operation).
 const TABS = ['Overview', 'Leads', 'Customers', 'Customer accounts', 'Cars', 'Profit & sourcing',
-  'Japan dealer stock', 'Quotes', 'Shipments', 'Tasks', 'Shipping routes',
+  'Japan car desk', 'Quotes', 'Shipments', 'Tasks', 'Shipping routes',
   'News & guides', 'Machinery desk', 'Approvals', 'Team & permissions', 'People & payroll', 'Website settings',
   'Price offers', 'Growth studio', 'Site guardian', 'Activity log'];
 for (const label of TABS) {
@@ -218,9 +218,9 @@ await clickText('.crm-side nav button', 'Cars');
 // contract is: it exists for staff who can write stock, it stays closed until
 // opened, and Import is dead until a server preview has been produced.
 say('\nGoo-net import assistant');
-await clickText('.crm-side nav button', 'Japan dealer stock');
+await clickText('.crm-side nav button', 'Japan car desk');
 const importToggle = document.querySelector('.crm-goonet .crm-import-toggle');
-ok(!!importToggle, 'the Japan dealer stock tab offers "Import from Goo-net URLs"');
+ok(!!importToggle, 'the Japan car desk tab offers "Import from Goo-net URLs"');
 ok(!document.querySelector('.crm-goonet .crm-import-body'), 'the assistant is closed until it is opened');
 if (importToggle) {
   await act(async () => { importToggle.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })); });
@@ -252,13 +252,13 @@ if (importToggle) {
   }
 }
 
-// ---- "already added" is visible on the Japan dealer stock row ---------------
+// ---- "already added" is visible on the Japan car desk row ---------------
 // The owner's ask: once an imported car has been added to the inventory, the
 // CRM must say so on the row instead of offering to add it again. The demo
 // seed has one car promoted to the website (g2) and one to the inventory (g4),
 // and two unpromoted ones (g1, g3) — exactly the four states to pin.
-say('\nJapan dealer stock: "already added" state');
-await clickText('.crm-side nav button', 'Japan dealer stock');
+say('\nJapan car desk: "already added" state');
+await clickText('.crm-side nav button', 'Japan car desk');
 {
   const rowsOf = () => [...document.querySelectorAll('.crm-goonet tbody tr')];
   const rowFor = model => rowsOf().find(tr => (tr.textContent || '').includes(model));

@@ -32,6 +32,14 @@ import CrmCabin from './crm-cabin.jsx';
 /** How many candidates one scraper run may return to the desk. */
 export const SCRAPER_RUN_LIMIT = 24;
 
+/**
+ * A failed run must not read like a clean one. The CRM has one notice bar, so
+ * the kind is derived from the message itself: every failure path prefixes its
+ * text with "⚠", and these are the legacy phrasings the older callers still
+ * use. Cosmetic only — it changes the colour, never the words.
+ */
+export const NOTICE_IS_ERROR = text => /^(⚠|⚠)/.test(String(text || '').trim());
+
 /** The basis filed on an imported photo when the operator picks none. */
 export const DEFAULT_MACHINE_RIGHTS = 'supplier-listing';
 import {priceWithOffer, formatDate, stockDiscountFor} from './offers.js';
@@ -288,14 +296,14 @@ const tabs = [
   // inventory records and the cars published on the website.
   ['vehicles', 'Cars', CarFront],
   ['sourcing', 'Profit & sourcing', DollarSign],
-  ['goonet', 'Japan dealer stock', Globe2],
+  ['goonet', 'Japan car desk', Globe2],
   ['quotes', 'Quotes', FileText],
   ['shipments', 'Shipments', Ship],
   ['tasks', 'Tasks', CheckSquare],
   ['routes', 'Shipping routes', Ship],
   ['articles', 'News & guides', Newspaper],
   ['machinery', 'Machinery desk', Truck],
-  ['lhd', 'LHD desk', CarFront],
+  ['lhd', 'Chinese cars desk', CarFront],
   ['approvals', 'Approvals', ShieldAlert],
   ['team', 'Team & permissions', UserCog],
   ['people', 'People & payroll', Briefcase],
@@ -511,7 +519,7 @@ const configs = {
     ]
   },
   goonet: {
-    title: 'Japan dealer stock', subtitle: 'Cars imported from Goo-net with quality-gated photos. Move the best ones to the website or CRM inventory.',
+    title: 'Japan car desk', subtitle: 'Cars imported from the Japanese dealer feed with quality-gated photos. Move the best ones to the website or CRM inventory.',
     statusOptions: ['New Arrival', 'In Stock', 'Reserved', 'Sold'],
     fields: [
       ['make', 'Make', 'text', { required: true, section: 'Identity' }],
@@ -523,7 +531,7 @@ const configs = {
       ['price_jpy', 'Asking price (JPY)', 'number', { min: 0, section: 'Pricing & status' }],
       ['price_usd', 'Est. price (USD)', 'number', { min: 0, section: 'Pricing & status' }],
       ['status', 'Status', 'select', { options: ['New Arrival', 'In Stock', 'Reserved', 'Sold'], section: 'Pricing & status' }],
-      ['available', 'Visible on website', 'check', { section: 'Pricing & status', hint: 'Untick to delist from the Japan dealer stock page' }],
+      ['available', 'Visible on website', 'check', { section: 'Pricing & status', hint: 'Untick to delist from the Japan cars page and all inventory' }],
       ['km', 'Mileage', 'text', { placeholder: '24,000', section: 'Specs' }],
       ['fuel', 'Fuel', 'select', { options: OPT.fuel, section: 'Specs' }],
       ['body', 'Body type', 'select', { options: OPT.body, section: 'Specs' }],
@@ -1593,6 +1601,10 @@ export default function CrmApp() {
       }
       if (opts.sort) payload.sort = String(opts.sort);
       if (opts.limit) payload.limit = Number(opts.limit);
+      // Per-car edits made in the preview: a price typed in the desk and the
+      // photographs the operator kept. Keyed by goonet id; the server refuses
+      // nothing here — the id has to match a car the preview actually showed.
+      if (opts.catalogEdits && typeof opts.catalogEdits === 'object') payload.catalogEdits = opts.catalogEdits;
     }
     const hasPayload = Object.keys(payload).length > 0;
     setSyncing(true);
@@ -1638,12 +1650,12 @@ export default function CrmApp() {
       // "This operation was aborted" never again stands alone as the answer.
       const f = e.body?.failure;
       setNotice(f ? [
-        e.message,
-        `Direct: ${f.timedOut ? 'timed out' : f.directStatus ? 'HTTP ' + f.directStatus : (f.directError || 'failed')}${f.retried ? ' (retried once)' : ''}`,
+        '⚠ ' + e.message,
+        `Direct: ${f.timedOut ? 'timed out' : f.directStatus ? 'HTTP ' + f.directStatus : (f.directError || 'failed')}${f.retried ? ` (retried ${f.retryCount || 1}×)` : ''}`,
         `Relay: ${f.relayAttempted ? (f.relayError || (f.relayStatus ? 'HTTP ' + f.relayStatus : 'failed')) : 'not attempted'} · key ${f.relayKey || '?'}`,
         f.fallbackTried ? `Fallback page 1: ${f.fallbackError || 'also failed'}` : null,
         f.failCount > 1 ? `This page has failed ${f.failCount} run(s) in a row.` : null
-      ].filter(Boolean).join(' — ') : e.message);
+      ].filter(Boolean).join(' — ') : '⚠ ' + e.message);
       return null;
     } finally {
       setSyncing(false);
@@ -1833,7 +1845,7 @@ export default function CrmApp() {
   // which showed Delete to roles the API would refuse — and hid it from a
   // role an admin had deliberately granted the right to.
   const canWrite = entity => hasPerm(perms, profile?.role, ENTITY_WRITE_PERM[entity] || 'leads.write');
-  const SPECIAL = { calls: 'Call desk', wa: 'WhatsApp desk', prospects: 'Prospect radar', dashboard: 'Dashboard', activities: 'Activity log', team: 'Team & permissions', approvals: 'Approvals', settings: 'Website settings', accounts: 'Customer accounts', people: 'People & payroll', sourcing: 'Profit & sourcing', goonet: 'Japan dealer stock', machinery: 'Machinery desk', lhd: 'LHD desk', seo: 'Growth studio', agents: 'Growth studio' };
+  const SPECIAL = { calls: 'Call desk', wa: 'WhatsApp desk', prospects: 'Prospect radar', dashboard: 'Dashboard', activities: 'Activity log', team: 'Team & permissions', approvals: 'Approvals', settings: 'Website settings', accounts: 'Customer accounts', people: 'People & payroll', sourcing: 'Profit & sourcing', goonet: 'Japan car desk', machinery: 'Machinery desk', lhd: 'Chinese cars desk', seo: 'Growth studio', agents: 'Growth studio' };
   // The merged cars tab: one sidebar entry ('vehicles'), two record sets.
   // activeEntity picks which set the panel, the toolbar and the editor work on.
   const activeEntity = tab === 'vehicles' ? carSub : tab;
@@ -1940,7 +1952,7 @@ export default function CrmApp() {
         </header>
 
         {notice && (
-          <div className="crm-notice" role="button" tabIndex={0} aria-label="Dismiss this notice" onClick={() => setNotice('')} onKeyDown={KEY_ACTIVATE(() => setNotice(''))}>
+          <div className={'crm-notice' + (NOTICE_IS_ERROR(notice) ? ' crm-notice-error' : '')} role="button" tabIndex={0} aria-label="Dismiss this notice" onClick={() => setNotice('')} onKeyDown={KEY_ACTIVATE(() => setNotice(''))}>
             <span>{notice}</span>
             <X size={15} />
           </div>
@@ -4214,7 +4226,7 @@ export function SourcingView({ rows, onOpenInventory }) {
 }
 
 // ---------------------------------------------------------------------
-//  Japan dealer stock — manage cars imported from Goo-net.
+//  Japan car desk — manage cars imported from the Japanese dealer feed.
 // ---------------------------------------------------------------------
 export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete, onManagePhotos, onViewGallery, onPromote, onDelist, onRun, onResetBookmark, onCopyDiag, onRefresh, syncing, listings = [], vehicles = [] }) {
   const { fmt } = useCurrency();
@@ -4231,6 +4243,11 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
   const [findSort, setFindSort] = useState('price_asc');
   const [searchPreview, setSearchPreview] = useState(null);
   const [selectedSearchIds, setSelectedSearchIds] = useState(() => new Set());
+  // Per-car preview edits (owner, 2026-12-12): every photograph the source
+  // gave us is shown with a tick, and the list price can be set before the
+  // import writes anything. Keyed by goonet id, exactly like the selection,
+  // so an edit can never land on another car.
+  const [catalogEdits, setCatalogEdits] = useState({});
   const isAdmin = profile?.role === 'admin';
 
   // "Where has this car already been copied to?" is answered from the actual
@@ -4279,6 +4296,10 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
       const candidates = Array.isArray(out.candidates) ? out.candidates : [];
       setSearchPreview({ ...out, query: q, maxPriceJpy: findMaxPrice.trim(), sort: findSort });
       setSelectedSearchIds(new Set(candidates.map(c => String(c.goonet_id))));
+      setCatalogEdits(Object.fromEntries(candidates.map(c => [String(c.goonet_id), {
+        price: '',
+        images: Array.isArray(c.images) && c.images.length ? c.images : (c.image ? [c.image] : [])
+      }])));
     }
   }
 
@@ -4289,15 +4310,33 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
       notify('Select at least one car before importing.');
       return;
     }
+    // Only what the operator actually changed travels: an untouched preview
+    // imports exactly as the server understood it.
+    const edits = {};
+    for (const id of ids) {
+      const edit = catalogEdits[id];
+      if (!edit) continue;
+      const price = Number(edit.price);
+      const shown = (searchPreview.candidates || []).find(c => String(c.goonet_id) === id);
+      const shownImages = Array.isArray(shown?.images) ? shown.images : [];
+      const next = {};
+      if (Number.isFinite(price) && price > 0) next.price_jpy = Math.round(price);
+      if (Array.isArray(edit.images) && shownImages.length && edit.images.length !== shownImages.length) {
+        next.images = edit.images;
+      }
+      if (Object.keys(next).length) edits[id] = next;
+    }
     const out = await onRun(searchPreview.query, {
       selectedIds: ids,
       maxPriceJpy: searchPreview.maxPriceJpy || undefined,
       sort: searchPreview.sort || 'price_asc',
-      limit: ids.length
+      limit: ids.length,
+      ...(Object.keys(edits).length ? { catalogEdits: edits } : {})
     });
     if (out && !out.preview) {
       setSearchPreview(null);
       setSelectedSearchIds(new Set());
+      setCatalogEdits({});
     }
   }
 
@@ -4388,7 +4427,7 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
       <div className="crm-page-head">
         <div><p>Cars the Japan importer brought in (quality-gated photos). Delisted cars disappear from the website automatically. A car that is already on the website or in the inventory is marked as added, so nothing is ever copied twice.</p></div>
         <div className="crm-tools">
-          <label><Search /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search dealer stock…" /></label>
+          <label><Search /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search Japan stock…" /></label>
           {filtered.length > 0 && <button onClick={() => exportCsv('goonet', filtered)} title="Download these records as CSV" type="button">CSV</button>}
           <button onClick={onRefresh} title="Refresh records" type="button"><RefreshCw /></button>
           <button className={showSettings ? 'active' : ''} onClick={() => setShowSettings(v => !v)} title="Importer rules and limits" type="button"><Settings /> Importer rules</button>
@@ -4474,7 +4513,7 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
                 </>
               )}
               <button type="button" disabled={syncing}
-                onClick={() => { setSearchPreview(null); setSelectedSearchIds(new Set()); }}>
+                onClick={() => { setSearchPreview(null); setSelectedSearchIds(new Set()); setCatalogEdits({}); }}>
                 <X size={13} /> Clear
               </button>
             </div>
@@ -4519,6 +4558,64 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
                           car.quality_score ? `score ${car.quality_score}` : null
                         ].filter(Boolean).join(' · ')}
                       </span>
+                      {(() => {
+                        const edit = catalogEdits[cid] || { price: '', images: [] };
+                        const allImages = Array.isArray(car.images) && car.images.length
+                          ? car.images
+                          : (car.image ? [car.image] : []);
+                        if (!allImages.length) return null;
+                        const kept = Array.isArray(edit.images) ? edit.images : allImages;
+                        return (
+                          <>
+                            <div className="crm-goonet-photos" role="group" aria-label={`Photographs of ${car.make || 'this car'} — untick any you do not want imported`}>
+                              {allImages.slice(0, 12).map(src => {
+                                const on = kept.includes(src);
+                                return (
+                                  <button
+                                    key={src}
+                                    type="button"
+                                    className={'crm-goonet-photo' + (on ? ' kept' : ' dropped')}
+                                    aria-pressed={on}
+                                    title={on ? 'Untick to leave this photograph out' : 'Tick to keep this photograph'}
+                                    disabled={syncing}
+                                    onClick={() => setCatalogEdits(prev => {
+                                      const current = prev[cid] || { price: '', images: allImages };
+                                      const nextImages = (current.images || allImages).includes(src)
+                                        ? (current.images || allImages).filter(u => u !== src)
+                                        : [...(current.images || allImages), src];
+                                      return { ...prev, [cid]: { ...current, images: nextImages } };
+                                    })}
+                                  >
+                                    <img src={src} alt="" width={52} height={38} loading="lazy" decoding="async" />
+                                    {on && <Check size={11} />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="crm-goonet-photo-note">
+                              {kept.length} of {allImages.length} photograph(s) will be imported
+                            </p>
+                            <label className="crm-goonet-price-edit">
+                              <span>List price ¥</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="10000"
+                                inputMode="numeric"
+                                value={edit.price ?? ''}
+                                placeholder={car.price_jpy ? String(Math.round(Number(car.price_jpy))) : 'source price'}
+                                disabled={syncing}
+                                aria-label={`List price in yen for ${car.make || ''} ${car.model || cid}`.trim()}
+                                onChange={e => setCatalogEdits(prev => ({
+                                  ...prev,
+                                  [cid]: { price: e.target.value, images: (prev[cid]?.images) || allImages }
+                                }))}
+                              />
+                              <small>blank keeps the source price</small>
+                            </label>
+                          </>
+                        );
+                      })()}
                       {car.goonet_url && (
                         <a href={car.goonet_url} target="_blank" rel="noopener noreferrer">
                           View on Goo-net <ExternalLink size={12} />
@@ -4619,7 +4716,7 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
       {isAdmin && (
         <div className="crm-goonet-import">
           <button className={'crm-import-toggle' + (showImport ? ' open' : '')} onClick={() => setShowImport(v => !v)}
-            title="Paste Goo-net vehicle URLs, preview the verified data, then import into Japan dealer stock" type="button">
+            title="Paste dealer vehicle URLs, preview the verified data, then import into the Japan car desk" type="button">
             <Link2 size={13} /> Import from Goo-net URLs
             <em>{showImport ? 'Hide' : 'Paste a link'}</em>
           </button>
@@ -7044,6 +7141,10 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
   // Refused candidate keys, so an operator can fix type/brand/model in place
   // and re-confirm instead of re-scraping.
   const [refusedKeys, setRefusedKeys] = useState(() => new Set());
+  // Search inside the preview (owner, 2026-12-12): all three scrapers offer
+  // search + preview + import, so a 24-candidate run can be narrowed to the
+  // machines the operator is actually looking at.
+  const [candidateQuery, setCandidateQuery] = useState('');
   const [purgeBusy, setPurgeBusy] = useState(false);
   const [visibilityAudit, setVisibilityAudit] = useState(null);
   const [auditBusy, setAuditBusy] = useState(false);
@@ -7066,6 +7167,7 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
     try {
       const out = await machineryImport('preview', { url: url.trim(), rights: rights || null }, token);
       const list = out.machine ? [out.machine] : [];
+      setCandidateQuery('');
       setPreview({...out, machines: list, previews: [{warnings: out.warnings || [], review: out.review}], isScraper: false});
       setSelectedCandidateKeys(new Set(list.map((machine, index) => machineryCandidateKey(machine, index))));
       notify(`Previewed ${out.machine?.name || 'that link'} — preview only; nothing has been written`);
@@ -7076,13 +7178,28 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
 
   const candidateRows = (preview?.machines || (preview?.machine ? [preview.machine] : []))
     .slice(0, SCRAPER_RUN_LIMIT).map((machine, index) => ({machine, index, key: machineryCandidateKey(machine, index)}));
+  const visibleCandidates = candidateRows.filter(({ machine }) => {
+    const q = candidateQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [machine.name, machine.brand, machine.model, machine.type, machine.year]
+      .filter(Boolean).join(' ').toLowerCase().includes(q);
+  });
   const selectedMachines = candidateRows
     .filter(candidate => selectedCandidateKeys.has(candidate.key))
     .map(candidate => candidate.machine);
 
-  const setAllCandidates = selected => setSelectedCandidateKeys(
-    new Set(selected ? candidateRows.map(candidate => candidate.key) : [])
-  );
+  const setAllCandidates = selected => setSelectedCandidateKeys(current => {
+    if (!selected) {
+      // "Select none" only clears what is on screen, so narrowing the search
+      // can never silently drop a tick the operator made elsewhere.
+      const next = new Set(current);
+      for (const candidate of visibleCandidates) next.delete(candidate.key);
+      return next;
+    }
+    const next = new Set(current);
+    for (const candidate of visibleCandidates) next.add(candidate.key);
+    return next;
+  });
   const toggleCandidate = key => setSelectedCandidateKeys(current => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key); else next.add(key);
@@ -7423,13 +7540,25 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
             <section className="crm-scraper-review" aria-label="Scraper candidates">
               <div className="crm-scraper-selection">
                 <b>{selectedMachines.length} of {candidateRows.length} selected</b>
+                <label className="crm-scraper-search">
+                  <Search size={13} />
+                  <input
+                    value={candidateQuery}
+                    onChange={e => setCandidateQuery(e.target.value)}
+                    placeholder="Search these candidates…"
+                    aria-label="Search the scraped candidates"
+                  />
+                </label>
                 <div>
                   <button type="button" onClick={() => setAllCandidates(true)} disabled={busy || selectedMachines.length === candidateRows.length}>Select all</button>
                   <button type="button" onClick={() => setAllCandidates(false)} disabled={busy || selectedMachines.length === 0}>Select none</button>
                 </div>
               </div>
+              {candidateQuery.trim() && (
+                <p className="crm-hint">{visibleCandidates.length} of {candidateRows.length} candidate(s) match “{candidateQuery.trim()}”.</p>
+              )}
               <ul className="crm-scraper-list">
-                {candidateRows.map(({machine: sm, index: i, key}) => {
+                {visibleCandidates.map(({machine: sm, index: i, key}) => {
                   const previewRow = preview.previews?.[i] || {};
                   const machineSpecs = Array.isArray(sm.specs) ? sm.specs : [];
                   return (

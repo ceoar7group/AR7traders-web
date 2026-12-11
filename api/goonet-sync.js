@@ -16,7 +16,7 @@
 //   • weekly maintenance (once every 7 days): delists a FEW older cars and
 //     auto-promotes a FEW fresh high-quality cars to the website
 //
-// All rules live in site_settings (editable from CRM → Japan dealer stock),
+// All rules live in site_settings (editable from CRM → Japan car desk),
 // so nothing needs a redeploy to tune.
 import {adminClient, send} from './_supabase.js';
 import {
@@ -557,6 +557,28 @@ export default async function handler(req, res, injected) {
     const selectedIdSet = rawSelectedIds !== null
       ? new Set(rawSelectedIds.map(id => String(id).trim()).filter(Boolean))
       : null;
+    // Operator edits made in the preview (owner, 2026-12-12): a price typed in
+    // the desk, and the photographs they chose to keep. Keyed by goonet id —
+    // the same id the preview and the select box use, so an edit can never land
+    // on a different car than the one that was reviewed.
+    const catalogEdits = (() => {
+      const raw = bodyObj.catalogEdits ?? bodyObj.edits;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return new Map();
+      const map = new Map();
+      for (const [key, value] of Object.entries(raw)) {
+        const id = String(key || '').trim();
+        if (!id || !value || typeof value !== 'object') continue;
+        const priceJpy = Number(value.price_jpy);
+        const images = Array.isArray(value.images)
+          ? value.images.map(u => String(u || '').trim()).filter(Boolean)
+          : null;
+        const edit = {};
+        if (Number.isFinite(priceJpy) && priceJpy > 0) edit.price_jpy = Math.round(priceJpy);
+        if (images && images.length) edit.images = images;
+        if (Object.keys(edit).length) map.set(id, edit);
+      }
+      return map;
+    })();
     if (selectedIdSet !== null && selectedIdSet.size === 0) {
       return send(res, 400, { error: 'Select at least one car from the preview before importing.' });
     }
@@ -697,9 +719,18 @@ export default async function handler(req, res, injected) {
     let fetched = await fetchPage(pageUrl, { timeoutMs: 7000 });
     let failure = classifyListingFailure(fetched);
     let retried = false;
-    if (failure && failure.transient && !overBudget()) {
+    let retryCount = 0;
+    // 2026-12-12 (owner, desk screenshot): goo-net answered HTTP 500 on page 53
+    // and the whole run died after ONE retry. A 5xx from the exchange is the
+    // most transient failure there is — the same page usually answers a minute
+    // later — so a transient failure now gets up to two direct retries with a
+    // growing backoff before the fallback page is tried. Bounded (no storm) and
+    // still never advancing the bookmark.
+    const RETRY_BACKOFF_MS = [600, 1800];
+    for (let attempt = 0; failure && failure.transient && attempt < RETRY_BACKOFF_MS.length && !overBudget(); attempt++) {
       retried = true;
-      await new Promise(r => setTimeout(r, 600));   // one bounded backoff — not a storm
+      retryCount = attempt + 1;
+      await new Promise(r => setTimeout(r, RETRY_BACKOFF_MS[attempt]));
       // Direct only: the first attempt already gave the relay its patient
       // 20s try. Re-waiting on the same relay back-to-back buys nothing the
       // fallback fetch below (which still carries a relay leg) does not.
@@ -769,8 +800,8 @@ export default async function handler(req, res, injected) {
         : failure.kind === 'blocked'
           ? 'goo-net is refusing this host (HTTP ' + fetched.status + '). Do not retry in a loop — wait, or point goonet_search_url at a search this host can read.'
           : stuck
-            ? 'Page ' + bookmark + ' has now failed ' + failCount + ' run(s) in a row. Reset the bookmark to page 1 (CRM → Japan dealer stock → Reset bookmark), or point goonet_search_url at a narrower search such as ' + DEFAULT_SEARCH_URL + '.'
-            : 'This looks transient — retry later. If it keeps failing on the same page, reset the bookmark from CRM → Japan dealer stock.';
+            ? 'Page ' + bookmark + ' has now failed ' + failCount + ' run(s) in a row. Reset the bookmark to page 1 (CRM → Japan car desk → Reset bookmark), or point goonet_search_url at a narrower search such as ' + DEFAULT_SEARCH_URL + '.'
+            : 'This looks transient — retry later. If it keeps failing on the same page, reset the bookmark from CRM → Japan car desk.';
       const kindLabel = failure.kind === 'timeout' ? 'timed out (no answer within 7s)'
         : failure.kind === 'blocked' ? 'was refused (HTTP ' + fetched.status + ')'
         : failure.kind.startsWith('http-') ? 'answered with a server error (HTTP ' + fetched.status + ')'
@@ -788,6 +819,7 @@ export default async function handler(req, res, injected) {
           directError: fetched.error || null,
           timedOut: fetched.timedOut === true || d.timedOut === true,
           retried,
+          retryCount,
           relayAttempted,
           relayStatus: d.relayStatus ?? null,
           relayError: d.relayError || (relayAttempted ? 'relay did not return a readable page' : 'not attempted'),
@@ -811,7 +843,7 @@ export default async function handler(req, res, injected) {
         report.page = 1;
         return send(res, 200, isPreview ? { ...report, ok: true, preview: true, candidates: [], readyCount: 0, wouldImport: 0 } : report);
       }
-      report.note = 'Listing page not found (maybe the search URL changed). Reset the bookmark from CRM → Japan dealer stock.';
+      report.note = 'Listing page not found (maybe the search URL changed). Reset the bookmark from CRM → Japan car desk.';
       report.page = bookmark;
       if (!isPreview) await setSetting(db, 'goonet_last_run_at', new Date().toISOString());
       return send(res, 200, isPreview ? { ...report, ok: true, preview: true, candidates: [], readyCount: 0, wouldImport: 0 } : report);
@@ -844,11 +876,13 @@ export default async function handler(req, res, injected) {
       report.fallbackUsed = true;
       report.fallbackUrl = fallbackUrl;
       report.note = 'The bookmarked page ' + pageUrl + ' could not be read (' + (fetchedBeforeFallbackKind || 'transient failure')
-        + (retried ? ', retried once' : '') + ') — this run read page 1 of the fallback search instead. '
+        + (retried ? `, retried ${retryCount}×` : '') + ') — this run read page 1 of the fallback search instead. '
         + 'The bookmark was held on page ' + bookmark + '.';
     }
 
     report.page = bookmark;
+    report.retried = retried;
+    report.retryCount = retryCount;
     report.cardsSeen = page.cars.length;
     report.via = usedFetch.via || 'direct';
     if (kw) {
@@ -1160,6 +1194,26 @@ export default async function handler(req, res, injected) {
           photos: (car.images || []).slice(0, 6)
         });
         continue;
+      }
+      // Desk edits land last, just before the write, and only on the fields the
+      // operator actually touched. A price change carries the derived fields
+      // with it so the site never shows a JPY figure and a USD figure that
+      // disagree.
+      const edit = catalogEdits.get(String(cardId));
+      if (edit) {
+        if (edit.price_jpy) {
+          row.price_jpy = edit.price_jpy;
+          const usd = yenToUsd(edit.price_jpy, jpyUsdRate);
+          if (Number.isFinite(Number(usd)) && Number(usd) > 0) {
+            row.price_usd = Number(usd);
+            row.price = usdText(usd);
+          }
+        }
+        if (edit.images) {
+          row.images = edit.images;
+          row.image = edit.images[0];
+          row.photo_count = edit.images.length;
+        }
       }
       const { error } = await db.from('japan_dealer_stock').insert(row);
       if (!error) { imported++; known.add(cardId); }

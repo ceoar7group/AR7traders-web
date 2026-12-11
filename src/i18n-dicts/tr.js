@@ -372,6 +372,7 @@ const tr = {
   'nav.more': 'Daha fazla',
   'nav.allInventory': 'Tüm stok',
   'nav.lhdCars': 'Sol direksiyonlu araçlar',
+  'nav.japanCars': 'Japonya araçları',
   'nav.machineryEquip': 'Makine ve ekipman',
   'nav.world': 'Küresel ağ',
   'nav.liveAuctions': 'Canlı müzayedeler',

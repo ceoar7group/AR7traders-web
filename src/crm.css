@@ -5027,3 +5027,101 @@ html[data-crm-theme="light"] .crm-shell,
   cursor: pointer;
 }
 .crm-cabin-preview-stage { height: min(62vh, 520px); }
+
+/* 2026-12-12: preview editing on the Japan car desk — every photograph the
+   source gave us is one click from being left out, and the list price can be
+   set before the import writes anything (same pattern as the Chinese cars
+   desk and the machinery preview). */
+.crm-goonet-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 7px 0 3px;
+}
+
+.crm-goonet-photo {
+  position: relative;
+  width: 52px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--crm-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f4f1e9;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.crm-goonet-photo img { width: 100%; height: 100%; object-fit: cover; grid-area: 1 / 1; }
+
+.crm-goonet-photo svg {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: start;
+  margin: 2px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--crm-gold);
+  color: #fff;
+  width: 14px;
+  height: 14px;
+}
+
+.crm-goonet-photo.dropped img { filter: grayscale(1); opacity: .3; }
+.crm-goonet-photo.dropped { border-style: dashed; }
+
+.crm-goonet-photo-note { margin: 0 0 5px; font-size: 11px; opacity: .7; }
+
+.crm-goonet-price-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.crm-goonet-price-edit input {
+  width: 104px;
+  border: 1px solid var(--crm-border);
+  border-radius: 7px;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--crm-panel);
+  color: inherit;
+}
+
+.crm-goonet-price-edit small { opacity: .6; font-size: 10.5px; }
+
+/* 2026-12-12: the scraper preview is searchable. A run can return up to 24
+   candidates; narrowing the list is what makes "select all" a safe click. */
+.crm-scraper-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--crm-border, #d8d3c7);
+  border-radius: 9px;
+  padding: 0 9px;
+  background: var(--crm-panel, #fff);
+}
+
+.crm-scraper-search input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 0;
+  width: 170px;
+}
+
+/* 2026-12-12: a failed run is not good news — the notice bar says so in colour
+   as well as in words (the owner read a green banner that reported HTTP 500). */
+.crm-notice-error {
+  border-color: #e3aca5 !important;
+  background: #fff4f2 !important;
+  color: #8c2318 !important;
+}

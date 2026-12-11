@@ -450,6 +450,8 @@ const en = {
   'nav.more': 'More',
   'nav.allInventory': 'All Inventory',
   'nav.lhdCars': 'Left-hand-drive cars',
+  // 2026-12-12: the Japan desk's cars have their own public page.
+  'nav.japanCars': 'Japan cars',
   'nav.machineryEquip': 'Machinery & equipment',
   'nav.world': 'World network',
   'nav.liveAuctions': 'Live auctions',

@@ -372,6 +372,7 @@ const fr = {
   'nav.more': 'Plus',
   'nav.allInventory': 'Tout le stock',
   'nav.lhdCars': 'Voitures à conduite à gauche',
+  'nav.japanCars': 'Voitures du Japon',
   'nav.machineryEquip': 'Machines & équipements',
   'nav.world': 'Réseau mondial',
   'nav.liveAuctions': 'Enchères en direct',

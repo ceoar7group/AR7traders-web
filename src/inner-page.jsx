@@ -41,11 +41,68 @@ import { VehicleActions, vehicleShareMessage, vehicleName } from './vehicle-acti
 import { useShareAction } from './share-action.js';
 import {
   BRANDS, FounderStat, InteractiveGlobe, LOGO, PageLink,
-  VehicleCard, VehiclePriceDisplay, carDiscountedUSD, cars, galleryFor,
+  VehicleCard, VehiclePriceDisplay, carDiscountedUSD, cars as allCars, galleryFor,
   isContentHydrated, isShowroomCar, lazyRetry, onContentChange, priceOf,
   stockLabel, stockNo, useCarPrice, youtubeId
 } from './main.jsx';
 import { stockDiscountFor, priceWithOffer } from './offers.js';
+import { isImportedCar } from './japan-stock-map.js';
+
+// The catalogue every module-scope helper in this file reads. InnerPage scopes
+// its own copy (see /japan-cars below); nothing else changes.
+const cars = allCars;
+
+/**
+ * "Everything we list" (owner, 2026-12-12: "the all inventory should show
+ * everything listed on web"). The all-inventory page already carries every
+ * Japan car and every showroom car. The China LHD catalogue and the machinery
+ * catalogue are separate surfaces with their own detail pages, so they are
+ * summed up here — one honest line each, with the live count — rather than
+ * mixed into a grid whose filters, compare and detail route belong to cars
+ * that have a /inventory/<ref> page.
+ */
+function AlsoListedBand({ navigate }) {
+  const [china, setChina] = useState(null);
+  const [machines, setMachines] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const get = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    get('/api/site-content?lhd=list').then(d => {
+      if (live && d && Array.isArray(d.cars)) setChina(d.cars.length);
+    });
+    get('/api/site-content?machinery=list').then(d => {
+      if (!live || !d) return;
+      const list = Array.isArray(d) ? d : Array.isArray(d.machines) ? d.machines : null;
+      if (list) setMachines(list.length);
+    });
+    return () => { live = false; };
+  }, []);
+  if (!china && !machines) return null;
+  return (
+    <section className="inv-also" aria-label="Other stock we list">
+      <div className="inv-also-head">
+        <span className="kicker">ALSO LISTED ON THE WEBSITE</span>
+        <p>Every vehicle and machine AR7 has listed — the same picture, price and specification wherever you found it.</p>
+      </div>
+      <div className="inv-also-cards">
+        {china ? (
+          <a className="inv-also-card" href="/left-hand-drive" onClick={e => { e.preventDefault(); navigate('lhd'); }}>
+            <span>CHINA · LEFT-HAND DRIVE</span>
+            <b>{china} {china === 1 ? 'car' : 'cars'} listed</b>
+            <small>Chinese LHD stock, published with our own photographs and an FOB price <ArrowRight/></small>
+          </a>
+        ) : null}
+        {machines ? (
+          <a className="inv-also-card" href="/machinery" onClick={e => { e.preventDefault(); navigate('machinery'); }}>
+            <span>CHINA · MACHINERY</span>
+            <b>{machines} {machines === 1 ? 'machine' : 'machines'} listed</b>
+            <small>Excavators, loaders, cranes and more, inspected before export <ArrowRight/></small>
+          </a>
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 const EnquiryForm = lazyRetry(() =>
   import('./enquiry-form.jsx').then(m => ({ default: m.EnquiryForm })), 'enquiry-form');
@@ -359,6 +416,14 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   const signedIn = !!cust.session;
   const [, contentTick] = useReducer(x => x + 1, 0);
   useEffect(() => onContentChange(() => contentTick()), []);
+  // /japan-cars (owner, 2026-12-12): the same page the owner already likes,
+  // scoped to the cars the Japan car desk imported from the Japanese dealer
+  // feed. Shadowing `cars` means every count, facet, card, related-stock row
+  // and detail lookup below is scoped by construction — no filter can forget
+  // the scope, and the design is the inventory design because it IS the
+  // inventory code.
+  const japanOnly = page === 'japan-cars';
+  const cars = japanOnly ? allCars.filter(isImportedCar) : allCars;
 
   const [initialBundle] = useState(readStoredFilters);
   const [query, setQuery] = useState(() => {
@@ -471,7 +536,7 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   useEffect(() => { setPageNo(1); setShowroomLimit(6); }, [query, body, make, fuel, priceF, yearF, kmF, sortF, modelF, trF, steerF, extraF, initialModel]);
   useEffect(() => { if (!vehicleId) setMake(initialMake || 'All'); }, [initialMake, vehicleId]);
 
-  const selected = page === 'inventory' && vehicleId ? findCar(cars, vehicleId) : null;
+  const selected = (page === 'inventory' || japanOnly) && vehicleId ? findCar(cars, vehicleId) : null;
   useEffect(() => {
     if (!selected) return;
     try {
@@ -619,7 +684,7 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   const countBy = (field, value) => cars.filter(c => c[field] === value).length;
 
   const facets = [
-    { k: 'Make', v: make, set: v => { setMake(v); setModelF('All'); navigate(inventoryHref(v), { scroll: false, replace: true }); }, o: [['All', 'All makes (' + cars.length + ')'], ...makes.map(m => [m, m + ' (' + countBy('make', m) + ')'])] },
+    { k: 'Make', v: make, set: v => { setMake(v); setModelF('All'); if (!japanOnly) navigate(inventoryHref(v), { scroll: false, replace: true }); }, o: [['All', 'All makes (' + cars.length + ')'], ...makes.map(m => [m, m + ' (' + countBy('make', m) + ')'])] },
     { k: 'Model', v: modelF, set: setModelF, dis: modelsForMake.length < 2, o: [['All', make === 'All' ? 'Any model' : 'All ' + make + ' models'], ...modelsForMake.map(md => [md, md + ' (' + facetCount('model', md) + ')'])] },
     { k: 'Body', v: ['Showroom', 'Japan Stock'].includes(body) ? 'All' : body, set: setBody, o: [['All', 'Any body'], ...['SUV', 'MPV', 'Sedan', 'Hatchback', 'Kei', 'Van', 'Luxury', 'Supercar', 'Hypercar'].filter(b => cars.some(c => c.body === b)).map(b => [b, b + ' (' + countBy('body', b) + ')'])] },
     { k: 'Price', v: priceF, set: setPriceF, o: PRICE_BANDS.map(([l]) => [l, l]) },
@@ -653,7 +718,7 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
     setSteerF('All');
     setExtraF({ minYear: null, maxUsd: null, minUsd: null, drive: null });
     setQuery('');
-    if (initialMake && initialMake !== 'All') navigate('inventory', { scroll: false, replace: true });
+    if (!japanOnly && initialMake && initialMake !== 'All') navigate('inventory', { scroll: false, replace: true });
   };
 
   const isShowroom = isShowroomCar;
@@ -710,9 +775,18 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   const cardsFor = items => items.map(c => <VehicleCard key={c.id} c={c} cifDest={cifDest} cif={cifDest ? estimateFor(c, cifDest, discounts) : null} onOpen={openVehicle} comp={comp.includes(c.id)} onCmp={x => { setComp(v => v.includes(x.id) ? v.filter(y => y !== x.id) : (v.length >= 3 ? v : v.concat(x.id))); }} onOffer={x => openAuction({ kind: 'contact', vehicle_interest: [x.year, x.make, x.model].filter(Boolean).join(' ') + ' (ref ' + carRef(x) + ')', message: 'I would like to make an offer on the ' + [x.year, x.make, x.model].filter(Boolean).join(' ') + ' (ref ' + carRef(x) + '). My offer is: ' })} discounts={discounts}/>);
 
   const landingMake = (initialMake && initialMake !== 'All') ? initialMake : null;
+
+  // The built-in fallback catalogue is AR7's own showroom stock — none of it is
+  // a Japan-desk import, so the Japan page is genuinely empty until the live
+  // feed lands. Say so instead of showing "0 cars".
+  if (japanOnly && !isContentHydrated() && !cars.length) {
+    return <section className="inner-page"><div className="shell"><div className="empty-state route-fallback"><CarFront/><h3>Loading Japan stock…</h3><p>Fetching the cars our Japan desk has listed for export.</p></div></div></section>;
+  }
   const landingModel = (landingMake && initialModel) ? initialModel.replace(/\b\w/g, c => c.toUpperCase()) : null;
 
-  if (page === 'inventory') return <section className="inner-page"><div className="page-hero mini inv-hero"><div className="shell inv-hero-grid"><div className="inv-hero-copy"><div className="kicker">{landingMake ? t('inv.kickerLanding') : t('inv.kicker')}</div><h1>{landingMake ? <>{landingMake}{landingModel ? ' ' + landingModel : ''}<br/><em>{t('inv.h1Landing')}</em></> : <>{t('inv.h1a')} <em>{t('inv.h1b')}</em></>}</h1><p>{landingMake ? `${list.length} ${landingModel || landingMake} ${list.length === 1 ? t('inv.vehicle') : t('inv.vehicles')} ${t('inv.landingNote')}` : `${list.length} ${t('inv.stockNote')}`}</p></div><InvShowcase picks={cars.filter(isShowroom).filter(c => c.image).slice(0, 8)} onOpen={openVehicle}/></div><div className="shell inv-brand-pulse" role="group" aria-label="Live stock by brand"><span className="inv-brand-label"><Gauge/>LIVE STOCK<em>BY BRAND</em></span><div className="inv-brand-chips"><button type="button" className={make === 'All' ? 'on' : ''} onClick={() => { setMake('All'); navigate('inventory', {scroll:false, replace:true}); }}><span>All brands</span><b>{cars.length}</b></button>{BRANDS().slice(0, 9).map(b => <button key={b.name} type="button" className={make === b.name ? 'on' : ''} onClick={() => { const next = make === b.name ? 'All' : b.name; setMake(next); navigate(inventoryHref(next), {scroll:false, replace:true}); }} title={'Show ' + b.name + ' stock'}><img loading="lazy" decoding="async" width="30" height="18" src={LOGO(b.name)} alt={b.name + ' logo'} onError={logoOnError}/><span>{b.name}</span><b>{b.count}</b></button>)}</div></div></div><div className="shell page-content"><RecentlyViewed onOpen={openVehicle}/><div className="inv-toolbar inv-toolbar-facets" role="search">
+  if (page === 'inventory' || japanOnly) return <section className="inner-page"><div className="page-hero mini inv-hero"><div className="shell inv-hero-grid"><div className="inv-hero-copy"><div className="kicker">{japanOnly ? 'JAPAN CARS' : landingMake ? t('inv.kickerLanding') : t('inv.kicker')}</div><h1>{japanOnly ? <>Japan <em>cars</em></> : landingMake ? <>{landingMake}{landingModel ? ' ' + landingModel : ''}<br/><em>{t('inv.h1Landing')}</em></> : <>{t('inv.h1a')} <em>{t('inv.h1b')}</em></>}</h1><p>{japanOnly
+  ? `${list.length} ${list.length === 1 ? 'car' : 'cars'} listed from Japan, each with its own photographs, specifications and an FOB price you can quote against every other car here.`
+  : landingMake ? `${list.length} ${landingModel || landingMake} ${list.length === 1 ? t('inv.vehicle') : t('inv.vehicles')} ${t('inv.landingNote')}` : `${list.length} ${t('inv.stockNote')}`}</p></div>{!japanOnly && <InvShowcase picks={cars.filter(isShowroom).filter(c => c.image).slice(0, 8)} onOpen={openVehicle}/>}</div>{!japanOnly && (<div className="shell inv-brand-pulse" role="group" aria-label="Live stock by brand"><span className="inv-brand-label"><Gauge/>LIVE STOCK<em>BY BRAND</em></span><div className="inv-brand-chips"><button type="button" className={make === 'All' ? 'on' : ''} onClick={() => { setMake('All'); navigate('inventory', {scroll:false, replace:true}); }}><span>All brands</span><b>{cars.length}</b></button>{BRANDS().slice(0, 9).map(b => <button key={b.name} type="button" className={make === b.name ? 'on' : ''} onClick={() => { const next = make === b.name ? 'All' : b.name; setMake(next); navigate(inventoryHref(next), {scroll:false, replace:true}); }} title={'Show ' + b.name + ' stock'}><img loading="lazy" decoding="async" width="30" height="18" src={LOGO(b.name)} alt={b.name + ' logo'} onError={logoOnError}/><span>{b.name}</span><b>{b.count}</b></button>)}</div></div>)}</div><div className="shell page-content"><RecentlyViewed onOpen={openVehicle}/><div className="inv-toolbar inv-toolbar-facets" role="search">
     <label className="inv-search"><Search/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('inv.searchPlaceholder')} aria-label={t('inv.searchPlaceholder')}/></label>
     <div className="inv-facets">{facets.map(f => <label className="facet" key={f.k}><span>{f.k}</span><select value={f.v} onChange={e => f.set(e.target.value)} aria-label={f.k + ' filter'} disabled={f.dis}>{f.o.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>)}</div>
     <div className="inv-facet-foot">
@@ -721,7 +795,7 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
       {facetActive.length > 0 && <div className="facet-active">{facetActive.map(f => <span key={f}>{f}</span>)}<button type="button" onClick={clearFacets}>{t('inv.clearAll')}</button></div>}
     </div>
   </div>
-  {make !== 'All' && <div className="brand-context-card" aria-label={`${make} inventory context`}><img className="brand-context-logo" loading="lazy" decoding="async" width="88" height="54" src={LOGO(make)} alt={make + ' logo'} onError={logoOnError}/><div className="brand-context-copy"><div className="kicker">BROWSE {make.toUpperCase()} STOCK</div><h2>{make} vehicles from Japan</h2><p className="brand-context-count"><b>{list.length}</b> matching {make} {list.length === 1 ? 'vehicle' : 'vehicles'} currently listed.</p><p>We source {make} vehicles through Japanese auction and dealer/showroom listings. Auction-sourced vehicles may include translated auction sheets; dealer and showroom vehicles are described with the available yard inspection notes and photographs.</p><div className="brand-context-links"><PageLink className="outline-btn" to="inventory" navigate={navigate}>{t('inv.allInventory')} <ArrowRight/></PageLink><PageLink className="outline-btn" to="brands" navigate={navigate}>Explore brands <ArrowRight/></PageLink><PageLink className="outline-btn" to="howbuy" navigate={navigate}>How buying works <ArrowRight/></PageLink></div></div></div>}{landingMake && <nav className="landing-links" aria-label={'More ' + landingMake + ' export pages'}>{topVehicleModels(cars.filter(c => slugify(c.make) === slugify(landingMake)), 16).map(m => <PageLink key={m} to={inventoryHref(landingMake, m)} navigate={navigate}>{landingMake} {m}</PageLink>)}<PageLink to="inventory" navigate={navigate}>{t('inv.allInventory')}</PageLink></nav>}<div className="inv-chips"><div>{['All', 'Showroom', 'Japan Stock', 'Luxury', 'Supercar', 'Hypercar', 'SUV', 'MPV', 'Sedan', 'Hatchback', 'Kei', 'Van'].map(x => { const n = x === 'All' ? cars.length : (x === 'Showroom' ? cars.filter(isShowroom).length : (x === 'Japan Stock' ? cars.filter(c => !isShowroom(c)).length : cars.filter(c => c.body === x).length)); return <button key={x} onClick={() => setBody(x)} className={body === x ? 'active' : ''} type="button">{x} <i>{n}</i></button>; })}</div>{comp.length > 0 && <button className="cmp-open" onClick={() => setShowCmp(true)} type="button"><ArrowLeftRight/> Compare {comp.length}<small onClick={e => { e.stopPropagation(); setComp([]); setShowCmp(false); }}>{t('inv.compareClear')}</small></button>}</div><div className="results-line"><b>{list.length} {t('inv.vehicles')}</b>{sortF === 'Newest listed' && <em className="sort-hint">{hasListingDates(list) ? 'Newest listings first' : 'Newest additions first'}</em>}<span>{t('inv.resultsNote', { showroom: showroomList.length, japan: japanList.length })}</span><label className="pp-select">Show <select value={perPage} onChange={e => setPp(Number(e.target.value))} aria-label="Vehicles per page">{[25, 50, 100].map(v => <option key={v} value={v}>{v}</option>)}</select> per page{totalPages > 1 && <em> · page {pageSafe} of {totalPages}</em>}</label><div className="view-toggle" role="group" aria-label="Layout"><button type="button" aria-pressed={invView === 'grid'} aria-label={t('inv.viewGrid')} title={t('inv.viewGrid')} onClick={() => setView('grid')}><LayoutGrid/></button><button type="button" aria-pressed={invView === 'list'} aria-label={t('inv.viewList')} title={t('inv.viewList')} onClick={() => setView('list')}><LayoutList/></button></div></div>{body === 'All' && sortF === 'Featured' ? <div className="inventory-groups">{pageShowroom.length > 0 && <section className="inventory-group showroom-group"><div className="inventory-group-head"><div><span>AR7 CURATED COLLECTION</span><h2>Showroom cars</h2></div><b>{showroomList.length} vehicles</b></div><div className={gridCls}>{cardsFor(pageShowroom)}</div>{showroomList.length > 6 && <div className="showroom-more"><button type="button" className="outline-btn" onClick={() => setShowroomLimit(v => v < showroomList.length ? Math.min(v + 6, showroomList.length) : 6)}>{showroomLimit < showroomList.length ? `View more showroom cars (${showroomList.length - pageShowroom.length} remaining)` : 'Show fewer showroom cars'}</button></div>}</section>}{pageJapan.length > 0 && <section className="inventory-group japan-group"><div className="inventory-group-head"><div><span>VERIFIED AUCTION & STOCK</span><h2>Japan inventory</h2></div><b>{japanList.length} vehicles</b></div><div className={gridCls}>{cardsFor(pageJapan)}</div></section>}</div> : <><h2 className="sr-only">All stock{sortF === 'Newest listed' ? ' — newest listed first' : sortF === 'Featured' ? '' : ` — ${sortF.toLowerCase()}`}</h2><div className={gridCls}>{cardsFor(pageItems)}</div></>}<Pager page={pageSafe} total={totalPages} onGo={goPage}/><SaveSearchBar signedIn={signedIn} session={cust.session} navigate={navigate} openAuction={openAuction} matches={list.length}
+  {make !== 'All' && <div className="brand-context-card" aria-label={`${make} inventory context`}><img className="brand-context-logo" loading="lazy" decoding="async" width="88" height="54" src={LOGO(make)} alt={make + ' logo'} onError={logoOnError}/><div className="brand-context-copy"><div className="kicker">BROWSE {make.toUpperCase()} STOCK</div><h2>{make} vehicles from Japan</h2><p className="brand-context-count"><b>{list.length}</b> matching {make} {list.length === 1 ? 'vehicle' : 'vehicles'} currently listed.</p><p>We source {make} vehicles through Japanese auction and dealer/showroom listings. Auction-sourced vehicles may include translated auction sheets; dealer and showroom vehicles are described with the available yard inspection notes and photographs.</p><div className="brand-context-links"><PageLink className="outline-btn" to="inventory" navigate={navigate}>{t('inv.allInventory')} <ArrowRight/></PageLink><PageLink className="outline-btn" to="brands" navigate={navigate}>Explore brands <ArrowRight/></PageLink><PageLink className="outline-btn" to="howbuy" navigate={navigate}>How buying works <ArrowRight/></PageLink></div></div></div>}{landingMake && <nav className="landing-links" aria-label={'More ' + landingMake + ' export pages'}>{topVehicleModels(cars.filter(c => slugify(c.make) === slugify(landingMake)), 16).map(m => <PageLink key={m} to={inventoryHref(landingMake, m)} navigate={navigate}>{landingMake} {m}</PageLink>)}<PageLink to="inventory" navigate={navigate}>{t('inv.allInventory')}</PageLink></nav>}<div className="inv-chips"><div>{['All', 'Showroom', 'Japan Stock', 'Luxury', 'Supercar', 'Hypercar', 'SUV', 'MPV', 'Sedan', 'Hatchback', 'Kei', 'Van'].map(x => { const n = x === 'All' ? cars.length : (x === 'Showroom' ? cars.filter(isShowroom).length : (x === 'Japan Stock' ? cars.filter(c => !isShowroom(c)).length : cars.filter(c => c.body === x).length)); return <button key={x} onClick={() => setBody(x)} className={body === x ? 'active' : ''} type="button">{x} <i>{n}</i></button>; })}</div>{comp.length > 0 && <button className="cmp-open" onClick={() => setShowCmp(true)} type="button"><ArrowLeftRight/> Compare {comp.length}<small onClick={e => { e.stopPropagation(); setComp([]); setShowCmp(false); }}>{t('inv.compareClear')}</small></button>}</div><div className="results-line"><b>{list.length} {t('inv.vehicles')}</b>{sortF === 'Newest listed' && <em className="sort-hint">{hasListingDates(list) ? 'Newest listings first' : 'Newest additions first'}</em>}<span>{t('inv.resultsNote', { showroom: showroomList.length, japan: japanList.length })}</span><label className="pp-select">Show <select value={perPage} onChange={e => setPp(Number(e.target.value))} aria-label="Vehicles per page">{[25, 50, 100].map(v => <option key={v} value={v}>{v}</option>)}</select> per page{totalPages > 1 && <em> · page {pageSafe} of {totalPages}</em>}</label><div className="view-toggle" role="group" aria-label="Layout"><button type="button" aria-pressed={invView === 'grid'} aria-label={t('inv.viewGrid')} title={t('inv.viewGrid')} onClick={() => setView('grid')}><LayoutGrid/></button><button type="button" aria-pressed={invView === 'list'} aria-label={t('inv.viewList')} title={t('inv.viewList')} onClick={() => setView('list')}><LayoutList/></button></div></div>{body === 'All' && sortF === 'Featured' ? <div className="inventory-groups">{pageShowroom.length > 0 && <section className="inventory-group showroom-group"><div className="inventory-group-head"><div><span>AR7 CURATED COLLECTION</span><h2>Showroom cars</h2></div><b>{showroomList.length} vehicles</b></div><div className={gridCls}>{cardsFor(pageShowroom)}</div>{showroomList.length > 6 && <div className="showroom-more"><button type="button" className="outline-btn" onClick={() => setShowroomLimit(v => v < showroomList.length ? Math.min(v + 6, showroomList.length) : 6)}>{showroomLimit < showroomList.length ? `View more showroom cars (${showroomList.length - pageShowroom.length} remaining)` : 'Show fewer showroom cars'}</button></div>}</section>}{pageJapan.length > 0 && <section className="inventory-group japan-group"><div className="inventory-group-head"><div><span>{japanOnly ? 'IMPORTED FROM JAPAN' : 'VERIFIED AUCTION & STOCK'}</span><h2>{japanOnly ? 'Japan cars' : 'Japan inventory'}</h2></div><b>{japanList.length} vehicles</b></div><div className={gridCls}>{cardsFor(pageJapan)}</div></section>}</div> : <><h2 className="sr-only">All stock{sortF === 'Newest listed' ? ' — newest listed first' : sortF === 'Featured' ? '' : ` — ${sortF.toLowerCase()}`}</h2><div className={gridCls}>{cardsFor(pageItems)}</div></>}{!japanOnly && <AlsoListedBand navigate={navigate}/>}<Pager page={pageSafe} total={totalPages} onGo={goPage}/><SaveSearchBar signedIn={signedIn} session={cust.session} navigate={navigate} openAuction={openAuction} matches={list.length}
     criteria={{ q: query.trim() || null, make: make === 'All' ? null : make, model: modelF === 'All' ? null : modelF, body: ['All', 'Showroom', 'Japan Stock'].includes(body) ? null : body, fuel: fuel === 'All' ? null : fuel, tr: trF === 'All' ? null : trF, steer: steerF === 'All' ? null : steerF, price_min: priceBand[1] ?? extraF.minUsd, price_max: priceBand[2] ?? extraF.maxUsd, year_min: YEAR_MIN[yearF] || extraF.minYear || null, km_max: kmBand[1] }}
     fallbackInterest={(make !== 'All' || query.trim()) ? [make !== 'All' ? make : '', query.trim()].filter(Boolean).join(' ') + ' — stock alert' : 'Stock alerts signup'}/>{list.length === 0 && <div className="empty-state"><Search/><h3>{t('inv.noMatches')}</h3><p>{t('inv.noMatchesBody')}</p><button className="primary" onClick={openAuction} type="button">{t('inv.requestSearch')} <ArrowRight/></button></div>}</div>{comp.length > 0 && !showCmp && createPortal(<div className="cmp-tray" role="region" aria-label="Vehicle comparison tray"><span className="cmp-tray-cars">{comp.map(id => { const c = cars.find(x => x.id === id); return c ? <img key={id} src={c.image} alt={c.make + ' ' + c.model} width="54" height="36" loading="lazy" decoding="async"/> : null; })}</span><b>{comp.length} selected</b><button className="cmp-tray-open" onClick={() => setShowCmp(true)} type="button"><ArrowLeftRight/> Compare</button><button className="cmp-tray-clear" onClick={() => setComp([])} type="button" aria-label="Clear comparison"><X/></button></div>, document.body)}{showCmp && createPortal(<div className="cmp-backdrop" onClick={() => setShowCmp(false)}><div className="cmp-modal" onClick={e => e.stopPropagation()}><div className="cmp-head"><div><div className="kicker">COMPARE</div><h2>{comp.length} vehicles side by side</h2></div><button onClick={() => setShowCmp(false)} type="button"><X/></button></div><table><thead><tr><th></th>{comp.map(id => { const c = cars.find(x => x.id === id); return <th key={id}><img loading="lazy" decoding="async" width="820" height="550" src={c.image} alt={carAlt(c)}/><b>{c.make} {c.model}</b><button onClick={() => setComp(v => v.filter(y => y !== id))} type="button">Remove</button></th>; })}</tr></thead><tbody>{[['Price', price], ['Year', c => c.year], ['Mileage', c => c.km + ' km'], ['Fuel', c => c.fuel], ['Body', c => c.body], ['Transmission', c => c.tr], ['Drive', c => c.drv], ['Engine', c => c.eng], ['Seats', c => c.seats], ['Grade', c => c.grade], ['Steering', c => c.st], ['Status', c => c.status]].map(r => <tr key={r[0]}><th>{r[0]}</th>{comp.map(id => { const c = cars.find(x => x.id === id); return <td key={id}>{c ? r[1](c) : '—'}</td>; })}</tr>)}</tbody></table><div className="cmp-cta"><button className="primary" onClick={openAuction} type="button">Request quote for best match <ArrowRight/></button></div></div></div>, document.body)}</section>;
 

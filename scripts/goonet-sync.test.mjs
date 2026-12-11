@@ -574,8 +574,9 @@ ok(res10.body?.inserted >= 1, `direct abort + relay success: cars import through
 ok(Number(settings10.goonet_bookmark_page) === 31, 'direct abort + relay success: the relayed read of the bookmarked page advances the bookmark');
 
 // ---- Eleventh run: direct aborts AND relay aborts → fallback page 1 --------
-// Both legs of the bookmarked fetch die. The run must make ONE bounded retry,
-// then read page 1 of the fallback search instead — and hold the bookmark,
+// Both legs of the bookmarked fetch die. The run must make its bounded retries
+// (2026-12-12: two, because a goo-net 5xx is the most transient failure there
+// is), then read page 1 of the fallback search instead — and hold the bookmark,
 // because the bookmarked page itself was never read.
 resetFetchState();
 const db11 = memDb();
@@ -603,8 +604,9 @@ ok(res11.body?.fallbackUsed === true && String(res11.body?.fallbackUrl || '').in
 ok(res11.body?.inserted >= 1, `abort + abort + fallback: cars import from the fallback page (inserted ${res11.body?.inserted})`);
 ok(Number(settings11.goonet_bookmark_page) === 30,
   'abort + abort + fallback: the bookmark is HELD — a fallback read proves nothing about page 30');
-ok(calls11.filter(u => u.includes(BOOKMARKED_PAGE) && !u.startsWith('https://r.jina.ai/')).length === 2,
-  'abort + abort + fallback: exactly one bounded retry of the bookmarked page (2 direct attempts total)');
+ok(calls11.filter(u => u.includes(BOOKMARKED_PAGE) && !u.startsWith('https://r.jina.ai/')).length === 3,
+  'abort + abort + fallback: the bounded retries are bounded (3 direct attempts total, no storm)');
+ok(res11.body?.retryCount === 2, 'abort + abort + fallback: the report says how many retries were made');
 ok(String(res11.body?.note || '').includes('held on page 30'),
   'abort + abort + fallback: the note says the bookmark was held');
 

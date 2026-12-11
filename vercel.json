@@ -568,7 +568,7 @@
       "destination": "/assets/used-japanese-cars-auction-export-toyota-5.webp"
     },
     {
-      "source": "/(home|inventory|auction|services|brands|destinations|tools|world|howbuy|news|about|reviews|faq|contact|account|portal|crm|studio|shipping|machinery|left-hand-drive|lhd|cars|seo|call|privacy|cookies|terms)(/.*)?",
+      "source": "/(home|inventory|auction|services|brands|destinations|tools|world|howbuy|news|about|reviews|faq|contact|account|portal|crm|studio|shipping|machinery|left-hand-drive|lhd|japan-cars|cars|seo|call|privacy|cookies|terms)(/.*)?",
       "destination": "/index.html"
     }
   ],
