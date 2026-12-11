@@ -205,7 +205,7 @@ ok(fetchCalls.indexOf('https://www.goo-net.com/') > 0
   'the cookie jar is still warmed against goo-net before the first domestic detail fetch');
 ok(activities.length >= 1, 'activity log written');
 ok(activities.some(a => String(a.action || '').includes('Delisted')), 'delist logged');
-ok(!fetchCalls.some(u => u === 'https://r.jina.ai/https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search'),
+ok(!fetchCalls.some(u => u === 'https://r.jina.ai/https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000'),
   'no relay needed when goo-net answers with a real listing page');
 ok(!fetchCalls.some(u => u.startsWith('https://r.jina.ai/') && u.includes('988026062900208975002')),
   'delist checks never go through the relay');
@@ -236,7 +236,7 @@ const res2 = fakeRes();
 await handler(req, res2, { db: db2.db });
 
 ok(res2.statusCode === 200, 'stub run still responds 200');
-ok(relayCalls.some(u => u === 'https://r.jina.ai/https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search'),
+ok(relayCalls.some(u => u === 'https://r.jina.ai/https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000'),
   'the stub listing page was re-fetched through the relay');
 ok(res2.body?.cardsSeen >= 2, 'relayed page yields real cards instead of the 1-card stub');
 ok(res2.body?.note === 'goo-net blocked the direct request (bot protection) — page fetched via relay.',
@@ -551,7 +551,7 @@ const deepSettings = seedSettings
 // search; its page 30 is the offset=580 URL, and the fallback search is the
 // only URL carrying b_to_b_price_max=1000000.
 const BOOKMARKED_PAGE = 'offset=580';
-const FALLBACK_MARK = 'b_to_b_price_max=1000000&search_type=price_search';
+const FALLBACK_MARK = 'b_to_b_price_max=1000000';
 db10.tables.site_settings = deepSettings.map(([key, value]) => ({ key, value }));
 db10.tables.japan_dealer_stock = [];
 

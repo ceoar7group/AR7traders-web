@@ -36,12 +36,22 @@ export const EXCHANGE_BASE = 'https://www.goo-net-exchange.com';
 export const EXCHANGE_PAGE_SIZE = 20;
 // Same ¥1,000,000–3,000,000 band the old domestic default (price-100-300)
 // asked for, in the exchange's FOB-price parameters.
-export const DEFAULT_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000&search_type=price_search';
+//
+// 2026-12-12 (owner: "my japan car scrapper not working"): every URL here used
+// to carry `search_type=price_search`. goo-net changed their search backend and
+// now answers **HTTP 500 to any summary.php request that carries `search_type`**
+// — every page, including page 1 — while the identical request without it is
+// served normally (verified live: `?b_to_b_price_max=1000000&search_type=
+// price_search` → 500, `?b_to_b_price_max=1000000` → 200, 103,316 cars;
+// `?b_to_b_price_min=1000000&b_to_b_price_max=3000000&offset=1040` → 200,
+// "Page 53"). The price filters work without it, so the parameter is gone —
+// and `listingPageUrlFor()` strips it from any saved URL that still has it.
+export const DEFAULT_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000';
 
 // Wider, always-populated search used as a rescue when the bookmarked search
 // URL returns (almost) no cards. Mirrors the old domestic fallback
 // (price--100 = anything under ¥1,000,000).
-export const FALLBACK_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search';
+export const FALLBACK_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000';
 
 // ---------------------------------------------------------------------------
 // Search bands — the owner-facing "what price of car do we crawl?" control.
@@ -62,13 +72,13 @@ export const SEARCH_BANDS = {
     label: 'Under ¥1,000,000 — cheapest stock',
     minJpy: null,
     maxJpy: 1_000_000,
-    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search'
+    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000'
   },
   value: {
     label: '¥500,000–1,500,000 — budget best-sellers',
     minJpy: 500_000,
     maxJpy: 1_500_000,
-    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=500000&b_to_b_price_max=1500000&search_type=price_search'
+    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=500000&b_to_b_price_max=1500000'
   },
   mid: {
     label: '¥1,000,000–3,000,000 — the old default',
@@ -2591,6 +2601,9 @@ export function listingPageUrlFor(baseUrl, page) {
     try {
       const u = new URL(base);
       u.searchParams.delete('offset');
+      // goo-net 500s any summary.php request carrying search_type (2026-12-12);
+      // strip it here so a saved search URL can never re-break every page.
+      u.searchParams.delete('search_type');
       if (page > 1) u.searchParams.set('offset', String((page - 1) * EXCHANGE_PAGE_SIZE));
       return u.toString();
     } catch { return base; }
@@ -2618,7 +2631,7 @@ export function translateSearchUrl(url) {
     const p = new URLSearchParams();
     if (m[1]) p.set('b_to_b_price_min', String(Number(m[1]) * 10000));
     if (m[2]) p.set('b_to_b_price_max', String(Number(m[2]) * 10000));
-    p.set('search_type', 'price_search');
+    // No search_type: goo-net 500s every request that carries it (2026-12-12).
     return EXCHANGE_BASE + '/php/search/summary.php?' + p.toString();
   }
   return DEFAULT_SEARCH_URL;
@@ -2672,7 +2685,9 @@ export function applyExchangePriceFilter(url, { maxPriceJpy = null, minPriceJpy 
       u.searchParams.delete('b_to_b_price_max');
     }
   }
-  if (!u.searchParams.get('search_type')) u.searchParams.set('search_type', 'price_search');
+  // Never send search_type — goo-net answers HTTP 500 to it (2026-12-12), and a
+  // saved search URL or an old bookmark link may still carry it.
+  u.searchParams.delete('search_type');
   return u.toString();
 }
 
@@ -2730,7 +2745,8 @@ export function filterAndSortCarsByPrice(cars, {
 //
 // The exchange has NO working free-word GET search — probed live 2026-11-05:
 // summary.php?free_word=alphard returns the same generic card list as no
-// filter at all, and search_type=maker_search answers HTTP 500. What DOES
+// filter at all, and every search_type value now answers HTTP 500 (so the
+// importer sends none at all — see listingPageUrlFor). What DOES
 // work is the make/model landing path, fully server-rendered with the same
 // card markup parseListingPage already reads:
 //   /usedcars/TOYOTA/ALPHARD/        → 20 Alphards (verified live)

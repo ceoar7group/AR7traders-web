@@ -4409,7 +4409,7 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
   }
 
   const settingsFields = [
-    ['goonet_search_url', 'Goo-net Exchange search page', 'Search results to crawl, e.g. https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000&search_type=price_search'],
+    ['goonet_search_url', 'Goo-net Exchange search page', 'Search results to crawl, e.g. https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000 (never add search_type — goo-net answers HTTP 500 to it)'],
     ['goonet_min_price_jpy', 'Minimum car price (JPY)', 'Leave blank for no lower limit; cars cheaper than this are skipped'],
     ['goonet_max_price_jpy', 'Maximum car price (JPY)', 'Leave blank for no ceiling; cars pricier than this are skipped before import'],
     ['goonet_min_photos', 'Minimum photos (quality gate)', 'Cars with fewer good photos are skipped'],
