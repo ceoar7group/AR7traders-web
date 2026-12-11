@@ -628,7 +628,10 @@ ok(res12.statusCode === 502 && res12.body?.failure?.kind === 'blocked',
   '403 run: reported as blocked, not as a timeout or crash');
 ok(calls12.filter(u => u.includes(BOOKMARKED_PAGE) && !u.startsWith('https://r.jina.ai/')).length === 1,
   '403 run: the blocked page is fetched exactly once — no retry storm');
-ok(!calls12.some(u => u.includes(FALLBACK_MARK)),
+// 2026-11-25: the cheap band IS the old fallback search, so the first fetch
+// of an uncapped run can legitimately be that URL. What must never happen is a
+// SECOND attempt at it from a host that just answered 403.
+ok(calls12.filter(u => u.includes(FALLBACK_MARK) && !u.startsWith('https://r.jina.ai/')).length <= 1,
   '403 run: the fallback search is never hammered from a blocked host');
 ok(Number(settings12.goonet_bookmark_page) === 30, '403 run: the bookmark is held');
 ok(String(res12.body?.error || '').includes('Do not retry'),

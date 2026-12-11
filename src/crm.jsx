@@ -4535,6 +4535,22 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
               </label>
             ))}
             <label>
+              Which price shelf to crawl
+              <select value={settingsForm?.goonet_search_band ?? 'cheap'} disabled={!isAdmin}
+                onChange={e => setSettingsForm(v => ({ ...v, goonet_search_band: e.target.value }))}>
+                <option value="cheap">Under ¥1,000,000 — cheapest stock (default)</option>
+                <option value="value">¥500,000–1,500,000 — budget best-sellers</option>
+                <option value="mid">¥1,000,000–3,000,000 — the old band</option>
+                <option value="custom">Custom — use the search page below</option>
+              </select>
+              <small>The crawler walks this shelf cheapest-first. The old ¥1–3M shelf is why dear cars kept appearing</small>
+            </label>
+            <label className="crm-check-field">
+              <span>Value pass — demote cars that are poor value for their age and mileage</span>
+              <input type="checkbox" checked={settingsForm?.goonet_deal_scout !== 'false'} disabled={!isAdmin}
+                onChange={e => setSettingsForm(v => ({ ...v, goonet_deal_scout: e.target.checked ? 'true' : 'false' }))} />
+            </label>
+            <label>
               Car price order (crawler & search)
               <select value={settingsForm?.goonet_sort_order ?? 'price_asc'} disabled={!isAdmin}
                 onChange={e => setSettingsForm(v => ({ ...v, goonet_sort_order: e.target.value }))}>

@@ -50,7 +50,7 @@
     "test:sitemap-machinery": "node scripts/sitemap-machinery.test.mjs",
     "test:sitemap-news": "node scripts/sitemap-news.test.mjs",
     "test:functions": "node scripts/function-count.test.mjs",
-    "test:goonet": "node scripts/goonet-core.test.mjs && node scripts/goonet-seed.test.mjs && node scripts/goonet-sync.test.mjs && node scripts/goonet-assistant.test.mjs && node scripts/goonet-promote.test.mjs && node scripts/goonet-repair.test.mjs",
+    "test:goonet": "node scripts/goonet-core.test.mjs && node scripts/goonet-seed.test.mjs && node scripts/goonet-sync.test.mjs && node scripts/goonet-assistant.test.mjs && node scripts/goonet-promote.test.mjs && node scripts/goonet-repair.test.mjs && node scripts/deal-scout.test.mjs",
     "test:goonet-preview": "npx --yes esbuild scripts/goonet-search-preview.test.jsx --bundle --format=esm --external:jsdom --platform=node --loader:.css=empty --jsx=automatic --define:import.meta.env.VITE_CRM_DEMO=false --define:import.meta.env.VITE_SUPABASE_URL=undefined --define:import.meta.env.VITE_SUPABASE_ANON_KEY=undefined --outfile=node_modules/.tmp/goonet-search-preview.test.mjs --log-level=error && node node_modules/.tmp/goonet-search-preview.test.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "test:header": "npx --yes esbuild scripts/header-render.test.jsx --bundle --format=cjs --external:jsdom --platform=node --loader:.css=empty --jsx=automatic --define:import.meta.env.VITE_CRM_DEMO=false --define:import.meta.env.VITE_SUPABASE_URL=undefined --define:import.meta.env.VITE_SUPABASE_ANON_KEY=undefined --outfile=node_modules/.tmp/header-render.test.cjs --log-level=error && node node_modules/.tmp/header-render.test.cjs",
@@ -120,7 +120,8 @@
     "test:cockpit": "node scripts/cockpit.test.mjs",
     "test:imgprox": "node scripts/imgprox.test.mjs",
     "test:vision": "node scripts/vision.test.mjs",
-    "test:cockpit-render": "npx --yes esbuild scripts/cockpit-render.test.jsx --bundle --format=esm --external:jsdom --external:react --external:react-dom --platform=node --loader:.css=empty --loader:.webp=empty --loader:.png=empty --loader:.svg=empty --jsx=automatic --define:import.meta.env.VITE_SUPABASE_URL=undefined --define:import.meta.env.VITE_SUPABASE_ANON_KEY=undefined --outfile=node_modules/.tmp/cockpit-render.test.mjs --log-level=error && node node_modules/.tmp/cockpit-render.test.mjs"
+    "test:cockpit-render": "npx --yes esbuild scripts/cockpit-render.test.jsx --bundle --format=esm --external:jsdom --external:react --external:react-dom --platform=node --loader:.css=empty --loader:.webp=empty --loader:.png=empty --loader:.svg=empty --jsx=automatic --define:import.meta.env.VITE_SUPABASE_URL=undefined --define:import.meta.env.VITE_SUPABASE_ANON_KEY=undefined --outfile=node_modules/.tmp/cockpit-render.test.mjs --log-level=error && node node_modules/.tmp/cockpit-render.test.mjs",
+    "test:deal-scout": "node scripts/deal-scout.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",

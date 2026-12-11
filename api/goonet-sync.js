@@ -26,8 +26,11 @@ import {
   GATE_PAGE_BYTES, relayApiKey, relayProxy, classifyListingFailure, RELAY_TIMEOUT_MS,
   translateSearchUrl, parseCarKeyword,
   carPriceJpy, applyExchangePriceFilter, filterAndSortCarsByPrice, yenToUsd, usdText,
-  llmConfigured, extractCardsWithLlm, buildParserDiagnostic
+  llmConfigured, extractCardsWithLlm, buildParserDiagnostic,
+  normalizeSearchBand, SEARCH_BANDS, resolveSearchPlan, bandPriceBounds
 } from '../scripts/goonet-core.mjs';
+import { rankImports, aiShortlist, describeDeal, annotateRelativeDeals } from './_deal-scout.js';
+import { geminiConfigured } from './_gemini.js';
 
 export const config = { maxDuration: 90 };
 
@@ -573,6 +576,26 @@ export default async function handler(req, res, injected) {
       const r = Number(s.goonet_jpy_usd_rate);
       return Number.isFinite(r) && r > 0 ? r : 0.0068;
     })();
+    // Search band: which price shelf of the exchange this run walks. The band
+    // is what makes "low → high" actually mean cheap cars (see SEARCH_BANDS in
+    // scripts/goonet-core.mjs). An explicit band wins; `custom` keeps the
+    // saved search URL verbatim; blank means the cheap default.
+    // The band chooses the price shelf; a deliberate saved search (keyword,
+    // make/model landing) is still honoured when no band was chosen. One call
+    // decides both, so URL and bounds can never disagree.
+    const searchPlan = resolveSearchPlan({
+      band: bodyObj.band ?? req.query?.band ?? s.goonet_search_band,
+      customUrl: s.goonet_search_url
+    });
+    const bandBounds = { minJpy: searchPlan.minJpy, maxJpy: searchPlan.maxJpy };
+    // The band narrows the SEARCH (that is what it is for). It is deliberately
+    // NOT re-applied as a hard filter on the detail-page price: goo-net's
+    // detail figures sometimes include fees the listing card does not, and a
+    // car that legitimately came back from an "under ¥1M" search must not be
+    // dropped because its detail page quoted the 総額. Only the operator's own
+    // explicit ceilings/floors filter prices here.
+    const effectiveMaxPriceJpy = maxPriceJpy;
+    const effectiveMinPriceJpy = minPriceJpy;
     const requestedLimit = Number(bodyObj.limit ?? req.query?.limit);
     const effectiveMaxNew = selectedIdSet
       ? Math.min(24, selectedIdSet.size)
@@ -628,9 +651,16 @@ export default async function handler(req, res, injected) {
 
     // A pre-exchange goonet_search_url still points at the domestic site this
     // host cannot reach; translate it to the equivalent exchange search.
-    const rawBaseUrl = kw ? kw.url : (translateSearchUrl(s.goonet_search_url) || DEFAULT_SEARCH_URL);
-    const baseUrl = (!kw && (maxPriceJpy || minPriceJpy))
-      ? applyExchangePriceFilter(rawBaseUrl, { maxPriceJpy, minPriceJpy })
+    const rawBaseUrl = kw ? kw.url : searchPlan.url;
+    report.searchBand = {
+      key: searchPlan.band,
+      label: SEARCH_BANDS[searchPlan.band]?.label || (searchPlan.band === 'custom' ? SEARCH_BANDS.custom.label : null),
+      url: rawBaseUrl,
+      maxJpy: searchPlan.maxJpy ?? null,
+      minJpy: searchPlan.minJpy ?? null
+    };
+    const baseUrl = (!kw && (effectiveMaxPriceJpy || effectiveMinPriceJpy))
+      ? applyExchangePriceFilter(rawBaseUrl, { maxPriceJpy: effectiveMaxPriceJpy, minPriceJpy: effectiveMinPriceJpy })
       : rawBaseUrl;
     const bookmark = kw ? 1 : Math.max(1, num(s.goonet_bookmark_page, 1));
 
@@ -907,11 +937,71 @@ export default async function handler(req, res, injected) {
 
     // ---- 2. Filter/sort cars by price (low to high by default) & import/preview ----
     const pricePlan = filterAndSortCarsByPrice(page.cars, {
-      maxPriceJpy,
-      minPriceJpy,
+      maxPriceJpy: effectiveMaxPriceJpy,
+      minPriceJpy: effectiveMinPriceJpy,
       sort: sortOrder,
       jpyUsdRate
     });
+    // ---- 2b. Value pass (the "intelligent" half of the importer) -----------
+    // The price walk above already lists cheapest-first. This pass looks at
+    // what each cheap car actually costs for its segment, age and mileage and
+    // pushes the plainly bad buys to the back of the run, so a capped run
+    // (goonet_max_new_per_run) spends its slots on good cheap cars rather than
+    // on the first six cards in price order. Ordering is unchanged for
+    // `price_desc` and `source`; nothing is dropped.
+    const dealScout = bool(s.goonet_deal_scout, true);
+    let importCandidates = pricePlan.kept;
+    if (dealScout && sortOrder !== 'source') {
+      const ranked = rankImports(pricePlan.kept, { sort: sortOrder, jpyUsdRate, demoteWeak: sortOrder === 'price_asc' });
+      importCandidates = ranked.kept;
+      const annotated = annotateRelativeDeals(pricePlan.kept, { jpyUsdRate });
+      report.dealScout = {
+        enabled: true,
+        candidates: annotated.length,
+        scored: annotated.filter(c => c.deal?.score !== null && c.deal?.score !== undefined).length,
+        demoted: ranked.demoted.length,
+        best: annotated
+          .filter(c => Number.isFinite(c.deal?.score))
+          .sort((a, b) => b.deal.score - a.deal.score)
+          .slice(0, 5)
+          .map(c => ({
+            goonet_id: String(c.goonet_id),
+            car: [c.make, c.model].filter(Boolean).join(' '),
+            price_jpy: c.deal.priceJpy,
+            score: c.deal.score,
+            verdict: c.deal.verdict,
+            note: describeDeal(c.deal)
+          }))
+      };
+    } else {
+      report.dealScout = { enabled: false };
+    }
+    // A second opinion from the AI, only where a human is about to look at the
+    // list (the CRM preview). It can add reasons to the shortlist the value
+    // model already produced; it can never import, drop or re-price a car, and
+    // if it is unconfigured, slow or confused the deterministic result is what
+    // the operator already sees.
+    if (dealScout && isPreview && geminiConfigured(process.env)) {
+      try {
+        const scored = annotateRelativeDeals(pricePlan.kept, { jpyUsdRate });
+        const ai = await aiShortlist(scored, { limit: 3, jpyUsdRate, timeoutMs: 9000 });
+        report.dealScout.ai = ai.ok
+          ? {
+              model: ai.model,
+              picks: ai.picks.map(p => {
+                const car = scored.find(c => String(c.goonet_id) === p.id);
+                return {
+                  goonet_id: p.id,
+                  car: car ? [car.make, car.model].filter(Boolean).join(' ') : null,
+                  why: p.why
+                };
+              })
+            }
+          : { error: ai.error };
+      } catch (err) {
+        report.dealScout.ai = { error: err?.message || String(err) };
+      }
+    }
     for (const out of pricePlan.filteredOut) {
       report.rejected++;
       report.skipped.push(`${out.card.stock_no || out.card.goonet_id}: ${out.reason}`);
@@ -922,7 +1012,7 @@ export default async function handler(req, res, injected) {
     const overImportBudget = () => overBudget() || Date.now() - importStart > IMPORT_BUDGET_MS;
     let imported = 0;
     const previewCandidates = [];
-    for (const card of pricePlan.kept) {
+    for (const card of importCandidates) {
       const targetCount = isPreview ? previewCandidates.length : imported;
       if (overImportBudget() || targetCount >= effectiveMaxNew) break;
       const cardId = String(card.goonet_id);
@@ -961,14 +1051,14 @@ export default async function handler(req, res, injected) {
 
       // Apply configured price ceiling/floor on the detail-merged price too.
       const mergedPriceJpy = carPriceJpy(car, jpyUsdRate);
-      if (mergedPriceJpy !== null && maxPriceJpy && mergedPriceJpy > maxPriceJpy) {
+      if (mergedPriceJpy !== null && effectiveMaxPriceJpy && mergedPriceJpy > effectiveMaxPriceJpy) {
         report.rejected++;
-        report.skipped.push(`${card.stock_no}: price ¥${mergedPriceJpy.toLocaleString()} exceeds max ¥${maxPriceJpy.toLocaleString()}`);
+        report.skipped.push(`${card.stock_no}: price ¥${mergedPriceJpy.toLocaleString()} exceeds max ¥${effectiveMaxPriceJpy.toLocaleString()}`);
         continue;
       }
-      if (mergedPriceJpy !== null && minPriceJpy && mergedPriceJpy < minPriceJpy) {
+      if (mergedPriceJpy !== null && effectiveMinPriceJpy && mergedPriceJpy < effectiveMinPriceJpy) {
         report.rejected++;
-        report.skipped.push(`${card.stock_no}: price ¥${mergedPriceJpy.toLocaleString()} below min ¥${minPriceJpy.toLocaleString()}`);
+        report.skipped.push(`${card.stock_no}: price ¥${mergedPriceJpy.toLocaleString()} below min ¥${effectiveMinPriceJpy.toLocaleString()}`);
         continue;
       }
       if (mergedPriceJpy) {

@@ -43,6 +43,123 @@ export const DEFAULT_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_
 // (price--100 = anything under ¥1,000,000).
 export const FALLBACK_SEARCH_URL = EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search';
 
+// ---------------------------------------------------------------------------
+// Search bands — the owner-facing "what price of car do we crawl?" control.
+//
+// Why this exists (2026-11-25): the crawler was walking ¥1,000,000–3,000,000
+// and sorting that band low → high. The sort was right and the complaint was
+// still right: the CHEAPEST car in a ¥1–3M band is a US$6,800 car, so the site
+// filled with expensive stock. "Low to high" only means cheap cars if the band
+// starts at cheap. The band is therefore a first-class setting with a cheap
+// default, and the price order keeps working exactly as it always did inside
+// whatever band is chosen.
+//
+// `custom` keeps the old behaviour: whatever URL is saved in
+// goonet_search_url is crawled verbatim.
+// ---------------------------------------------------------------------------
+export const SEARCH_BANDS = {
+  cheap: {
+    label: 'Under ¥1,000,000 — cheapest stock',
+    minJpy: null,
+    maxJpy: 1_000_000,
+    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search'
+  },
+  value: {
+    label: '¥500,000–1,500,000 — budget best-sellers',
+    minJpy: 500_000,
+    maxJpy: 1_500_000,
+    url: EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=500000&b_to_b_price_max=1500000&search_type=price_search'
+  },
+  mid: {
+    label: '¥1,000,000–3,000,000 — the old default',
+    minJpy: 1_000_000,
+    maxJpy: 3_000_000,
+    url: DEFAULT_SEARCH_URL
+  },
+  custom: {
+    label: 'Custom — use the saved search URL',
+    minJpy: null,
+    maxJpy: null,
+    url: null
+  }
+};
+
+/** The band a crawl uses when the operator has not chosen one. */
+export const DEFAULT_SEARCH_BAND = 'cheap';
+
+/** Normalise a stored band value; anything unrecognised falls back to the default. */
+export function normalizeSearchBand(band) {
+  const b = String(band || '').trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SEARCH_BANDS, b) ? b : DEFAULT_SEARCH_BAND;
+}
+
+/** The search URL a band crawls, or null for `custom` (caller keeps its saved URL). */
+export function searchUrlForBand(band) {
+  const key = normalizeSearchBand(band);
+  return SEARCH_BANDS[key]?.url || null;
+}
+
+/** Hard price bounds the band implies, used when the settings leave them blank. */
+export function bandPriceBounds(band) {
+  const key = normalizeSearchBand(band);
+  const spec = SEARCH_BANDS[key];
+  if (!spec || key === 'custom') return { minJpy: null, maxJpy: null };
+  return { minJpy: spec.minJpy ?? null, maxJpy: spec.maxJpy ?? null };
+}
+
+/**
+ * The search URL the importer uses, in one testable place:
+ *
+ *   band 'custom'        → the saved goonet_search_url, translated
+ *   band cheap/value/mid → that band's own exchange search
+ *   no band at all       → the cheap band, EXCEPT when the saved URL is a
+ *                          search of its own (a make/model landing, a keyword
+ *                          search, an operator's own query). Those are
+ *                          honoured: the band answers the price-shelf question,
+ *                          it is not a veto on a deliberate search. A saved URL
+ *                          that is itself a price shelf (the old price-100-300,
+ *                          the ¥1–3M exchange search) is NOT honoured, because
+ *                          that shelf is exactly what filled the site with dear
+ *                          cars.
+ */
+export function resolveSearchUrl({ band = null, customUrl = null } = {}) {
+  const explicit = String(band || '').trim();
+  const key = normalizeSearchBand(band);
+  const saved = translateSearchUrl(customUrl);
+  if (key === 'custom') return saved || DEFAULT_SEARCH_URL;
+  if (!explicit && saved && bandFromSearchUrl(saved) === null) return saved;
+  return SEARCH_BANDS[key].url;
+}
+
+/**
+ * The whole search decision for one run: the URL plus the price bounds the
+ * band implies (blank for an honoured custom search — its own query decides).
+ */
+export function resolveSearchPlan({ band = null, customUrl = null } = {}) {
+  const explicit = String(band || '').trim();
+  const saved = translateSearchUrl(customUrl);
+  const url = resolveSearchUrl({ band, customUrl });
+  const honouredCustom = normalizeSearchBand(band) === 'custom' || (!explicit && saved && bandFromSearchUrl(saved) === null);
+  return honouredCustom
+    ? { url, band: 'custom', minJpy: null, maxJpy: null }
+    : { url, band: normalizeSearchBand(band), ...bandPriceBounds(band) };
+}
+
+/** Which band a saved search URL falls into (null when it is a custom search). */
+export function bandFromSearchUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return null;
+  const q = /[?&]b_to_b_price_min=(\d+)/.exec(raw);
+  const x = /[?&]b_to_b_price_max=(\d+)/.exec(raw);
+  const min = q ? Number(q[1]) : null;
+  const max = x ? Number(x[1]) : null;
+  for (const [key, spec] of Object.entries(SEARCH_BANDS)) {
+    if (key === 'custom' || !spec.url) continue;
+    if ((spec.minJpy ?? null) === min && (spec.maxJpy ?? null) === max) return key;
+  }
+  return null;
+}
+
 // Free reader relay. goo-net serves datacenter IPs (Vercel, CI) a stub page
 // with no car data; the relay fetches the very same URL from a residential-ish
 // edge and hands back the real HTML.
