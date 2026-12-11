@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T16:58:04.483Z",
+  "generatedAt": "2026-12-11T17:27:42.303Z",
   "summary": {
     "total": 18,
     "pass": 17,
@@ -32,7 +32,7 @@
       "area": "health",
       "name": "Sitemap has no noindex or staff URLs",
       "status": "pass",
-      "detail": "68 URL(s) in the sitemap",
+      "detail": "69 URL(s) in the sitemap",
       "fix": "Remove staff and transactional paths from public/sitemap.xml"
     },
     {
