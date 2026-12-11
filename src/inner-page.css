@@ -686,3 +686,46 @@
    in inventory"). The results line now says which order the grid is in, so the
    default is something a buyer can see instead of infer from the dates. */
 .results-line .sort-hint{font-style:normal;font:600 9px/1 Manrope,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--gold-ink);background:color-mix(in srgb,var(--gold) 14%,transparent);border:1px solid color-mix(in srgb,var(--gold) 30%,transparent);border-radius:999px;padding:4px 8px;white-space:nowrap}
+
+/* 2026-12-12: "also listed on the website" — the all-inventory page is the one
+   page that shows every catalogue AR7 runs. The LHD and machinery catalogues
+   keep their own pages and detail routes, so they are summarised here with a
+   live count instead of being faked into the car grid. */
+.inv-also {
+  display: grid;
+  gap: 12px;
+  margin: 26px 0 6px;
+  padding: 18px;
+  border: 1px solid var(--border, #ded9cc);
+  border-radius: 16px;
+  background: var(--panel, #fff);
+}
+
+.inv-also-head .kicker { font-size: 10.5px; letter-spacing: .14em; opacity: .7; }
+.inv-also-head p { margin: 6px 0 0; font-size: 13px; line-height: 1.55; opacity: .8; }
+
+.inv-also-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.inv-also-card {
+  display: grid;
+  gap: 3px;
+  padding: 13px 15px;
+  border: 1px solid var(--border, #ded9cc);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  background: color-mix(in srgb, var(--gold, #b58b2a) 6%, transparent);
+}
+
+.inv-also-card:hover { border-color: var(--gold, #b58b2a); }
+.inv-also-card > span { font-size: 10px; letter-spacing: .12em; opacity: .65; }
+.inv-also-card > b { font-size: 15px; }
+.inv-also-card > small { font-size: 12px; line-height: 1.5; opacity: .8; display: flex; align-items: center; gap: 5px; }
+
+@media (max-width: 620px) {
+  .inv-also { padding: 14px; }
+}

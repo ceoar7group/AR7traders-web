@@ -1,4 +1,4 @@
-// CRM → LHD desk.
+// CRM → Chinese cars desk (left-hand-drive stock sourced in China).
 //
 // The owner's workflow, in order, on one screen:
 //   1. Run the scraper. It writes NOTHING — it returns previews with a photo,
@@ -64,7 +64,7 @@ class LhdDeskBoundary extends React.Component {
       return (
         <div className="lhd-desk lhd-desk-crash">
           <AlertTriangle size={22} />
-          <h3>The LHD desk hit a problem</h3>
+          <h3>The Chinese cars desk hit a problem</h3>
           <p>{String(this.state.error?.message || this.state.error || 'Unknown error')}</p>
           <p className="lhd-desk-crash-hint">
             The rest of the CRM is unaffected. Reload the desk; if it keeps failing, the data table is the
@@ -92,6 +92,16 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   // re-reads those cars and the import updates the row in place (same
   // reference, same published state, fresh photographs).
   const [refreshExisting, setRefreshExisting] = useState(false);
+  // Preview editing (owner, 2026-12-12): "all units and all pictures to
+  // unselect any if not required and also to edit price before importing".
+  // Keyed by preview index; nothing here writes — it rides on the import call.
+  const [edits, setEdits] = useState({});
+  const [previewQuery, setPreviewQuery] = useState('');
+  // Storage hygiene (owner, 2026-12-12): every import copies photographs into
+  // our bucket, and a rebuilt gallery leaves the old copies behind with nothing
+  // pointing at them. The desk can report them, and remove them on a second,
+  // explicit click. Referenced files are never touched.
+  const [cleanup, setCleanup] = useState({ busy: false, report: null, error: null });
 
   const load = useCallback(async () => {
     setDesk(d => ({ ...d, loading: true, error: null }));
@@ -132,6 +142,13 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
       setRun({ busy: false, report: { ...report, previews: rows }, error: null });
       // Everything cheap is ticked by default — the operator removes, not adds.
       setSelected(new Set(rows.map((_, i) => i)));
+      // Every photograph starts kept; the price box starts empty (= the
+      // computed quote), so an untouched preview imports exactly as before.
+      setEdits(Object.fromEntries(rows.map((car, i) => [i, {
+        price: '',
+        keep: asArray(car?.images?.length ? car.images : (car?.image ? [car.image] : []))
+      }])));
+      setPreviewQuery('');
       notify(rows.length
         ? `${rows.length} car${rows.length === 1 ? '' : 's'} ready to review — untick any you do not want.`
         : 'The crawl returned no cars. See the notes below.');
@@ -142,7 +159,21 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   };
 
   const importSelected = async () => {
-    const chosen = previews.filter((_, i) => selected.has(i));
+    const chosen = previews
+      .map((car, i) => {
+        const edit = edits[i] || {};
+        const kept = asArray(edit.keep);
+        const all = asArray(car?.images?.length ? car.images : (car?.image ? [car.image] : []));
+        const price = Number(edit.price);
+        const next = { ...car };
+        // Only send what the operator actually changed, so the server-side
+        // rules keep owning everything else.
+        if (kept.length && kept.length !== all.length) next.keep_images = kept;
+        if (Number.isFinite(price) && price > 0) next.list_price_usd = price;
+        return { car: next, i };
+      })
+      .filter(({ i }) => selected.has(i))
+      .map(({ car }) => car);
     if (!chosen.length) { notify('Untick fewer — nothing is selected.'); return; }
     setBusyId('import');
     try {
@@ -170,7 +201,7 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   };
 
   const removeCar = async (car, { quiet = false } = {}) => {
-    if (!quiet && typeof window !== 'undefined' && !window.confirm(`Remove ${carName(car)} (${car.ref}) from the LHD desk?`)) return false;
+    if (!quiet && typeof window !== 'undefined' && !window.confirm(`Remove ${carName(car)} (${car.ref}) from the Chinese cars desk?`)) return false;
     try {
       await api(token, '/api/site-content?lhd=delete', { method: 'POST', body: JSON.stringify({ id: car.id }) });
       setDesk(d => ({ ...d, cars: d.cars.filter(c => c.id !== car.id) }));
@@ -185,7 +216,7 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
     const chosen = desk.cars.filter(c => picked.has(c.id));
     if (!chosen.length) return;
     if (kind === 'delete' && typeof window !== 'undefined'
-      && !window.confirm(`Delete ${chosen.length} car${chosen.length === 1 ? '' : 's'} from the LHD desk?`)) return;
+      && !window.confirm(`Delete ${chosen.length} car${chosen.length === 1 ? '' : 's'} from the Chinese cars desk?`)) return;
     setBusyId('bulk');
     let done = 0;
     for (const car of chosen) {
@@ -206,6 +237,21 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
     setPicked(new Set());
     notify(`${done} car${done === 1 ? '' : 's'} ${kind === 'delete' ? 'deleted' : kind === 'publish' ? 'published' : 'hidden'}.`);
     if (onRefresh) await onRefresh();
+  };
+
+  const runCleanup = async (confirm) => {
+    setCleanup(c => ({ ...c, busy: true, error: null }));
+    try {
+      const out = await api(token, '/api/site-content?lhd=cleanup', {
+        method: 'POST',
+        body: JSON.stringify({ confirm })
+      });
+      setCleanup({ busy: false, report: out, error: null });
+      notify(out.note || 'Storage checked.');
+    } catch (err) {
+      setCleanup({ busy: false, report: null, error: err.message });
+      notify(err.message);
+    }
   };
 
   const cars = useMemo(() => {
@@ -229,6 +275,9 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   const average = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null;
   const allPicked = cars.length > 0 && cars.every(c => picked.has(c.id));
   const storageWarning = desk.storage && desk.storage.state === 'unavailable';
+  const lookupNote = cleanup.error
+    ? cleanup.error
+    : 'Every import copies photographs into AR7 storage. A rebuilt gallery leaves the old copies behind — check for unused ones here; a photo any car still shows is never removed.';
 
   return (
     <LhdDeskBoundary>
@@ -263,6 +312,35 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
           <li><strong>{cheapest ? money(cheapest) : '—'}</strong><span>cheapest FOB</span></li>
           <li><strong>{average ? money(average) : '—'}</strong><span>average FOB</span></li>
         </ul>
+
+        <div className="lhd-storage">
+          <div>
+            <strong>Photo storage</strong>
+            <span>
+              {cleanup.report
+                ? cleanup.report.note
+                : lookupNote}
+            </span>
+          </div>
+          <div className="lhd-storage-actions">
+            <button type="button" onClick={() => runCleanup(false)} disabled={cleanup.busy || !isAdmin}>
+              {cleanup.busy ? <Loader2 className="spin" size={14} /> : <Search size={13} />} Check unused photos
+            </button>
+            {cleanup.report && cleanup.report.orphanCount > 0 && (
+              <button
+                type="button"
+                className="danger"
+                disabled={cleanup.busy || !isAdmin}
+                onClick={() => {
+                  if (typeof window !== 'undefined' && !window.confirm(`Remove ${cleanup.report.orphanCount} unused photo(s) (${(cleanup.report.orphanBytes / 1048576).toFixed(1)} MB)? Every photo a car still uses is kept.`)) return;
+                  runCleanup(true);
+                }}
+              >
+                <Trash2 size={13} /> Remove {cleanup.report.orphanCount} unused
+              </button>
+            )}
+          </div>
+        </div>
 
         <section className="lhd-runbar">
           <div className="lhd-runbar-fields">
@@ -328,6 +406,15 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                 <p>{run.report.note || 'Nothing has been written yet.'}</p>
               </div>
               <div className="lhd-preview-tools">
+                <label className="lhd-preview-search">
+                  <Search size={13} />
+                  <input
+                    value={previewQuery}
+                    onChange={e => setPreviewQuery(e.target.value)}
+                    placeholder="Search this preview…"
+                    aria-label="Search the preview"
+                  />
+                </label>
                 <button
                   onClick={() => setSelected(allTicked ? new Set() : new Set(previews.map((_, i) => i)))}
                   type="button"
@@ -350,8 +437,15 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
               <p className="lhd-empty-note">No car passed the rules this run. The notes above say which rule stopped it.</p>
             ) : (
               <div className="lhd-preview-grid">
-                {previews.map((car, i) => {
+                {previews.map((car, i) => ({ car, i })).filter(({ car }) => {
+                  const q = previewQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return [car?.brand, car?.model, car?.name, car?.title, car?.year, car?.fuel, car?.body]
+                    .filter(Boolean).join(' ').toLowerCase().includes(q);
+                }).map(({ car, i }) => {
                   const ticked = selected.has(i);
+                  const photos = asArray(edits[i]?.keep);
+                  const allPhotos = asArray(car?.images?.length ? car.images : (car?.image ? [car.image] : []));
                   return (
                     <article key={car?.url || i} className={ticked ? 'lhd-preview-card ticked' : 'lhd-preview-card'}>
                       <button
@@ -375,6 +469,54 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                         <h4>{carName(car)}</h4>
                         <p className="lhd-preview-price">{money(car?.price_usd)} <small>FOB</small></p>
                         <p className="lhd-preview-specs">{[car?.fuel, car?.body, car?.transmission].filter(Boolean).join(' · ') || 'specs on the page'}</p>
+                        {allPhotos.length > 0 && (
+                          <div className="lhd-preview-photos" role="group" aria-label={`Photographs for ${carName(car)} — untick any you do not want published`}>
+                            {allPhotos.slice(0, 12).map(src => {
+                              const kept = photos.includes(src);
+                              return (
+                                <button
+                                  key={src}
+                                  type="button"
+                                  className={kept ? 'lhd-photo kept' : 'lhd-photo dropped'}
+                                  aria-pressed={kept}
+                                  title={kept ? 'Untick to leave this photograph out' : 'Tick to keep this photograph'}
+                                  onClick={() => setEdits(prev => {
+                                    const current = prev[i] || { price: '', keep: allPhotos };
+                                    const nextKeep = current.keep.includes(src)
+                                      ? current.keep.filter(u => u !== src)
+                                      : [...current.keep, src];
+                                    return { ...prev, [i]: { ...current, keep: nextKeep } };
+                                  })}
+                                >
+                                  <img src={src} alt="" loading="lazy" />
+                                  <span className="lhd-photo-tick">{kept ? <Check size={11} /> : null}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <p className="lhd-preview-photo-note">
+                          {photos.length} of {allPhotos.length} photograph(s) kept
+                          {photos.length < allPhotos.length ? ' — the rest will not be published' : ''}
+                        </p>
+                        <label className="lhd-preview-price-edit">
+                          <span>List price (US$)</span>
+                          <input
+                            type="number"
+                            min="1"
+                            step="50"
+                            inputMode="numeric"
+                            value={edits[i]?.price ?? ''}
+                            placeholder={car?.price_usd ? String(Math.round(Number(car.price_usd))) : 'quote'}
+                            disabled={!isAdmin}
+                            aria-label={`List price for ${carName(car)}`}
+                            onChange={e => setEdits(prev => ({
+                              ...prev,
+                              [i]: { price: e.target.value, keep: (prev[i]?.keep ?? allPhotos) }
+                            }))}
+                          />
+                          <small>leave blank for the computed quote</small>
+                        </label>
                         {car?.photos_rejected > 0 && <p className="lhd-preview-warn">{car.photos_rejected} marked photo(s) discarded</p>}
                         {car?.url && (
                           <a href={car.url} target="_blank" rel="noreferrer noopener" className="lhd-preview-link">

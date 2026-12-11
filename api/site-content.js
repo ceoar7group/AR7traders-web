@@ -101,7 +101,7 @@ import { runScraper } from './_machinery-scraper.js';
 // both dispatch through ?lhd=… below.
 import {
   LHD_TABLE, readLhdRows, lhdPublicList, importLhdPreviews,
-  readLhdSettings, LHD_SOURCES, normalizeLhdSource, lhdNumber
+  readLhdSettings, LHD_SOURCES, normalizeLhdSource, lhdNumber, pruneLhdPhotos
 } from './_lhd.js';
 import { runLhdScraper } from './_lhd-scraper.js';
 import { toPublicLhd } from '../src/lhd-source.js';
@@ -1400,6 +1400,20 @@ async function lhdDispatch(req, res, action, injected = {}) {
       return send(res, 200, { id, published });
     }
 
+    // Storage hygiene: the bucket fills with copies nothing points at whenever
+    // a gallery is rebuilt or a car is deleted. Dry run by default — an
+    // operator sees the count and the size first, and only { confirm: true }
+    // deletes anything. Files a row references are never touched.
+    if (action === 'cleanup' && req.method === 'POST') {
+      const out = await pruneLhdPhotos(db, { dryRun: body.confirm !== true });
+      return send(res, 200, {
+        ...out,
+        note: out.dryRun
+          ? `${out.orphanCount} unused photo(s), ${(out.orphanBytes / 1048576).toFixed(1)} MB — nothing deleted (dry run).`
+          : `Removed ${out.removed.length} unused photo(s), freeing ${(out.removedBytes / 1048576).toFixed(1)} MB. ${out.kept} photo(s) still referenced by a car were kept.`
+      });
+    }
+
     if (action === 'delete' && req.method === 'POST') {
       const id = body.id;
       if (!id) return send(res, 400, { error: 'A car id is required' });
@@ -1408,7 +1422,7 @@ async function lhdDispatch(req, res, action, injected = {}) {
       return send(res, 200, { id, deleted: true });
     }
 
-    return send(res, 400, { error: `Unknown LHD action: ${action}. Use list, desk, scrape, import, publish or delete.` });
+    return send(res, 400, { error: `Unknown LHD action: ${action}. Use list, desk, scrape, import, publish, delete or cleanup.` });
   } catch (e) { return sendErr(e); }
 }
 
@@ -1932,7 +1946,28 @@ export default async function handler(req, res, injected = {}) {
     if (entity === 'blocks' && req.query.all !== '1') return send(res, 200, []);
     const {data, error} = await q;
     if (error) return send(res, 500, {error: error.message});
-    return send(res, 200, data);
+    // 2026-12-12 (owner: "the cars which were listed through japan dealer stock
+    // should also be visible as Japan cars ... on web"). Once the importer
+    // promotes a car, the site serves it from site_listings — where nothing on
+    // the row says where it came from. Without this, a promoted car would
+    // disappear from /japan-cars the moment it was published. A listing is
+    // marked as a Japan-desk import only when the desk's own row for that stock
+    // number exists; no guessing, no vendor strings.
+    let rows = data;
+    if (entity === 'listings' && Array.isArray(data) && data.length) {
+      try {
+        const { data: dealerRows } = await db.from('japan_dealer_stock').select('stock_no').limit(5000);
+        const importedStocks = new Set((dealerRows || [])
+          .map(r => String(r?.stock_no || '').trim().toLowerCase())
+          .filter(Boolean));
+        if (importedStocks.size) {
+          rows = data.map(row => (importedStocks.has(String(row?.stock_no || '').trim().toLowerCase())
+            ? { ...row, imported: true }
+            : row));
+        }
+      } catch { /* no dealer table yet — nothing is marked */ }
+    }
+    return send(res, 200, rows);
   }
 
   // ---- Everything below needs the "Edit the public website" permission.

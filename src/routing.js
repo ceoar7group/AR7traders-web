@@ -14,6 +14,10 @@ export const PAGES = new Set([
   'home', 'inventory', 'auction', 'services', 'brands', 'destinations', 'tools',
   'world', 'howbuy', 'news', 'about', 'reviews', 'faq', 'contact', 'account',
   'portal', 'crm', 'studio', 'shipping', 'machinery', 'seo', 'lhd',
+  // /japan-cars — the Japan desk's published cars as their own public page.
+  // Same catalogue surface as /inventory, scoped to imported Japan stock; the
+  // detail page stays /inventory/<ref> so one car never has two URLs.
+  'japan-cars',
   // /call/<room> — the free browser-to-browser voice call room the Call Desk
   // creates and shares with a customer. Noindex (see seo-url.js), no nav
   // entry: the only way in is a link an agent sent.

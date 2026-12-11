@@ -372,6 +372,7 @@ const ha = {
   'nav.more': 'Ƙari',
   'nav.allInventory': 'Duk kaya',
   'nav.lhdCars': 'Motocin tuƙi na hagu',
+  'nav.japanCars': 'Motocin Japan',
   'nav.machineryEquip': 'Injuna da kayan aiki',
   'nav.world': 'Hanyar sadarwa ta duniya',
   'nav.liveAuctions': 'Gwanjo kai tsaye',

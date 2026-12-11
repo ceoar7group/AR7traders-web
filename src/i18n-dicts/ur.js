@@ -372,6 +372,7 @@ const ur = {
   'nav.more': 'مزید',
   'nav.allInventory': 'تمام اسٹاک',
   'nav.lhdCars': 'بائیں ہاتھ کی گاڑیاں',
+  'nav.japanCars': 'جاپانی گاڑیاں',
   'nav.machineryEquip': 'مشینری اور آلات',
   'nav.world': 'عالمی نیٹ ورک',
   'nav.liveAuctions': 'براہِ راست نیلامیاں',

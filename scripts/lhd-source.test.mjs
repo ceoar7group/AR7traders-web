@@ -18,7 +18,8 @@ import {
 } from '../src/lhd-source.js';
 import {
   LHD_TABLE, lhdPreviewToRow, validateLhdRow, lhdListPriceUsd, lhdPublicList,
-  importLhdPreviews, readLhdSettings, LHD_DEFAULTS, MAX_LHD_PER_RUN
+  importLhdPreviews, readLhdSettings, LHD_DEFAULTS, MAX_LHD_PER_RUN, applyLhdPreviewEdits,
+  pruneLhdPhotos
 } from '../api/_lhd.js';
 import { runLhdScraper } from '../api/_lhd-scraper.js';
 
@@ -590,6 +591,93 @@ eq(row77.photos_mirrored, row77.images.length, 'the mirrored count follows the n
 const skippedRefresh = await importLhdPreviews(deskDb, [{ ...knownPreview, refresh: false }], { markupPct: 0, minPhotos: 1 });
 eq(skippedRefresh.refreshed.length, 0, 'without the flag the known car is skipped, exactly as before');
 eq(skippedRefresh.skipped.length, 1, 'and it is reported as already in the desk');
+
+
+// ------------------------------------------------- preview edits (2026-12-12)
+// Owner: "all units and all pictures to unselect any if not required and also
+// to edit price before importing". The desk sends the kept photographs and the
+// price it typed; these are the rules that decide what that means.
+const editBase = {
+  title: 'Wuling Xingchi 2022', brand: 'Wuling', model: 'Xingchi', year: 2022, km: 10000,
+  fuel: 'Petrol', body: 'SUV', transmission: 'Manual', engine: '1.5L',
+  price_usd: 6000, images: ['https://bymotorcar.com/a-1.webp', 'https://bymotorcar.com/a-2.webp', 'https://bymotorcar.com/a-3.webp'],
+  url: 'https://bymotorcar.com/product/edited-1/', source: 'bymotorcar'
+};
+
+const editedRow = applyLhdPreviewEdits(
+  lhdPreviewToRow(editBase, { markupPct: 0 }),
+  { keep_images: ['https://bymotorcar.com/a-1.webp', 'https://bymotorcar.com/a-3.webp'], list_price_usd: 6780 }
+);
+eq(editedRow.images.length, 2, 'unticking a photograph leaves it out of the row');
+ok(!editedRow.images.includes('https://bymotorcar.com/a-2.webp'), 'the unticked photograph is the one dropped');
+eq(editedRow.price_usd, 6800, 'the typed price wins and is rounded to the quote step');
+eq(editedRow.source_price_usd, 6000, 'the source price is still recorded for the desk');
+
+const watermarkKept = applyLhdPreviewEdits(
+  lhdPreviewToRow(editBase, { markupPct: 0 }),
+  { keep_images: ['https://bymotorcar.com/a-1.webp', 'https://sbtjapan.com/wm/logo_overlay.webp'] }
+);
+eq(watermarkKept.images.length, 1, 'a marked photograph is dropped even when the desk kept it');
+eq(watermarkKept.photos_rejected, 1, 'and it is counted as rejected, not published');
+
+const untouched = applyLhdPreviewEdits(lhdPreviewToRow(editBase, { markupPct: 0 }), {});
+eq(untouched.images.length, 3, 'an untouched preview keeps every photograph');
+eq(untouched.price_usd, 6000, 'and keeps the computed price');
+
+const validated = validateLhdRow(editedRow, { minPhotos: 3 });
+ok(validated.some(reason => /needs 3 watermark-free/.test(reason)),
+  'keeping fewer photographs than the minimum is refused with the reason, not silently imported');
+
+// The desk's import path applies the edits before it validates.
+const editDb = memDb({ lhd_cars: [] });
+const editedImport = await importLhdPreviews(editDb, [
+  { ...editBase, keep_images: ['https://bymotorcar.com/a-1.webp'], list_price_usd: 5550 }
+], { markupPct: 0, minPhotos: 1, fetchImpl: imageFetch });
+eq(editedImport.created.length, 1, 'the edited preview imports');
+eq(editedImport.created[0].price_usd, 5550, 'the imported row carries the edited price');
+eq(editedImport.created[0].images.length, 1, 'and only the photographs the operator kept');
+
+
+// ------------------------------------------------- storage hygiene (2026-12-12)
+// The bucket fills with copies nothing points at (a rebuilt gallery, a deleted
+// car). The sweep must never touch a file a car still shows, and it must be a
+// dry run until someone says otherwise.
+function storageDb(objects) {
+  const files = objects.map(name => ({ name, metadata: { size: 1000 } }));
+  const removed = [];
+  return {
+    removed,
+    from() { return { select() { return { then: r => r({ data: [], error: null }) }; } }; },
+    tables: {},
+    storage: {
+      from() {
+        return {
+          list: async () => ({ data: files, error: null }),
+          remove: async paths => { removed.push(...paths); return { data: paths, error: null }; }
+        };
+      }
+    }
+  };
+}
+
+const bucketRow = {
+  id: 5,
+  images: ['https://cdn.ar7traders.com/storage/v1/object/public/lhd-photos/lhd-photos/lhd-5-01.webp'],
+  published: true
+};
+// `list('lhd-photos')` returns names relative to that folder; `remove()` takes
+// the path from the bucket root — the sweep joins them itself.
+const hygieneDb = storageDb(['lhd-5-01.webp', 'lhd-9-01.webp', 'lhd-1799-0-03.webp']);
+hygieneDb.from = () => ({ select: () => ({ then: r => r({ data: [bucketRow], error: null }) }) });
+
+const dry = await pruneLhdPhotos(hygieneDb);
+eq(dry.dryRun, true, 'the sweep is a dry run by default');
+eq(dry.orphanCount, 2, 'it counts the files no car points at');
+eq(hygieneDb.removed.length, 0, 'and deletes nothing');
+
+const real = await pruneLhdPhotos(hygieneDb, { dryRun: false });
+eq(real.removed.length, 2, 'a confirmed sweep removes exactly the orphans');
+ok(!real.removed.includes('lhd-photos/lhd-5-01.webp'), 'the photograph a car still shows is kept');
 
 
 console.log(`\nlhd: ${pass} passed, ${fail} failed`);

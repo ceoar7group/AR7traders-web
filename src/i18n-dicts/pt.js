@@ -372,6 +372,7 @@ const pt = {
   'nav.more': 'Mais',
   'nav.allInventory': 'Todo o estoque',
   'nav.lhdCars': 'Carros com volante à esquerda',
+  'nav.japanCars': 'Carros do Japão',
   'nav.machineryEquip': 'Máquinas e equipamentos',
   'nav.world': 'Rede mundial',
   'nav.liveAuctions': 'Leilões ao vivo',

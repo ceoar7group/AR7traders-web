@@ -42,7 +42,7 @@ const PAGE_LABELS = {
   brands: 'Brands We Export', destinations: 'Shipping Destinations', tools: 'Import Cost Calculator',
   world: 'Global Network', howbuy: 'How to Buy', news: 'News & Guides', about: 'About',
   reviews: 'Reviews', faq: 'FAQ', contact: 'Contact',
-  shipping: 'Shipping', machinery: 'Machinery & Equipment',
+  shipping: 'Shipping', machinery: 'Machinery & Equipment', 'japan-cars': 'Japan Cars',
   privacy: 'Privacy Policy', cookies: 'Cookie Policy', terms: 'Terms & Export Policy'
 };
 
@@ -76,6 +76,11 @@ export const PAGE_SEO = {
   home:        ['Car Exporter from Japan & China | Cars & Machinery | AR7 Traders',
                 // 160 chars — ≤165 so Google shows it whole (2026-11-07 crawl report).
                 'RHD cars from Japanese auctions, LHD cars from vetted Chinese suppliers and heavy machinery — inspected and shipped worldwide with one clear price to your port.'],
+  // /japan-cars: the Japan car desk's published stock as its own page. It is a
+  // named slice of the catalogue, so the copy says what it is and points at the
+  // one canonical detail URL (/inventory/<ref>) rather than inventing a second.
+  'japan-cars':['Japan Cars for Export | AR7 Traders',
+                'Every car our Japan desk has listed for export: photographs, mileage, grade and an FOB price, with shipping cost to your port.'],
   inventory:   ['Japanese Cars for Export | Live Stock | AR7 Traders',
                 'Browse verified Japanese vehicles ready for export: Toyota, Nissan, Honda, Lexus, Mercedes and more, with mileage, grade and shipping cost to your port.'],
   auction:     ['Japan Car Auction Access | Bid With AR7 Traders',

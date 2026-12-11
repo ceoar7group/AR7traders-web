@@ -372,6 +372,7 @@ const ar = {
   'nav.more': 'المزيد',
   'nav.allInventory': 'كل المخزون',
   'nav.lhdCars': 'سيارات بالقيادة اليسرى',
+  'nav.japanCars': 'سيارات يابانية',
   'nav.machineryEquip': 'المعدات والآليات',
   'nav.world': 'الشبكة العالمية',
   'nav.liveAuctions': 'مزادات مباشرة',
