@@ -19,7 +19,12 @@
 }
 .lhd-runbar-fields input[type="number"] { min-width: 90px; width: 90px; }
 .lhd-runbar-note { margin: 0; font-size: 12.5px; color: var(--crm-muted, #64746b); }
-.lhd-alert { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdeceb; color: #8c2318; font-size: 13px; }
+.lhd-alert {
+  margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdeceb; color: #8c2318; font-size: 13px;
+  display: flex; gap: 9px; align-items: flex-start;
+}
+.lhd-alert strong { display: block; margin-bottom: 2px; }
+.lhd-alert span { display: block; font-size: 12.5px; line-height: 1.5; }
 
 /* preview */
 .lhd-preview { border: 1px solid var(--crm-line, #e2e6e1); border-radius: 14px; padding: 16px; background: var(--crm-card, #fff); display: grid; gap: 14px; }
@@ -61,7 +66,7 @@
 .lhd-stock h3 { margin: 0; font-size: 15px; }
 .lhd-stock-table { display: grid; gap: 8px; }
 .lhd-stock-row {
-  display: grid; grid-template-columns: 76px minmax(0, 1fr) 110px auto; gap: 12px; align-items: center;
+  display: grid; grid-template-columns: 24px 76px minmax(0, 1fr) 110px auto; gap: 12px; align-items: center;
   border: 1px solid var(--crm-line, #e2e6e1); border-radius: 11px; padding: 8px 10px;
 }
 .lhd-stock-photo { width: 76px; height: 56px; border-radius: 8px; overflow: hidden; background: #f1f3ef; display: grid; place-items: center; font-size: 12px; color: #8a978f; }
@@ -80,9 +85,58 @@
 .lhd-empty-note { margin: 0; font-size: 13px; color: var(--crm-muted, #64746b); }
 
 @media (max-width: 780px) {
-  .lhd-stock-row { grid-template-columns: 64px minmax(0, 1fr); grid-template-areas: 'photo main' 'price actions'; }
+  .lhd-stock-row { grid-template-columns: 24px 64px minmax(0, 1fr); grid-template-areas: 'pick photo main' '. price actions'; }
   .lhd-stock-photo { grid-area: photo; width: 64px; height: 48px; }
   .lhd-stock-main { grid-area: main; }
   .lhd-stock-price { grid-area: price; text-align: left; }
   .lhd-stock-actions { grid-area: actions; justify-content: flex-end; }
+  .lhd-stock-pick { grid-area: pick; }
+}
+
+/* ---- desk header stats + bulk tools (2026-11-25) ------------------------- */
+.lhd-desk-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+  margin: 0; padding: 0; list-style: none;
+}
+.lhd-desk-stats li {
+  border: 1px solid var(--crm-line, #e2e6e1); border-radius: 12px; padding: 12px 14px;
+  background: var(--crm-card, #fff);
+}
+.lhd-desk-stats strong { display: block; font-size: 19px; line-height: 1.15; }
+.lhd-desk-stats span { display: block; margin-top: 3px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--crm-muted, #64746b); }
+
+.lhd-stock header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.lhd-stock-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.lhd-stock-tools select {
+  font: inherit; font-size: 12.5px; border: 1px solid var(--crm-line, #e2e6e1);
+  border-radius: 9px; padding: 7px 9px; background: #fff; color: inherit;
+}
+.lhd-bulkbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 8px 10px; border: 1px dashed var(--crm-line, #e2e6e1); border-radius: 10px;
+  font-size: 12.5px; color: var(--crm-muted, #64746b);
+}
+.lhd-bulkbar button {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--crm-line, #e2e6e1); background: #fff; border-radius: 8px;
+  padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; color: inherit;
+}
+.lhd-bulkbar button:disabled { opacity: .5; cursor: not-allowed; }
+.lhd-bulkbar button.danger { color: #8c2318; border-color: #f0c2bd; }
+.lhd-stock-pick { display: grid; place-items: center; }
+.lhd-stock-pick input { width: 16px; height: 16px; cursor: pointer; }
+
+/* ---- the desk's own crash panel ----------------------------------------- */
+.lhd-desk-crash {
+  display: grid; gap: 8px; justify-items: start;
+  border: 1px solid #f0c2bd; border-radius: 14px; padding: 18px;
+  background: #fff7f6; color: #8c2318;
+}
+.lhd-desk-crash h3 { margin: 0; font-size: 15px; color: #8c2318; }
+.lhd-desk-crash p { margin: 0; font-size: 13px; line-height: 1.55; }
+.lhd-desk-crash-hint { color: #6d423c; font-size: 12.5px; }
+.lhd-desk-crash code { background: #fdeceb; padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+.lhd-desk-crash button {
+  border: 1px solid #e3aca5; background: #fff; border-radius: 9px; padding: 8px 12px;
+  font: inherit; font-size: 12.5px; cursor: pointer; color: #8c2318;
 }

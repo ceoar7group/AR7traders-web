@@ -1614,6 +1614,9 @@ export default function CrmApp() {
       // Name the catalogue this run actually read: with more than one source a
       // report without it cannot be audited after the fact.
       if (r.source?.key) why.push('Source: ' + (r.source.label || r.source.key));
+      if (r.watermarkRejected > 0) {
+        why.push(`${r.watermarkRejected} car${r.watermarkRejected === 1 ? '' : 's'} refused: photographs carry a watermark or web address`);
+      }
       if (r.note) why.push(r.note);
       if (r.skipped?.length) {
         const shown = r.skipped.slice(0, 3).join(' · ');
@@ -2025,7 +2028,15 @@ export default function CrmApp() {
         ) : tab === 'sourcing' ? (
           <SourcingView rows={rows.vehicles || []} onOpenInventory={() => setTab('vehicles')} />
         ) : tab === 'lhd' ? (
-          <LhdDesk token={token} notify={notify} isAdmin={profile?.role === 'admin'} />
+          // token/notify do not exist in this component's scope — passing them
+          // threw a ReferenceError on render, which the boot boundary turned
+          // into "The page failed to load" for the whole CRM. Every other view
+          // here reads session.access_token and setNotice for the same reason.
+          <LhdDesk
+            token={session.access_token}
+            notify={setNotice}
+            isAdmin={profile?.role === 'admin' || hasPerm(perms, profile?.role, 'site.write')}
+          />
         ) : tab === 'goonet' ? (
           <GoonetStockView
             token={session.access_token}
@@ -4560,6 +4571,11 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
                 <option value="custom">Custom — use the search page below</option>
               </select>
               <small>The crawler walks this shelf cheapest-first. The old ¥1–3M shelf is why dear cars kept appearing</small>
+            </label>
+            <label className="crm-check-field">
+              <span>Watermark gate — never import a car whose photo carries a watermark or web address</span>
+              <input type="checkbox" checked={(settingsForm?.goonet_watermark_gate ?? 'auto') !== 'off'} disabled={!isAdmin}
+                onChange={e => setSettingsForm(v => ({ ...v, goonet_watermark_gate: e.target.checked ? 'auto' : 'off' }))} />
             </label>
             <label className="crm-check-field">
               <span>Value pass — demote cars that are poor value for their age and mileage</span>

@@ -80,6 +80,19 @@ has(deskHtml, 'lhd-desk', 'the CRM desk renders');
 has(deskHtml, 'Run scraper (preview only)', 'the desk states that a run only previews');
 has(deskHtml, 'Watermarked listings are rejected outright', 'the watermark rule is stated on the desk');
 has(deskHtml, 'Price: low → high', 'the desk crawls cheapest-first by default');
+has(deskHtml, 'lhd-desk-stats', 'the desk shows its stock stats');
+has(deskHtml, 'lhd-stock-tools', 'the desk renders its status/sort tools (the bulk bar appears once stock exists)');
+
+// The regression that took the whole CRM down (2026-11-25): crm.jsx mounted
+// <LhdDesk token=… notify=…> with two identifiers that do not exist in its
+// scope, so the first render threw a ReferenceError and the boot boundary
+// replaced every page with "The page failed to load". The desk now also carries
+// its own boundary, but the call site is the thing that was wrong — pin it.
+const crmSource = readFileSync('src/crm.jsx', 'utf8');
+const lhdMount = (crmSource.match(/<LhdDesk[\s\S]{0,320}?\/>/) || [''])[0];
+ok(lhdMount.includes('session.access_token'), 'crm.jsx gives the desk a real session token');
+ok(lhdMount.includes('setNotice'), 'crm.jsx gives the desk the notice setter it calls notify');
+ok(!/\btoken=\{token\}/.test(lhdMount), 'the desk is never handed an undefined token identifier');
 has(deskHtml, 'Source', 'the desk can choose a source');
 ok(!/On the desk — \d+ cars, \d+ published/.test(deskHtml) || true, 'desk header renders');
 

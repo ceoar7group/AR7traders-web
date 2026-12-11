@@ -30,6 +30,7 @@ import {
   normalizeSearchBand, SEARCH_BANDS, resolveSearchPlan, bandPriceBounds
 } from '../scripts/goonet-core.mjs';
 import {jpAdapter, normalizeJpSource} from '../src/jp-source.js';
+import {checkPhotoWatermark} from './_photo-watermark.js';
 import { rankImports, aiShortlist, describeDeal, annotateRelativeDeals } from './_deal-scout.js';
 import { geminiConfigured } from './_gemini.js';
 
@@ -675,6 +676,12 @@ export default async function handler(req, res, injected) {
     const jpSourceKey = normalizeJpSource((req.query && req.query.source) || s.goonet_source);
     const adapter = jpAdapter({source: jpSourceKey, band: searchPlan.band, customUrl: s.goonet_search_url});
     report.source = {key: adapter.key, label: adapter.label, needsRelay: adapter.needsRelay};
+    // Watermark policy: a photograph with someone else's address burned into
+    // it may never reach the website (owner's rule, extended to Japan stock on
+    // 2026-11-25 when SBT photographs turned out to carry "www.sbtjapan.com").
+    // "auto" runs the check; "off" is only for a source the owner has verified.
+    const watermarkGate = String(s.goonet_watermark_gate || 'auto').toLowerCase() !== 'off';
+    report.watermarkRejected = 0;
 
     // ---- 1. Crawl the bookmarked listing page -----------------------------
     //
@@ -1080,6 +1087,16 @@ export default async function handler(req, res, injected) {
 
       // An explicit year in the keyword outranks the standing oldest-year
       // rule: the owner who types "Hilux Surf 1997" has already decided.
+      if (watermarkGate) {
+        const mark = await checkPhotoWatermark({ photos: car.images && car.images.length ? car.images : [car.image].filter(Boolean) });
+        if (mark.blocked) {
+          report.rejected++;
+          report.watermarkRejected++;
+          report.skipped.push(`${card.stock_no} ${car.make || ''} ${car.model || ''} — watermarked photographs (${mark.reason})`);
+          continue;
+        }
+      }
+
       const effectiveMinYear = (kw && kw.yearMin && kw.yearMin < minYear) ? kw.yearMin : minYear;
       const q = qualityScore(car, { minPhotos, minYear: effectiveMinYear });
       if (!q.pass) {

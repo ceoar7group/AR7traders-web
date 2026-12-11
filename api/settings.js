@@ -57,7 +57,7 @@ const WRITABLE_KEYS = new Set([
   // Search band + value pass (2026-11-25): the band chooses WHICH price shelf
   // is crawled (so low → high really is cheap cars), the value pass decides
   // which of those cheap cars are good buys. Both are owner-tunable.
-  'goonet_search_band', 'goonet_deal_scout', 'goonet_source',
+  'goonet_search_band', 'goonet_deal_scout', 'goonet_source', 'goonet_watermark_gate',
   // Per-run promotion (2026-11-03): where a passing import is copied the
   // moment it lands ('listings' | 'vehicles' | 'both') and how many fresh
   // rows one run may promote. The stuck-bookmark auto-reset stays opt-in.
