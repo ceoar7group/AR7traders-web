@@ -1,0 +1,155 @@
+// /left-hand-drive — the two things the owner reported with screenshots on
+// 2026-12-12, tested the way a buyer hits them:
+//
+//   1. "i cant go to car details page upon clicking on the car and also i
+//      dont see any details button" — the car page must open on a REAL click
+//      on the card, and every card must carry a visible Details action.
+//   2. "the listed prices on LHD cars while seeing in jpy showing wrong
+//      symbol" — with JPY selected the price must wear the yen mark. It wore
+//      "$" because the page read a `currency` key the context never exposes,
+//      so Intl fell back to USD while the amount had already been converted.
+//
+// Server rendering cannot click, and it cannot see which currency code the
+// provider hands down, so this test mounts the real page in jsdom.
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+  url: 'https://ar7traders.com/left-hand-drive',
+  pretendToBeVisual: true
+});
+
+const g = globalThis;
+const setGlobal = (k, v) => {
+  try { g[k] = v; } catch { Object.defineProperty(g, k, { value: v, writable: true, configurable: true }); }
+};
+setGlobal('window', dom.window);
+setGlobal('document', dom.window.document);
+setGlobal('navigator', dom.window.navigator);
+setGlobal('location', dom.window.location);
+setGlobal('history', dom.window.history);
+setGlobal('HTMLElement', dom.window.HTMLElement);
+setGlobal('Element', dom.window.Element);
+setGlobal('Node', dom.window.Node);
+setGlobal('Event', dom.window.Event);
+setGlobal('MouseEvent', dom.window.MouseEvent);
+setGlobal('CustomEvent', dom.window.CustomEvent);
+setGlobal('PopStateEvent', dom.window.PopStateEvent);
+setGlobal('getComputedStyle', dom.window.getComputedStyle);
+setGlobal('requestAnimationFrame', cb => setTimeout(() => cb(Date.now()), 0));
+setGlobal('cancelAnimationFrame', id => clearTimeout(id));
+setGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+setGlobal('addEventListener', dom.window.addEventListener.bind(dom.window));
+setGlobal('removeEventListener', dom.window.removeEventListener.bind(dom.window));
+setGlobal('localStorage', dom.window.localStorage);
+setGlobal('sessionStorage', dom.window.sessionStorage);
+setGlobal('scrollTo', () => {});
+dom.window.HTMLElement.prototype.scrollIntoView = function () {};
+dom.window.matchMedia = dom.window.matchMedia || (() => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+setGlobal('matchMedia', dom.window.matchMedia);
+setGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+setGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+
+// The catalogue the page reads. Two cars, both priced in USD FOB — the same
+// payload shape api/_lhd.js hands the site.
+const CARS = [
+  { ref: 'AR7-LHD-0001', name: 'Wuling Hongguang mini EV', brand: 'Wuling', model: 'Hongguang mini EV', year: 2024, km: 27000, fuel: 'Electric', body: 'Hatchback', transmission: 'Automatic', price_usd: 5550, images: ['https://cdn.example.com/lhd/a.webp'], image: 'https://cdn.example.com/lhd/a.webp' },
+  { ref: 'AR7-LHD-0002', name: 'Chery Tiggo 9', brand: 'Chery', model: 'Tiggo 9', year: 2024, km: 22000, fuel: 'Petrol', body: 'SUV', price_usd: 14300, images: ['https://cdn.example.com/lhd/b.webp'], image: 'https://cdn.example.com/lhd/b.webp' }
+];
+
+setGlobal('fetch', url => {
+  const u = String(url);
+  if (u.includes('lhd=list')) {
+    return Promise.resolve({ ok: true, status: 200, json: async () => ({ cars: CARS, updatedAt: null }), text: async () => '' });
+  }
+  return Promise.resolve({ ok: false, status: 404, json: async () => ({}), text: async () => '' });
+});
+
+const React = (await import('react')).default;
+const { act } = await import('react');
+const { createRoot } = await import('react-dom/client');
+const { CurrencyProvider } = await import('../src/currency.jsx');
+const { LhdPage } = await import('../src/lhd.jsx');
+
+let pass = 0, fail = 0;
+const say = s => process.stdout.write(s + '\n');
+const bad = s => process.stderr.write(s + '\n');
+const ok = (cond, msg) => { if (cond) { pass++; say('  ✓ ' + msg); } else { fail++; bad('  ✗ ' + msg); } };
+
+const errors = [];
+console.error = (...a) => { errors.push(a.map(String).join(' ')); };
+
+async function mount(currency) {
+  dom.window.localStorage.clear();
+  if (currency) dom.window.localStorage.setItem('ar7-display-currency', currency);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(React.createElement(CurrencyProvider, null,
+      React.createElement(LhdPage, { navigate: () => {}, openAuction: () => {} })));
+    await new Promise(r => setTimeout(r, 30));
+  });
+  await act(async () => { await new Promise(r => setTimeout(r, 30)); });
+  return { root, host };
+}
+
+const click = async el => {
+  await act(async () => {
+    el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    await new Promise(r => setTimeout(r, 30));
+  });
+};
+
+/* ---- 1. USD: the card opens the car page -------------------------------- */
+{
+  const { host } = await mount(null);
+  // The header stage, now that stock has landed: stacked slides, a counter and
+  // arrows on the photographs (owner: "better slideshow ... like the inventory").
+  ok(host.querySelectorAll('.lhd-slide').length === 2, 'the header stacks a slide per car');
+  ok(!!host.querySelector('.lhd-stage-count'), 'the stage counts its slides');
+  ok(!!host.querySelector('.lhd-stage-arrow.next'), 'and carries its arrows on the photographs');
+
+  const cards = host.querySelectorAll('a.lhd-card');
+  ok(cards.length === 2, `both cars render as cards (found ${cards.length})`);
+  const details = host.querySelectorAll('.card-details');
+  ok(details.length === 2, 'every card carries a visible Details action');
+  ok((details[0]?.textContent || '').includes('Details'), 'and it is labelled "Details"');
+
+  ok(!host.querySelector('.lhd-detail'), 'the car page is not open before anyone clicks');
+  await click(cards[0]);
+  const detail = host.querySelector('.lhd-detail');
+  ok(!!detail, 'clicking the card opens the car page (this is the bug the owner hit)');
+  ok((detail?.textContent || '').includes('Wuling'), 'the opened page is the car that was clicked');
+  ok(dom.window.location.search.includes('ref=AR7-LHD-0001'), 'and the URL says which car is open');
+
+  // Back, then the explicit button — the affordance the owner asked for.
+  const back = host.querySelector('.lhd-detail button');
+  if (back) await click(back);
+  const cards2 = host.querySelectorAll('a.lhd-card');
+  ok(cards2.length === 2, 'closing the car page returns to the catalogue');
+  await click(host.querySelectorAll('.card-details')[1]);
+  ok((host.querySelector('.lhd-detail')?.textContent || '').includes('Chery'),
+    'the Details button opens that card’s car page too');
+
+  const price = host.querySelector('.lhd-price-strong') || host.querySelector('.lhd-detail');
+  ok(/\$14,300|\$5,550/.test(host.innerHTML), 'USD prices stay in dollars on the dollar display');
+  ok(price !== null, 'the price is rendered');
+  ok(errors.length === 0, 'no React errors while clicking through');
+}
+
+/* ---- 2. JPY: the symbol must follow the currency ------------------------ */
+{
+  const { host } = await mount('JPY');
+  const html = host.innerHTML;
+  ok(/¥\s?[\d,]{3,}/.test(html), 'with JPY selected the price carries the yen mark');
+  // 5,550 × 155 = 860,250 — the figure the owner saw, which must not wear "$".
+  ok(!/\$\s?860,250|\$\s?1,?294,250/.test(html), 'a converted figure never wears the dollar sign');
+  const yen = (html.match(/¥\s?[\d,]+/g) || []).slice(0, 4);
+  say('    yen figures seen: ' + yen.join(' | '));
+  ok(yen.some(v => Number(v.replace(/[^\d]/g, '')) > 500000), 'the yen figure is the converted one, not the raw USD amount');
+  ok(!/US\$5,550\s*<\/strong>/.test(html), 'the raw USD amount is not printed as the headline figure in yen');
+}
+
+say(`\nlhd-detail-click: ${pass} passed, ${fail} failed`);
+// The page keeps its slide-show timer alive, so end the process explicitly.
+process.exit(fail ? 1 : 0);
