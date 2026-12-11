@@ -37,7 +37,7 @@ deep(bandPriceBounds('cheap'), { minJpy: null, maxJpy: 1_000_000 }, 'cheap bound
 deep(bandPriceBounds('custom'), { minJpy: null, maxJpy: null }, 'custom bounds are the operator’s');
 eq(resolveSearchUrl({}), SEARCH_BANDS.cheap.url, 'unset band resolves to the cheap search');
 eq(resolveSearchUrl({ band: 'custom', customUrl: 'https://www.goo-net.com/usedcar/price-100-300/' }),
-  EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000&search_type=price_search',
+  EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000',
   'custom keeps the saved search, translated for the exchange');
 eq(resolveSearchUrl({ band: 'custom', customUrl: '' }), DEFAULT_SEARCH_URL, 'custom with no URL falls back to the default search');
 eq(resolveSearchUrl({ customUrl: 'https://www.goo-net-exchange.com/php/search/summary.php?keyword=Toyota+Alphard' }),
@@ -51,7 +51,7 @@ deep(resolveSearchPlan({ band: 'custom', customUrl: 'https://www.goo-net-exchang
   'an honoured custom search brings no band bounds');
 eq(bandFromSearchUrl(SEARCH_BANDS.mid.url), 'mid', 'URL maps back to its band');
 eq(bandFromSearchUrl(SEARCH_BANDS.cheap.url), 'cheap', 'cheap URL maps back to cheap');
-eq(bandFromSearchUrl(EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=777000&search_type=price_search'), null, 'an off-band URL is custom');
+eq(bandFromSearchUrl(EXCHANGE_BASE + '/php/search/summary.php?b_to_b_price_max=777000'), null, 'an off-band URL is custom');
 
 // ---- segment + age + km ---------------------------------------------------
 eq(segmentFor({ model: 'Toyota Vitz' }), 'hatch', 'Vitz is a hatchback');

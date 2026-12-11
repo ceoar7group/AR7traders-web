@@ -326,7 +326,7 @@ ok(diag.stub === true, 'pageDiagnostics flags a stub');
 ok(diag.contentLength > 0, 'pageDiagnostics reports content length');
 eq(pageDiagnostics(realHtml).markers, [], 'pageDiagnostics: no markers on a clean page');
 
-eq(FALLBACK_SEARCH_URL, 'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search',
+eq(FALLBACK_SEARCH_URL, 'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000',
   'fallback search url is the exchange under-¥1M search (the domestic host drops datacenter connections — probe 2026-11-04)');
 eq(JINA_RELAY, 'https://r.jina.ai/', 'jina relay base');
 
@@ -1113,8 +1113,15 @@ ok(!qualityScore(forged.cars[0] || {}, { minPhotos: 5 }).pass, 'and that candida
 console.log('\n-- exchange: constants and URL plumbing --');
 {
   eq(DEFAULT_SEARCH_URL,
-    'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000&search_type=price_search',
+    'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000',
     'the default search is the exchange FOB ¥1M–3M band (the old domestic default in exchange parameters)');
+  // 2026-12-12: goo-net answers HTTP 500 to every summary.php request that
+  // carries search_type (verified live), so nothing we build may send it.
+  ok(!DEFAULT_SEARCH_URL.includes('search_type') && !FALLBACK_SEARCH_URL.includes('search_type'),
+    'no search URL carries search_type — goo-net 500s every request that does');
+  ok(!listingPageUrlFor(DEFAULT_SEARCH_URL, 53).includes('search_type'), 'paged URLs carry no search_type');
+  ok(!listingPageUrlFor(DEFAULT_SEARCH_URL + '&search_type=price_search', 53).includes('search_type'),
+    'a saved URL that still carries search_type is stripped before the fetch');
   eq(listingPageUrlFor(DEFAULT_SEARCH_URL, 1), DEFAULT_SEARCH_URL, 'page 1 of an exchange search is the search itself');
   ok(listingPageUrlFor(DEFAULT_SEARCH_URL, 3).endsWith('&offset=40'),
     'page 3 rides GET offset=40 (20 cards per page — verified live: offset returns the next cards)');
@@ -1125,10 +1132,10 @@ console.log('\n-- exchange: constants and URL plumbing --');
     'legacy domestic URLs still paginate the old way (owner-pinned searches keep working)');
 
   eq(translateSearchUrl('https://www.goo-net.com/usedcar/price-100-300/'),
-    'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000&search_type=price_search',
+    'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_min=1000000&b_to_b_price_max=3000000',
     'a saved domestic price search translates to the same FOB band on the exchange — no owner action needed');
   eq(translateSearchUrl('https://www.goo-net.com/usedcar/price--100/'),
-    'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000&search_type=price_search',
+    'https://www.goo-net-exchange.com/php/search/summary.php?b_to_b_price_max=1000000',
     'an open-ended domestic price band translates too');
   eq(translateSearchUrl(DEFAULT_SEARCH_URL), DEFAULT_SEARCH_URL, 'exchange URLs pass through untouched');
   eq(translateSearchUrl('https://www.goo-net.com/usedcar/brand-TOYOTA/'), DEFAULT_SEARCH_URL,
@@ -1370,6 +1377,8 @@ console.log('\n-- low-to-high price filter & sort helpers --');
   );
   ok(applied.includes('b_to_b_price_max=1200000') && applied.includes('b_to_b_price_min=400000'),
     'applyExchangePriceFilter updates price bounds on exchange search URLs');
+  ok(!applied.includes('search_type'),
+    'a search URL that still carries search_type leaves the filter without it (goo-net 500s on it)');
   const untouchedModel = applyExchangePriceFilter('https://www.goo-net-exchange.com/usedcars/TOYOTA/ALPHARD/', { maxPriceJpy: 1200000 });
   eq(untouchedModel, 'https://www.goo-net-exchange.com/usedcars/TOYOTA/ALPHARD/',
     'applyExchangePriceFilter leaves make/model landing URLs clean');
