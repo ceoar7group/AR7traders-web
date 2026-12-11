@@ -113,6 +113,112 @@ export function splitLhdPhotos(urls) {
 }
 
 // ---------------------------------------------------------------------------
+// Photograph resolution (2026-12-11 owner report: "the cars pictures are
+// blurred … each car's second pic is the pic of the website … pictures of
+// other cars")
+// ---------------------------------------------------------------------------
+// Three separate faults showed up on the first live import, all of them in the
+// gallery, none of them in the watermark rule:
+//
+//   • WordPress serves every upload in derivatives — `car-1.webp` (original),
+//     `car-1-768x576.webp`, `car-1-150x150.webp`. A product page lists the
+//     thumbnail in `src` and hides the full-size in `data-large_image` / the
+//     gallery anchor. We were taking `src`, so the page showed a 150×150 file
+//     blown up to 620px: soft, exactly as the owner described.
+//   • The site logo and the theme's brand plate are ordinary <img> tags on the
+//     same page, so the crest became photo #2 of every car.
+//   • "Related products" thumbnails are other cars, and they were being
+//     collected as if they were this car's photographs.
+//
+// The fix is three rules, each provable from the URL alone: prefer the
+// untouched original (strip the `-WxH` derivative suffix), keep only uploads
+// whose filename belongs to this product's slug, and drop the known branding
+// shapes. No guessing, no image decoding, no dependency.
+const PHOTO_SIZE_SUFFIX = /(?:-scaled)?-(\d{2,4})x(\d{2,4})(?=\.[a-z0-9]{2,5}$)/i;
+
+/** The untouched upload behind a WordPress/WooCommerce derivative. */
+export function lhdPhotoOriginal(src) {
+  const url = String(src || '').trim();
+  if (!url) return '';
+  const cut = url.indexOf('?');
+  const base = cut === -1 ? url : url.slice(0, cut);
+  const query = cut === -1 ? '' : url.slice(cut);
+  return base.replace(PHOTO_SIZE_SUFFIX, '') + query;
+}
+
+/** Pixel area a derivative declares (0 when the URL is already the original). */
+export function lhdPhotoArea(src) {
+  const m = String(src || '').match(PHOTO_SIZE_SUFFIX);
+  return m ? Number(m[1]) * Number(m[2]) : 0;
+}
+
+/** The product slug a source URL is about (`…/product/used-chery-tiggo-9-2024-36807/`). */
+export function lhdProductSlug(url) {
+  try {
+    const m = new URL(String(url || '')).pathname.match(/\/product\/([a-z0-9-]+)\/?$/i);
+    return m ? m[1].toLowerCase() : '';
+  } catch { return ''; }
+}
+
+/** Last path segment, lowercased — the filename an upload is stored under. */
+function photoBasename(src) {
+  try {
+    const path = new URL(String(src || ''), 'https://example.invalid/').pathname;
+    return decodeURIComponent(path.split('/').pop() || '').toLowerCase();
+  } catch { return ''; }
+}
+
+/**
+ * URLs to try, in order, when copying one photograph.
+ *
+ * The gallery is built from originals, which is what the public page should
+ * show. A source that has pruned its untouched upload (or a host that refuses
+ * it) still serves the 768px derivative the product page itself displayed, so
+ * one retry keeps the car rather than losing it. Nothing here invents a URL for
+ * a non-WordPress host.
+ */
+export function lhdPhotoAttempts(src) {
+  const url = String(src || '').trim();
+  if (!url) return [];
+  const attempts = [url];
+  if (!PHOTO_SIZE_SUFFIX.test(url) && /\/wp-content\/uploads\//i.test(url)) {
+    attempts.push(url.replace(/(\.[a-z0-9]{2,5})(\?.*)?$/i, '-768x576$1$2'));
+    attempts.push(url.replace(/(\.[a-z0-9]{2,5})(\?.*)?$/i, '-1024x768$1$2'));
+  }
+  return attempts;
+}
+
+const BRAND_IMAGE_SHAPE = /(?:^|[-_])(?:logo|brand|crest|banner|sprite|favicon|placeholder|no-?image|spacer|avatar)(?:[-_.]|$)/i;
+
+/**
+ * Pick the gallery for one product out of every image URL on its page.
+ *
+ * `slug` scopes the set: bymotorcar names each upload after the product slug,
+ * so the car's own photographs (and nothing else on the page) start with it.
+ * When the page carries no scoped images at all — a different source, a theme
+ * change — the whole clean set is used, minus the branding shapes, which is
+ * the behaviour the earlier importer had. Every returned URL is the original
+ * upload, de-duplicated, in page order.
+ */
+export function pickLhdGallery(urls, { slug = '', max = 12 } = {}) {
+  const { clean } = splitLhdPhotos(urls);
+  const key = String(slug || '').trim().toLowerCase();
+  const scoped = key ? clean.filter(src => photoBasename(src).startsWith(key)) : [];
+  const pool = scoped.length ? scoped : clean.filter(src => !BRAND_IMAGE_SHAPE.test(photoBasename(src)));
+  const seen = new Set();
+  const out = [];
+  for (const src of pool) {
+    const original = lhdPhotoOriginal(src);
+    if (!original || seen.has(original)) continue;
+    seen.add(original);
+    out.push(original);
+    if (out.length >= Math.max(1, max)) break;
+  }
+  return out;
+}
+
+
+// ---------------------------------------------------------------------------
 // Anonymising supplier text
 // ---------------------------------------------------------------------------
 const MARKETPLACE_NAMES = [
@@ -146,6 +252,18 @@ export function sanitiseLhdText(input, { max = 240 } = {}) {
   let text = String(input || '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
+    // Numeric entities were reaching the page verbatim ("LYNK &#038; CO 03").
+    // WordPress escapes "&" as &#038; in titles, so decode every numeric form
+    // before the named ones — a buyer should never see an entity on a card.
+    .replace(/&#x([0-9a-f]{1,6});/gi, (m, hex) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+    })
+    .replace(/&#(\d{1,7});/g, (m, dec) => {
+      const n = Number(dec);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+    })
+    .replace(/&mdash;/gi, '—').replace(/&ndash;/gi, '–')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
     .replace(/&#0?39;|&apos;/gi, "'")
@@ -200,6 +318,74 @@ export function parseYear(text) {
   return any ? Number(any[1]) : null;
 }
 
+// ---------------------------------------------------------------------------
+// Labelled facts (2026-12-11 owner report: wrong fuel/body/year on the cards)
+// ---------------------------------------------------------------------------
+// The first import ran the *generic* card regexes over the whole product page,
+// and a product page is full of qualifying words that are not the car:
+//
+//   • "Steering Type: Electric Power Steering" made every car Electric;
+//   • a "Pickup" filter link in the header made every car a Pickup;
+//   • "Reg Year 2023.11" (first registration) beat the title's model year.
+//
+// A product page states its facts under labels, so read them there first and
+// only fall back to the generic pass when a label is missing. Phrase noise that
+// reads like a spec but is not one ("electric power steering") is stripped
+// before the fallback runs.
+const SPEC_NOISE = [
+  /\belectric\s+(?:power\s+)?steering\b/gi,
+  /\belectric\s+(?:windows?|mirrors?|adjustment|parking|seat|tailgate)\b/gi,
+  /\bpower\s+steering\b/gi,
+  /\b(?:remote|smart)\s+key\b/gi
+];
+
+/** The text just after a label — "Fuel TypeGasolinePowertrain1.5L" → "Gasoline…". */
+function labelledWindow(text, labelPattern, span = 48) {
+  const t = String(text || '');
+  if (!labelPattern) return '';
+  const re = new RegExp('(?:' + labelPattern + ')\\s*[:：]?\\s*([\\s\\S]{1,' + Math.max(4, span) + '})', 'i');
+  const m = t.match(re);
+  return m ? m[1] : '';
+}
+
+const pickWord = (window, words) => (String(window || '').match(words) || [])[0] || '';
+
+/**
+ * Facts read from a product page the way the page states them: title first,
+ * then labelled fields, then the generic card pass as a last resort.
+ */
+export function parseProductFacts(text, title = '') {
+  const raw = String(text || '');
+  const clean = SPEC_NOISE.reduce((acc, re) => acc.replace(re, ' '), raw);
+  const generic = parseSpecs(clean);
+
+  const fuelWord = pickWord(labelledWindow(raw, 'Fuel\\s*Type', 24), /\b(?:plug-?in\s*hybrid|phev|bev|hev|hybrid|gasoline|petrol|diesel|electric|ev)\b/i);
+  const bodyWord = pickWord(labelledWindow(raw, 'Vehicle\\s*Type', 24), /\b(suv|sedan|saloon|mpv|minivan|hatchback|pickup(?:\s*truck)?|crossover|wagon|coupe)\b/i);
+  const trWindow = labelledWindow(raw, 'Transmission\\s*Type', 40) || labelledWindow(raw, 'Gearbox', 40) || labelledWindow(raw, 'Shifting\\s*Method', 40);
+  const trWord = /automatic|cvt|dct|dual\s*clutch/i.test(trWindow) ? 'automatic'
+    : /manual|\bMT\b|MT\s*(?:Transmission|\()|gear\s*MT/i.test(trWindow) ? 'manual' : '';
+
+  const titleYear = parseYear(String(title || ''));
+  const modelYear = parseYear(labelledWindow(raw, 'Model\\s*Year', 12));
+  const regYear = parseYear(labelledWindow(raw, 'Reg\\s*Year', 12));
+
+  const displacement = pickWord(labelledWindow(raw, 'Powertrain', 16), /\b\d\.\d\s*L?\b/)
+    || pickWord(labelledWindow(raw, 'Displacement\\s*\\(L\\)', 12), /\b\d\.\d\b/)
+    || pickWord(clean, /\b\d\.\d\s*L\b/);
+  const litre = (String(displacement).match(/(\d\.\d)/) || [])[1] || null;
+  // "Powertrain0.0L" is how an EV states that it has no displacement.
+  const engine = litre && Number(litre) > 0 ? litre : null;
+
+  return {
+    fuel: fuelWord ? normaliseFuel(fuelWord) : generic.fuel,
+    body: bodyWord ? normaliseBody(bodyWord) : generic.body,
+    steering: generic.steering,
+    transmission: trWord ? normaliseTransmission(trWord) : generic.transmission,
+    year: titleYear || modelYear || regYear || null,
+    engine: engine ? `${engine}L` : null
+  };
+}
+
 /** Fuel, body and drivetrain words a card may carry. */
 export function parseSpecs(text) {
   const t = String(text || '');
@@ -218,7 +404,7 @@ export function parseSpecs(text) {
 function normaliseFuel(v) {
   const s = String(v).toLowerCase();
   if (s === 'ev' || s === 'bev' || s === 'electric') return 'Electric';
-  if (s === 'phev' || s.includes('plug')) return 'Plug-in hybrid';
+  if (s === 'phev' || /plug/.test(s)) return 'Plug-in hybrid';
   if (s === 'hev' || s === 'hybrid') return 'Hybrid';
   if (s === 'gasoline' || s === 'petrol') return 'Petrol';
   if (s === 'diesel') return 'Diesel';
@@ -360,32 +546,36 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
   const ogTitle = (source.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || [])[1];
   const title = sanitiseLhdText(h1 ? h1[1] : (ogTitle || ''), { max: 140 });
 
-  // Gallery: every content image on the page, in order, plus og:image.
+  // Gallery: the product's own uploads, at full resolution. `data-large_image`
+  // and the gallery anchor carry the original; `srcset` and `src` usually carry
+  // a derivative, which lhdPhotoOriginal() maps back to the original.
   const urls = [];
   const ogImage = (source.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1];
   if (ogImage) urls.push(ogImage);
-  for (const m of source.matchAll(/<img\b[^>]*\b(?:data-src|data-lazy-src|data-original|srcset|src)=["']([^"']+)["']/gi)) {
-    const raw = m[1].split(/\s+/)[0];
+  for (const tag of source.match(/<img\b[^>]*>/gi) || []) {
+    const attr = tag.match(/data-large_image=["']([^"']+)["']/i)
+      || tag.match(/data-original=["']([^"']+)["']/i)
+      || tag.match(/data-zoom-image=["']([^"']+)["']/i)
+      || tag.match(/data-src=["']([^"']+)["']/i)
+      || tag.match(/data-lazy-src=["']([^"']+)["']/i)
+      || tag.match(/srcset=["']([^"']+)["']/i)
+      || tag.match(/\bsrc=["']([^"']+)["']/i);
+    if (!attr) continue;
+    const raw = String(attr[1]).split(/[\s,]+/)[0];
     if (!raw) continue;
     try { urls.push(new URL(raw, url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
-  const { clean, rejected } = splitLhdPhotos(urls);
-  const photoSet = [];
-  const seenPhoto = new Set();
-  for (const src of clean) {
-    // Thumbnail derivatives of the same photo collapse to one entry.
-    const key2 = src.replace(/-\d+x\d+(?=\.\w+$)/, '').replace(/\?.*$/, '');
-    if (seenPhoto.has(key2)) continue;
-    seenPhoto.add(key2);
-    photoSet.push(src);
+  // A gallery anchor wrapped around a thumbnail points at the original too.
+  for (const m of source.matchAll(/<a\b[^>]*\bhref=["']([^"']+\.(?:jpe?g|png|webp|avif))["'][^>]*>/gi)) {
+    try { urls.push(new URL(m[1], url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
+  const photoSet = pickLhdGallery(urls, { slug: lhdProductSlug(url) });
+  const rejectedPhotos = splitLhdPhotos(urls).rejected;
 
+  const facts = parseProductFacts(text.slice(0, 6000), title);
   const priceUsd = parseUsd(text);
-  const year = parseYear(title + ' ' + text.slice(0, 4000));
   const km = parseKm(text);
-  const specs = parseSpecs(text);
   const { brand, model } = splitBrandModel(title);
-  const engine = (text.match(/\b(\d\.\d)\s*L\b/) || [])[1] || null;
 
   return {
     source: key,
@@ -393,16 +583,16 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
     title: title || [brand, model].filter(Boolean).join(' '),
     brand,
     model,
-    year,
+    year: facts.year,
     km,
     price_usd: priceUsd,
-    fuel: specs.fuel,
-    body: specs.body,
-    steering: specs.steering,
-    transmission: specs.transmission,
-    engine: engine ? `${engine}L` : null,
+    fuel: facts.fuel,
+    body: facts.body,
+    steering: facts.steering,
+    transmission: facts.transmission,
+    engine: facts.engine,
     images: photoSet,
-    photos_rejected: rejected.length,
+    photos_rejected: rejectedPhotos.length,
     summary: ''
   };
 }

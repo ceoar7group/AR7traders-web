@@ -60,6 +60,26 @@ has(pageHtml, 'LEFT-HAND-DRIVE STOCK', 'the kicker renders');
 has(pageHtml, 'watermark', 'the clean-photography promise is on the page');
 ok(!/made-in-china|bymotorcar/i.test(pageHtml), 'no source name in the page source');
 
+// 2026-12-11 (owner, with screenshots): the header carried a claims strip
+// ("Watermark-free photography / Spec verified per car / 16–45 day lanes") and
+// a flat grid behind it. The strip is gone; the header now shows the stock
+// itself, and the catalogue and car page were rebuilt on the inventory classes
+// so the two page families look like one site.
+ok(!/Watermark-free photography|Spec verified per car|16–45 day lanes/.test(pageHtml),
+  'the claims strip is gone from the header');
+has(pageHtml, 'lhd-stage', 'the header runs a slide show of the cars in stock');
+has(pageHtml, 'lhd-hero-stats', 'the header still states the stock numbers');
+ok(!/lhd-hero-trust/.test(pageHtml), 'no trust-chip row is rendered');
+const lhdSource = readFileSync('src/lhd.jsx', 'utf8');
+ok(lhdSource.includes('className="inner-page detail-page lhd-page lhd-detail"'),
+  'the car page uses the inventory detail page shell');
+ok(lhdSource.includes("'car-card page-car lhd-card'") || lhdSource.includes('car-card page-car'),
+  'cards use the inventory card grammar');
+ok(/import '\.\/detail-v2\.css';/.test(lhdSource) && /import '\.\/inner-page\.css';/.test(lhdSource),
+  'the inventory stylesheets are what style the catalogue and the car page');
+ok(/import '\.\/lhd-motion\.css';/.test(lhdSource), 'the keyframes live in their own sheet, so lhd.css stays .lhd-only');
+ok(!/lhd-detail-grid|lhd-gallery-main/.test(lhdSource), 'the old private detail layout is gone');
+
 // The card grammar comes from the API payload; check the shape we render from.
 const card = renderToString(<CurrencyProvider>
   <div>

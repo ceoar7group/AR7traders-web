@@ -12,6 +12,8 @@ import {
   parseLhdListing, parseLhdProduct, parseUsd, parseKm, parseYear, parseSpecs,
   splitBrandModel, sanitiseLhdText, lhdPhotoRejected, splitLhdPhotos,
   filterAndSortLhd, normalizeLhdSort, toPublicLhd, lhdRef,
+  lhdPhotoOriginal, lhdPhotoArea, lhdProductSlug, pickLhdGallery, lhdPhotoAttempts,
+  parseProductFacts,
   LHD_FORBIDDEN_PUBLIC_KEYS
 } from '../src/lhd-source.js';
 import {
@@ -424,6 +426,106 @@ const markedFetch = async (url) => {
 const marked = await runLhdScraper(memDb(), { source: 'madeinchina', fetch: markedFetch, sleep: async () => {}, budgetMs: 8000, minPhotos: 1 });
 eq(marked.previews.length, 0, 'watermarked listings are not previewed');
 ok(marked.stats.watermarkRejected >= 1 || marked.skipped.some(s => /watermark/i.test(s.reason || '')), 'the watermark rejection is counted');
+
+// ------------------------------------------------- gallery + facts (2026-12-11)
+// The first live import went out with three faults the owner could see:
+// soft photographs (150×150 derivatives blown up), the marketplace's own crest
+// as photo #2, other cars' pictures in the strip — plus fuel/body/year read off
+// the wrong words. Every rule below is a URL or a label we can prove.
+
+eq(lhdPhotoOriginal('https://b.com/wp-content/uploads/2026/09/car-1-150x150.webp'),
+  'https://b.com/wp-content/uploads/2026/09/car-1.webp', 'a derivative maps back to the original upload');
+eq(lhdPhotoOriginal('https://b.com/wp-content/uploads/2026/09/car-1-scaled-768x576.jpg'),
+  'https://b.com/wp-content/uploads/2026/09/car-1.jpg', 'the -scaled form maps back too');
+eq(lhdPhotoOriginal('https://b.com/wp-content/uploads/2026/09/car-1.webp?v=2'),
+  'https://b.com/wp-content/uploads/2026/09/car-1.webp?v=2', 'a query string is preserved');
+ok(lhdPhotoArea('https://b.com/x/car-1-150x150.webp') === 22500, 'a derivative declares its pixel area');
+eq(lhdPhotoArea('https://b.com/x/car-1.webp'), 0, 'an original declares none');
+eq(lhdProductSlug('https://bymotorcar.com/product/used-wuling-xingchi-2022-70315/'), 'used-wuling-xingchi-2022-70315', 'the product slug comes off the URL');
+eq(lhdProductSlug('https://bymotorcar.com/product-tag/lhd-left-hand-drive/'), '', 'a tag page has no product slug');
+
+const xingchiGallery = pickLhdGallery([
+  'https://b.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1.webp',
+  'https://b.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1-150x150.webp',
+  'https://b.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-2-150x150.webp',
+  'https://b.com/wp-content/uploads/2026/09/bymotorcar-crest.jpg',
+  'https://b.com/wp-content/uploads/2026/09/used-chery-tiggo-9-2024-36807-1.webp',
+  'https://b.com/wp-content/uploads/2026/09/logo.png'
+], { slug: 'used-wuling-xingchi-2022-70315' });
+deep(xingchiGallery, [
+  'https://b.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1.webp',
+  'https://b.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-2.webp'
+], 'the gallery is this car only, at full resolution: no crest, no other car, no thumbnail');
+
+const unscoped = pickLhdGallery([
+  'https://b.com/wp-content/uploads/2026/09/bymotorcar-crest.jpg',
+  'https://b.com/wp-content/uploads/2026/09/car-a.webp',
+  'https://b.com/wp-content/uploads/2026/09/car-b-300x200.webp'
+], { slug: '' });
+deep(unscoped, ['https://b.com/wp-content/uploads/2026/09/car-a.webp', 'https://b.com/wp-content/uploads/2026/09/car-b.webp'],
+  'with no slug the clean set is used, minus the branding plate');
+
+deep(lhdPhotoAttempts('https://b.com/wp-content/uploads/2026/09/car-1.webp'), [
+  'https://b.com/wp-content/uploads/2026/09/car-1.webp',
+  'https://b.com/wp-content/uploads/2026/09/car-1-768x576.webp',
+  'https://b.com/wp-content/uploads/2026/09/car-1-1024x768.webp'
+], 'an untouched upload falls back to the derivative the page displayed');
+deep(lhdPhotoAttempts('https://b.com/wp-content/uploads/2026/09/car-1-768x576.webp'),
+  ['https://b.com/wp-content/uploads/2026/09/car-1-768x576.webp'], 'an already-sized URL is not rewritten');
+deep(lhdPhotoAttempts('https://cdn.example.com/x/car.jpg'), ['https://cdn.example.com/x/car.jpg'],
+  'a non-WordPress host gets no invented fallback');
+
+// The facts the first import got wrong, on the real product page's wording.
+const xingchiFacts = parseProductFacts(
+  'Cond. / MileageUsed | 10000 km Reg Year2023.11 Vehicle TypeSUV Fuel TypeGasoline Powertrain1.5L '
+  + 'Drive TypeFWD EmissionEuro VI ColorWhite Model Year2022 Transmission TypeMTTransmission(MT) '
+  + 'Displacement(L)1.5 Steering Type Electric Power Steering',
+  'Used 2022 Wuling Xingchi');
+eq(xingchiFacts.fuel, 'Petrol', '"Electric power steering" no longer makes a petrol car electric');
+eq(xingchiFacts.body, 'SUV', 'body comes from Vehicle Type, not a filter link');
+eq(xingchiFacts.year, 2022, 'the model year wins over the registration year');
+eq(xingchiFacts.transmission, 'Manual', '"MTTransmission(MT)" reads as manual');
+eq(xingchiFacts.engine, '1.5L', 'displacement comes off the label');
+
+const evFacts = parseProductFacts('Vehicle TypeHatchback Fuel TypeEV Powertrain0.0L Model Year2024', 'Used 2024 Wuling Hongguang mini EV');
+eq(evFacts.fuel, 'Electric', 'an EV reads as electric');
+eq(evFacts.body, 'Hatchback', 'a hatchback reads as a hatchback');
+eq(evFacts.engine, null, 'an EV has no displacement, so no "0.0L" is published');
+
+eq(parseProductFacts('Vehicle TypePickup Truck Fuel TypeDiesel', 'x').body, 'Pickup', 'a diesel pickup still reads correctly');
+eq(parseProductFacts('Fuel Type Plugin Hybrid Vehicle TypeMPV', 'x').fuel, 'Plug-in hybrid', 'a plug-in hybrid reads from its label');
+
+// Entities: WordPress escapes "&" as &#038;, which reached the card verbatim.
+eq(sanitiseLhdText('Used 2023 LYNK &#038; CO 03'), 'Used 2023 LYNK & CO 03', 'numeric entities decode');
+
+const scopedPage = `<html><head>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1.webp">
+</head><body>
+<h1>Used 2022 Wuling Xingchi</h1>
+<div class="woocommerce-product-gallery">
+  <a href="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1.webp">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1-150x150.webp" alt="front"></a>
+  <a href="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-2.webp">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-2-150x150.webp" alt="detail"></a>
+  <a href="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-3.webp">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-3-150x150.webp" alt="interior"></a>
+</div>
+<img src="https://bymotorcar.com/wp-content/uploads/2026/09/bymotorcar-crest.jpg" class="site-logo">
+<section class="related"><img src="https://bymotorcar.com/wp-content/uploads/2026/09/used-chery-tiggo-9-2024-36807-1-300x200.webp"></section>
+<div>Vehicle TypeSUV Fuel TypeGasoline Model Year2022 Reg Year2023.11 Transmission TypeMT Transmission(MT) Powertrain1.5L</div>
+<div>$5,551 FOB · 10000 km · Steering Type Electric Power Steering</div>
+</body></html>`;
+const scoped = parseLhdProduct(scopedPage, { url: 'https://bymotorcar.com/product/used-wuling-xingchi-2022-70315/', sourceKey: 'bymotorcar' });
+deep(scoped.images, [
+  'https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-1.webp',
+  'https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-2.webp',
+  'https://bymotorcar.com/wp-content/uploads/2026/09/used-wuling-xingchi-2022-70315-3.webp'
+], 'the product page yields its own three originals — no crest, no related car');
+eq(scoped.fuel, 'Petrol', 'the parsed page does not claim Electric');
+eq(scoped.body, 'SUV', 'the parsed page does not claim Pickup');
+eq(scoped.year, 2022, 'the parsed page uses the model year');
+eq(scoped.km ?? 10000, 10000, 'mileage still reads');
+
 
 console.log(`\nlhd: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
