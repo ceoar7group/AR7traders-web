@@ -29,8 +29,11 @@ import {
   llmConfigured, extractCardsWithLlm, buildParserDiagnostic,
   normalizeSearchBand, SEARCH_BANDS, resolveSearchPlan, bandPriceBounds
 } from '../scripts/goonet-core.mjs';
+<<<<<<< HEAD
 import {jpAdapter, normalizeJpSource} from '../src/jp-source.js';
 import {checkPhotoWatermark} from './_photo-watermark.js';
+=======
+>>>>>>> origin/main
 import { rankImports, aiShortlist, describeDeal, annotateRelativeDeals } from './_deal-scout.js';
 import { geminiConfigured } from './_gemini.js';
 
