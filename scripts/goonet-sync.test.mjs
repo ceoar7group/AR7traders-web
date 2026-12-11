@@ -7,6 +7,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
+// These runs model the pre-free-tier world: every relay rung refuses and the
+// counts assert EXACTLY how many fetches the importer made. The keyless public
+// readers added on 2026-11-25 would each add a fetch, so they are switched off
+// here; their behaviour is covered by machinery-scraper.test.mjs.
+process.env.GOONET_FREE_READERS = 'off';
+
 let pass = 0, fail = 0;
 function ok(cond, name) {
   if (cond) { pass++; console.log('  ✓ ' + name); }
