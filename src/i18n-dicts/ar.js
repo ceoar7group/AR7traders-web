@@ -371,6 +371,7 @@ const ar = {
   'nav.brands': 'الماركات',
   'nav.more': 'المزيد',
   'nav.allInventory': 'كل المخزون',
+  'nav.lhdCars': 'سيارات بالقيادة اليسرى',
   'nav.machineryEquip': 'المعدات والآليات',
   'nav.world': 'الشبكة العالمية',
   'nav.liveAuctions': 'مزادات مباشرة',

@@ -72,7 +72,10 @@ export function NavDropdown({label, panel, className, routeKey, children}) {
 // t() falls back to the English label, so nothing changes for those callers.
 const INVENTORY_LINKS = [
   [CarFront, 'All Inventory', 'inventory', 'nav.allInventory'],
-  [Wrench, 'Machinery & equipment', 'machinery', 'nav.machineryEquip']
+  [Wrench, 'Machinery & equipment', 'machinery', 'nav.machineryEquip'],
+  // 2026-11-25: LHD stock is its own catalogue with its own page, so it gets
+  // its own entry beside Inventory rather than a filter inside it.
+  [CarFront, 'Left-hand-drive cars', 'lhd', 'nav.lhdCars']
 ];
 
 // More dropdown items - organized and duplicates removed.

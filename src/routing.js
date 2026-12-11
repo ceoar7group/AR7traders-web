@@ -13,7 +13,7 @@
 export const PAGES = new Set([
   'home', 'inventory', 'auction', 'services', 'brands', 'destinations', 'tools',
   'world', 'howbuy', 'news', 'about', 'reviews', 'faq', 'contact', 'account',
-  'portal', 'crm', 'studio', 'shipping', 'machinery', 'seo',
+  'portal', 'crm', 'studio', 'shipping', 'machinery', 'seo', 'lhd',
   // /call/<room> — the free browser-to-browser voice call room the Call Desk
   // creates and shares with a customer. Noindex (see seo-url.js), no nav
   // entry: the only way in is a link an agent sent.
@@ -151,7 +151,14 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
   let machineRef = null;
   let destSlug = null;
 
-  if (parts[0] === 'inventory') {
+  if (parts[0] === 'left-hand-drive') {
+    // /left-hand-drive — the LHD catalogue (China-sourced stock). Its own page,
+    // not a filter on /inventory: different price basis (USD FOB), different
+    // photography rule, different buyer. The open car is carried as ?ref=…,
+    // so a reload or a shared link lands on the same car without a second
+    // route shape to keep in sync.
+    page = 'lhd';
+  } else if (parts[0] === 'inventory') {
     page = 'inventory';
     carId = carFrom(parts[1], params.get('car'), hashed.carId);
   } else if (parts[0] === 'cars' && parts[1]) {
@@ -240,6 +247,8 @@ export function parseNavTarget(target) {
 /** Hash form that never contains `?`, so a refresh cannot strip the car. */
 export function hashFor(page, carId) {
   if (!page || page === 'home') return '';
+  // /left-hand-drive has a real path; the hash form is its fallback only.
+  if (page === 'lhd') return '#/left-hand-drive';
   if ((page === 'inventory' || page === 'news') && carId) {
     return '#/' + page + '/' + encodeURIComponent(String(carId));
   }

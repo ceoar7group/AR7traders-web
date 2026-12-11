@@ -371,6 +371,7 @@ const tr = {
   'nav.brands': 'Markalar',
   'nav.more': 'Daha fazla',
   'nav.allInventory': 'Tüm stok',
+  'nav.lhdCars': 'Sol direksiyonlu araçlar',
   'nav.machineryEquip': 'Makine ve ekipman',
   'nav.world': 'Küresel ağ',
   'nav.liveAuctions': 'Canlı müzayedeler',

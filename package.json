@@ -122,7 +122,8 @@
     "test:vision": "node scripts/vision.test.mjs",
     "test:cockpit-render": "npx --yes esbuild scripts/cockpit-render.test.jsx --bundle --format=esm --external:jsdom --external:react --external:react-dom --platform=node --loader:.css=empty --loader:.webp=empty --loader:.png=empty --loader:.svg=empty --jsx=automatic --define:import.meta.env.VITE_SUPABASE_URL=undefined --define:import.meta.env.VITE_SUPABASE_ANON_KEY=undefined --outfile=node_modules/.tmp/cockpit-render.test.mjs --log-level=error && node node_modules/.tmp/cockpit-render.test.mjs",
     "test:deal-scout": "node scripts/deal-scout.test.mjs",
-    "test:lhd": "node scripts/lhd-source.test.mjs"
+    "test:lhd": "node scripts/lhd-source.test.mjs && npm run test:lhd-page",
+    "test:lhd-page": "npx --yes esbuild scripts/lhd-page.test.jsx --bundle --format=cjs --platform=node --loader:.css=empty --loader:.webp=empty --loader:.png=empty --loader:.svg=empty --jsx=automatic --define:import.meta.env.VITE_CRM_DEMO=false --define:import.meta.env.VITE_SUPABASE_URL=undefined --define:import.meta.env.VITE_SUPABASE_ANON_KEY=undefined --outfile=node_modules/.tmp/lhd-page.test.cjs --log-level=error && node node_modules/.tmp/lhd-page.test.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",

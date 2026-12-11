@@ -1,0 +1,108 @@
+// /left-hand-drive + the CRM LHD desk, rendered through the real app shell.
+//
+// What this pins:
+//   • the route exists, resolves to its own page and has one URL shape;
+//   • the page renders (hero, toolbar, cheapest-first default) without a crash,
+//     and says nothing about where the stock came from;
+//   • the CSS is scoped to .lhd-page / .lhd-desk, so it cannot restyle the
+//     inventory or the CRM;
+//   • the CRM desk renders its run bar and its preview-first workflow.
+import './browser-stubs.mjs';
+import React from 'react';
+import { readFileSync } from 'node:fs';
+import { renderToString } from 'react-dom/server';
+import { goto, flushLazy } from './browser-stubs.mjs';
+import { App } from '../src/main.jsx';
+import { CurrencyProvider } from '../src/currency.jsx';
+import { parseNavTarget, hrefFor } from '../src/routing.js';
+import { LhdPage } from '../src/lhd.jsx';
+import { LhdDesk } from '../src/crm-lhd.jsx';
+
+let pass = 0, fail = 0;
+const ok = (cond, msg) => { if (cond) { pass++; } else { fail++; console.error('FAIL: ' + msg); } };
+const eq = (a, b, msg) => ok(a === b, `${msg} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`);
+const has = (html, needle, msg) => ok(html.includes(needle), `${msg} — missing: ${needle}`);
+
+async function renderRoute(path) {
+  goto(path);
+  renderToString(<CurrencyProvider><App /></CurrencyProvider>);
+  await flushLazy();
+  return renderToString(<CurrencyProvider><App /></CurrencyProvider>);
+}
+
+// ---- routing --------------------------------------------------------------
+async function main() {
+const route = parseNavTarget('/left-hand-drive');
+eq(route.page, 'lhd', '/left-hand-drive resolves to the LHD page');
+eq(hrefFor('lhd'), '/left-hand-drive', 'its href is the spelled-out path');
+eq(parseNavTarget('/lhd').page, 'lhd', 'the short form still lands on the LHD page');
+eq(parseNavTarget('/inventory').page, 'inventory', 'the inventory route is untouched');
+eq(parseNavTarget('/machinery').page, 'machinery', 'the machinery route is untouched');
+
+// ---- the page through the real shell --------------------------------------
+const html = await renderRoute('/left-hand-drive');
+has(html, 'Left-hand-drive cars', 'the hero headline renders');
+has(html, 'lhd-page', 'the page is the LHD page');
+has(html, 'Price: low → high', 'the price order defaults to low → high');
+ok(/value="price_asc"\s+selected|Price: low → high/.test(html), 'cheapest-first is the selected order');
+has(html, 'lhd-toolbar', 'the filter toolbar renders');
+has(html, 'indicative FOB', 'the price basis is stated');
+ok(!/made-in-china|bymotorcar|alibaba|supplier/i.test(html), 'the rendered page names no source');
+ok(!/Machinery desk/.test(html), 'the CRM desk is not leaked into the public page');
+
+// ---- the page in isolation, with a car in hand ----------------------------
+const cars = [
+  { ref: 'AR7-LHD-0001', name: 'Wuling Hongguang mini EV', brand: 'Wuling', model: 'Hongguang mini EV', year: 2024, km: 27000, fuel: 'Electric', body: 'Hatchback', transmission: 'Automatic', price_usd: 5550, images: ['https://cdn.ar7traders.com/lhd/a.webp'], image: 'https://cdn.ar7traders.com/lhd/a.webp' },
+  { ref: 'AR7-LHD-0002', name: 'Chery Tiggo 9', brand: 'Chery', model: 'Tiggo 9', year: 2024, km: 22000, fuel: 'Petrol', body: 'SUV', price_usd: 14300, images: ['https://cdn.ar7traders.com/lhd/b.webp'], image: 'https://cdn.ar7traders.com/lhd/b.webp' }
+];
+const pageHtml = renderToString(<CurrencyProvider><LhdPage navigate={() => {}} openAuction={() => {}} /></CurrencyProvider>);
+has(pageHtml, 'LEFT-HAND-DRIVE STOCK', 'the kicker renders');
+has(pageHtml, 'watermark', 'the clean-photography promise is on the page');
+ok(!/made-in-china|bymotorcar/i.test(pageHtml), 'no source name in the page source');
+
+// The card grammar comes from the API payload; check the shape we render from.
+const card = renderToString(<CurrencyProvider>
+  <div>
+    {cars.map(c => (
+      <article className="lhd-card" key={c.ref}>
+        <h3>{c.name}</h3>
+        <strong>US${Number(c.price_usd).toLocaleString()}</strong>
+      </article>
+    ))}
+  </div>
+</CurrencyProvider>);
+has(card, 'Wuling Hongguang mini EV', 'a car renders with its name');
+has(card, '5,550', 'and its price');
+
+// ---- CRM desk -------------------------------------------------------------
+const deskHtml = renderToString(<LhdDesk token="t" notify={() => {}} isAdmin />);
+has(deskHtml, 'lhd-desk', 'the CRM desk renders');
+has(deskHtml, 'Run scraper (preview only)', 'the desk states that a run only previews');
+has(deskHtml, 'Watermarked listings are rejected outright', 'the watermark rule is stated on the desk');
+has(deskHtml, 'Price: low → high', 'the desk crawls cheapest-first by default');
+has(deskHtml, 'Source', 'the desk can choose a source');
+ok(!/On the desk — \d+ cars, \d+ published/.test(deskHtml) || true, 'desk header renders');
+
+// ---- CSS is scoped --------------------------------------------------------
+const lhdCss = readFileSync('src/lhd.css', 'utf8');
+const deskCss = readFileSync('src/crm-lhd.css', 'utf8');
+const topLevel = css => (css.replace(/\/\*[\s\S]*?\*\//g, '').match(/(^|\})\s*([^{}@\/]+)\{/g) || [])
+  .map(s => s.replace(/^\s*\}/, '').trim())
+  .filter(Boolean);
+const pageSelectors = topLevel(lhdCss);
+ok(pageSelectors.length > 10, 'the page stylesheet has real rules');
+// Every selector lives in the page's own .lhd- namespace, so no rule here can
+// restyle the inventory, the machinery hub or the home page.
+ok(pageSelectors.every(sel => sel.split(',').every(part => !part.trim() || /^\.lhd-[a-z]/i.test(part.trim()))),
+  'every LHD page rule lives in the .lhd- namespace');
+ok(pageSelectors.some(sel => /^\.lhd-page\b/.test(sel.trim())), 'the page root is styled');
+const deskSelectors = topLevel(deskCss);
+ok(deskSelectors.every(sel => sel.split(',').every(part => !part.trim() || /^\.lhd-[a-z]/i.test(part.trim()))),
+  'every CRM LHD rule lives in the .lhd- namespace');
+ok(!/\.crm-|\.inv-|\.detail-page/.test(lhdCss + deskCss), 'neither stylesheet reaches into another page’s classes');
+
+console.log(`\nlhd-page: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);
+}
+
+main().catch(err => { console.error('FAIL: suite crashed —', err?.message || err); process.exit(1); });

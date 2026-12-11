@@ -371,6 +371,7 @@ const ps = {
   'nav.brands': 'برانډونه',
   'nav.more': 'نور',
   'nav.allInventory': 'ټول سټاک',
+  'nav.lhdCars': 'کیڼ لاسي موټرې',
   'nav.machineryEquip': 'ماشینري او تجهیزات',
   'nav.world': 'نړیواله شبکه',
   'nav.liveAuctions': 'ژوندۍ لیلامونه',

@@ -371,6 +371,7 @@ const de = {
   'nav.brands': 'Marken',
   'nav.more': 'Mehr',
   'nav.allInventory': 'Gesamter Bestand',
+  'nav.lhdCars': 'Linkslenker-Fahrzeuge',
   'nav.machineryEquip': 'Maschinen & Geräte',
   'nav.world': 'Weltweites Netzwerk',
   'nav.liveAuctions': 'Live-Auktionen',

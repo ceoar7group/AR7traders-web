@@ -40,6 +40,7 @@ import {
   STOCK_DISCOUNT_MAX_PERCENT, validateStockDiscounts, parseStockDiscounts
 } from './stock-discounts.js';
 import './currency-crm.css';
+import { LhdDesk } from './crm-lhd.jsx';
 import './crm.css';
 
 const DEMO = import.meta.env.VITE_CRM_DEMO === 'true';
@@ -294,6 +295,7 @@ const tabs = [
   ['routes', 'Shipping routes', Ship],
   ['articles', 'News & guides', Newspaper],
   ['machinery', 'Machinery desk', Truck],
+  ['lhd', 'LHD desk', CarFront],
   ['approvals', 'Approvals', ShieldAlert],
   ['team', 'Team & permissions', UserCog],
   ['people', 'People & payroll', Briefcase],
@@ -1825,7 +1827,7 @@ export default function CrmApp() {
   // which showed Delete to roles the API would refuse — and hid it from a
   // role an admin had deliberately granted the right to.
   const canWrite = entity => hasPerm(perms, profile?.role, ENTITY_WRITE_PERM[entity] || 'leads.write');
-  const SPECIAL = { calls: 'Call desk', wa: 'WhatsApp desk', prospects: 'Prospect radar', dashboard: 'Dashboard', activities: 'Activity log', team: 'Team & permissions', approvals: 'Approvals', settings: 'Website settings', accounts: 'Customer accounts', people: 'People & payroll', sourcing: 'Profit & sourcing', goonet: 'Japan dealer stock', machinery: 'Machinery desk', seo: 'Growth studio', agents: 'Growth studio' };
+  const SPECIAL = { calls: 'Call desk', wa: 'WhatsApp desk', prospects: 'Prospect radar', dashboard: 'Dashboard', activities: 'Activity log', team: 'Team & permissions', approvals: 'Approvals', settings: 'Website settings', accounts: 'Customer accounts', people: 'People & payroll', sourcing: 'Profit & sourcing', goonet: 'Japan dealer stock', machinery: 'Machinery desk', lhd: 'LHD desk', seo: 'Growth studio', agents: 'Growth studio' };
   // The merged cars tab: one sidebar entry ('vehicles'), two record sets.
   // activeEntity picks which set the panel, the toolbar and the editor work on.
   const activeEntity = tab === 'vehicles' ? carSub : tab;
@@ -2019,6 +2021,8 @@ export default function CrmApp() {
           )
         ) : tab === 'sourcing' ? (
           <SourcingView rows={rows.vehicles || []} onOpenInventory={() => setTab('vehicles')} />
+        ) : tab === 'lhd' ? (
+          <LhdDesk token={token} notify={notify} isAdmin={profile?.role === 'admin'} />
         ) : tab === 'goonet' ? (
           <GoonetStockView
             token={session.access_token}
