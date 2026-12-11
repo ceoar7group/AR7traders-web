@@ -1,0 +1,246 @@
+// The LHD desk's data layer: table name, settings, row shaping, dedupe,
+// import and the public read. Kept separate from the scraper so the public
+// page never pays for crawl code and the scraper never writes anything (only
+// the operator's confirm does, exactly like the machinery desk).
+import {
+  LHD_SOURCES, DEFAULT_LHD_SOURCE, normalizeLhdSource, normalizeLhdSort,
+  filterAndSortLhd, toPublicLhd, lhdRef, splitLhdPhotos, sanitiseLhdText,
+  LHD_FORBIDDEN_PUBLIC_KEYS
+} from '../src/lhd-source.js';
+
+export const LHD_TABLE = 'lhd_cars';
+
+/**
+ * Where imported LHD photographs are mirrored. Supplier-hosted URLs are NEVER
+ * published: a public card that pointed at the supplier's CDN would name the
+ * source in plain sight, which is exactly what the owner asked us not to do.
+ * Every photograph is copied into this bucket at import time and the public
+ * payload carries only our own URLs.
+ */
+export const LHD_BUCKET = 'lhd-photos';
+export const LHD_PHOTO_MAX_BYTES = 6 * 1024 * 1024;
+
+/** How many previews one crawl may return to the desk. */
+export const MAX_LHD_PER_RUN = 16;
+
+/** Defaults; every one is overridable from CRM → LHD desk → Importer rules. */
+export const LHD_DEFAULTS = {
+  lhd_scraper_source: DEFAULT_LHD_SOURCE,
+  lhd_scraper_sort: 'price_asc',
+  lhd_scraper_max_price: '',
+  lhd_scraper_batch: '8',
+  lhd_min_photos: '3',
+  lhd_scraper_markup: '0.12',
+  lhd_max_pages: '2'
+};
+
+const SETTING_KEYS = Object.keys(LHD_DEFAULTS);
+
+/**
+ * Settings with defaults applied. A settings table that cannot be read must
+ * not stop a crawl or a page render — the defaults are the safe answer.
+ */
+export async function readLhdSettings(db) {
+  const out = { ...LHD_DEFAULTS };
+  try {
+    const { data } = await db.from('site_settings').select('key,value').in('key', SETTING_KEYS);
+    for (const row of Array.isArray(data) ? data : []) {
+      if (row && row.key && row.value !== null && row.value !== undefined) out[row.key] = String(row.value);
+    }
+  } catch { /* defaults stand */ }
+  return out;
+}
+
+/** Numeric setting with a floor/ceiling, or null when blank. */
+export function lhdNumber(value, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(max, Math.max(min, n));
+}
+
+/** Published (marked-up) price. Round to the nearest US$50 so it reads as a quote. */
+export function lhdListPriceUsd(sourcePriceUsd, markupPct = 0) {
+  const base = Number(sourcePriceUsd);
+  if (!Number.isFinite(base) || base <= 0) return null;
+  const m = Number(markupPct);
+  const withMarkup = base * (1 + (Number.isFinite(m) && m > 0 ? m : 0));
+  return Math.max(50, Math.round(withMarkup / 50) * 50);
+}
+
+/**
+ * Copy supplier photographs into our bucket. Returns the URLs we own plus the
+ * ones that could not be copied. A non-image, an oversize file or a failed
+ * download is reported, never guessed at — and a car whose photographs cannot
+ * be copied is not imported (owner's watermark rule: no clean, owned photo →
+ * no public card).
+ */
+export async function mirrorLhdPhotos(db, images, { ref = 'lhd', fetchImpl = null, max = 12 } = {}) {
+  const doFetch = fetchImpl || ((u, o) => globalThis.fetch(u, o));
+  const copied = [];
+  const failed = [];
+  const list = (Array.isArray(images) ? images : []).slice(0, max);
+  for (let i = 0; i < list.length; i++) {
+    const src = String(list[i] || '');
+    if (!src) continue;
+    try {
+      const res = await doFetch(src, { signal: AbortSignal.timeout(12000), headers: { accept: 'image/*' } });
+      if (!res || res.ok === false) { failed.push({ src, reason: `HTTP ${res?.status || 0}` }); continue; }
+      const type = String(res.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+      if (!/^image\/(jpeg|jpg|png|webp|avif)$/.test(type)) { failed.push({ src, reason: `not an image tube: ${type}` }); continue; }
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (!buf.byteLength) { failed.push({ src, reason: 'empty body' }); continue; }
+      if (buf.byteLength > LHD_PHOTO_MAX_BYTES) { failed.push({ src, reason: 'too large' }); continue; }
+      const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : type.includes('avif') ? 'avif' : 'jpg';
+      const path = `${LHD_BUCKET}/${ref}-${String(i + 1).padStart(2, '0')}.${ext}`;
+      const up = await db.storage.from(LHD_BUCKET).upload(path, buf, { contentType: type, upsert: true });
+      if (up?.error) { failed.push({ src, reason: up.error.message || 'upload failed' }); continue; }
+      const { data } = db.storage.from(LHD_BUCKET).getPublicUrl(path);
+      if (!data?.publicUrl) { failed.push({ src, reason: 'no public url' }); continue; }
+      copied.push(data.publicUrl);
+    } catch (err) {
+      failed.push({ src, reason: err?.message || String(err) });
+    }
+  }
+  return { copied, failed };
+}
+
+/** A stable, human reference: the table's serial, zero-padded. */
+export function lhdRowRef(serial) {
+  const n = Number(serial);
+  return Number.isFinite(n) ? `AR7-LHD-${String(Math.round(n)).padStart(4, '0')}` : 'AR7-LHD';
+}
+
+/**
+ * Preview record → row. The row keeps `source_url` and `source_price_usd` for
+ * the desk (dedupe, audit); toPublicLhd() never emits either of them.
+ */
+export function lhdPreviewToRow(preview, { markupPct = 0, addedBy = null } = {}) {
+  const photos = splitLhdPhotos(preview?.images || (preview?.image ? [preview.image] : []));
+  const list = lhdListPriceUsd(preview?.price_usd, markupPct);
+  return {
+    ref: null,
+    title: sanitiseLhdText(preview?.title || '', { max: 140 }),
+    brand: sanitiseLhdText(preview?.brand || '', { max: 40 }),
+    model: sanitiseLhdText(preview?.model || '', { max: 80 }),
+    year: Number(preview?.year) || null,
+    km: Number.isFinite(Number(preview?.km)) ? Number(preview.km) : null,
+    fuel: sanitiseLhdText(preview?.fuel || '', { max: 30 }) || null,
+    body: sanitiseLhdText(preview?.body || '', { max: 30 }) || null,
+    transmission: sanitiseLhdText(preview?.transmission || '', { max: 30 }) || null,
+    engine: sanitiseLhdText(preview?.engine || '', { max: 24 }) || null,
+    steering: 'LHD',
+    price_usd: list,
+    source_price_usd: Number.isFinite(Number(preview?.price_usd)) ? Number(preview.price_usd) : null,
+    images: photos.clean,
+    photos_rejected: photos.rejected.length,
+    summary: sanitiseLhdText(preview?.summary || '', { max: 400 }),
+    location: 'China',
+    published: true,
+    status: 'Available',
+    // Internal provenance. Never part of the public payload.
+    source: normalizeLhdSource(preview?.source),
+    source_url: String(preview?.url || '').trim() || null,
+    added_by: addedBy
+  };
+}
+
+/** Reasons a preview cannot be imported (empty array = importable). */
+export function validateLhdRow(row, { minPhotos = 3 } = {}) {
+  const errors = [];
+  if (!row || typeof row !== 'object') return ['not a row'];
+  if (!row.title && !(row.brand && row.model)) errors.push('no name');
+  if (!(Number(row.price_usd) > 0)) errors.push('no price');
+  if (!Number(row.year)) errors.push('no model year');
+  const photos = Array.isArray(row.images) ? row.images : [];
+  if (photos.length < Math.max(1, Number(minPhotos) || 1)) {
+    errors.push(`needs ${minPhotos} watermark-free photo(s), has ${photos.length}`);
+  }
+  return errors;
+}
+
+const normUrl = u => String(u || '').trim().toLowerCase().replace(/[?#].*$/, '');
+
+/** Rows already in the desk, for dedupe. */
+export async function readLhdRows(db, { publishedOnly = false } = {}) {
+  let q = db.from(LHD_TABLE).select('*');
+  if (publishedOnly) q = q.eq('published', true);
+  const { data, error } = await q;
+  if (error) throw error;
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Write the previews the operator kept. Dedupes by source link and by
+ * brand+model+year, so a second run of the same crawl cannot double-list a car.
+ * Nothing is deleted here; the desk's Unpublish is the only way off the page.
+ */
+export async function importLhdPreviews(db, previews, {
+  markupPct = 0, minPhotos = 3, addedBy = null, fetchImpl = null, mirror = true
+} = {}) {
+  const existing = await readLhdRows(db);
+  const seenUrls = new Set(existing.map(r => normUrl(r.source_url)).filter(Boolean));
+  const seenKeys = new Set(existing.map(r => dedupeKey(r)).filter(Boolean));
+  const created = [];
+  const skipped = [];
+  const invalid = [];
+
+  for (const preview of Array.isArray(previews) ? previews : []) {
+    const row = lhdPreviewToRow(preview, { markupPct, addedBy });
+    const problems = validateLhdRow(row, { minPhotos });
+    if (problems.length) { invalid.push({ preview, problems }); continue; }
+    const key = dedupeKey(row);
+    const url = normUrl(row.source_url);
+    if ((url && seenUrls.has(url)) || (key && seenKeys.has(key))) {
+      skipped.push({ preview, reason: 'already in the desk' });
+      continue;
+    }
+    // Photographs are copied into our own bucket first: after this line the row
+    // has no supplier URL anywhere in it, so nothing downstream can publish one.
+    if (mirror) {
+      const mirrored = await mirrorLhdPhotos(db, row.images, { ref: `lhd-${Date.now()}-${created.length}`, fetchImpl });
+      if (!mirrored.copied.length) {
+        invalid.push({ preview, problems: ['photographs could not be copied — nothing to publish'] });
+        continue;
+      }
+      row.images = mirrored.copied;
+      row.photos_mirrored = mirrored.copied.length;
+      row.photos_failed = mirrored.failed.length;
+    }
+    const { data, error } = await db.from(LHD_TABLE).insert(row).select('*').single();
+    if (error) { invalid.push({ preview, problems: [error.message] }); continue; }
+    if (url) seenUrls.add(url);
+    if (key) seenKeys.add(key);
+    created.push(data);
+  }
+  return { created, skipped, invalid };
+}
+
+function dedupeKey(row) {
+  const brand = String(row?.brand || '').trim().toLowerCase();
+  const model = String(row?.model || '').trim().toLowerCase();
+  const year = Number(row?.year) || null;
+  if (!brand || !model || !year) return null;
+  return `${brand}|${model}|${year}`;
+}
+
+/** The public catalogue: published rows, watermark-free photos only, cheap first. */
+export function lhdPublicList(rows, { sort = 'price_asc' } = {}) {
+  const shaped = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const pub = toPublicLhd(row);
+    if (pub) shaped.push(pub);
+  }
+  return filterAndSortLhd(shaped, { sort, minPhotos: 1 }).kept
+    .map(p => ({ ...p, price_usd: Number(p.price_usd) }))
+    .sort((a, b) => (normalizeLhdSort(sort) === 'price_desc' ? b.price_usd - a.price_usd : a.price_usd - b.price_usd));
+}
+
+export {
+  LHD_SOURCES, normalizeLhdSource, filterAndSortLhd, toPublicLhd, lhdRef,
+  LHD_FORBIDDEN_PUBLIC_KEYS
+};
+export default {
+  LHD_TABLE, LHD_BUCKET, readLhdSettings, lhdPreviewToRow, validateLhdRow, readLhdRows,
+  importLhdPreviews, lhdPublicList, toPublicLhd, lhdListPriceUsd, mirrorLhdPhotos
+};
