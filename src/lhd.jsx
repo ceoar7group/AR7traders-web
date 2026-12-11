@@ -1,32 +1,39 @@
 // /left-hand-drive — AR7's LHD (left-hand-drive) stock page.
 //
 // Half the world drives on the right, and China's domestic market is LHD, so
-// this page sits beside /inventory rather than inside it: same card grammar,
-// same "one URL per car" rule, but its own catalogue (api/_lhd.js), its own
-// price basis (USD FOB) and its own promise — every photograph here is
-// watermark-free and re-hosted by AR7.
+// this page sits beside /inventory rather than inside it: its own catalogue
+// (api/_lhd.js), its own price basis (USD FOB) — but the same visual system,
+// the same card grammar and the same detail page as the Japan stock. A buyer
+// who has browsed /inventory should recognise everything here.
 //
-// 2026-11-25 (owner: "the design and UI and background for LHD cars is not
-// good for website please rebuild and add advanced features"). The page was a
-// toolbar over a flat grid. It is now a proper catalogue surface: a designed
-// hero, real facets (budget, year, fuel, body), a compare tray, saved cars that
-// survive a reload, a landed-cost estimator per destination port, and an FAQ
-// that answers the questions the desk actually gets asked.
+// 2026-12-11 (owner, with screenshots): the header's "watermark-free
+// photography / spec verified per car / 16–45 day lanes" strip is gone — a
+// claims row is not a hero. In its place the header now runs a slide show of
+// the actual cars in stock, and the catalogue and the car page were rebuilt on
+// the inventory classes (pages.css, inner-page.css, detail-v2.css) instead of a
+// private look. The owner's other report that day — soft photographs, the
+// marketplace's crest as photo #2, other cars in the strip — was a parsing
+// fault and is fixed in src/lhd-source.js, not here.
 //
 // What the page must never say: where the stock came from. No supplier name,
 // no marketplace, no source link — toPublicLhd() does not even send those
 // fields, and the tests assert the rendered HTML names no source.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Camera, CarFront, Check, ChevronDown, Clock, Fuel,
-  Gauge, Images, LayoutGrid, LayoutList, MapPin, MessageCircle, Scale, Search, ShieldCheck,
-  Ship, Sparkles, Trash2, X
+  BadgeCheck, CalendarDays, Camera, CarFront, Check, ChevronDown,
+  ChevronLeft, ChevronRight, Fuel, Gauge, Images, MapPin, Maximize2, MessageCircle, Scale, Search,
+  Settings2, Ship, Sparkles, Trash2, X
 } from 'lucide-react';
 import { WhatsAppIcon } from './brand-icons.jsx';
 import { useCurrency } from './currency.jsx';
 import { telHref, useSettings, waLink } from './site-settings.js';
 import './pages.css';
+import './inner-page.css';
+import './detail-v2.css';
+import './detail-responsive.css';
 import './lhd.css';
+import './lhd-motion.css';
 
 /** Fetch the published LHD catalogue. Empty on failure — never a broken page. */
 async function loadLhdCars() {
@@ -40,18 +47,37 @@ async function loadLhdCars() {
   }
 }
 
-const usd = (n, currency, convert) => {
-  if (!Number.isFinite(Number(n))) return 'On request';
-  const shown = typeof convert === 'function' ? convert(Number(n)) : Number(n);
+const fmtUsd = (amount, currency, convert) => {
+  if (!Number.isFinite(Number(amount))) return 'On request';
+  const shown = typeof convert === 'function' ? convert(Number(amount)) : Number(amount);
   try {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(shown);
   } catch {
-    return `US$${Math.round(Number(n)).toLocaleString()}`;
+    return `US$${Math.round(Number(amount)).toLocaleString()}`;
   }
+};
+
+/**
+ * The price as the desk quotes it. LHD prices are USD FOB, so when the visitor's
+ * display currency is something else the converted figure is shown with the USD
+ * basis beside it — a converted number on its own reads like a different car.
+ */
+const usd = (amount, currency, convert) => fmtUsd(amount, currency, convert);
+const priceNote = (amount, currency) => {
+  if (!Number.isFinite(Number(amount))) return 'quotation on request';
+  const code = String(currency || 'USD').toUpperCase();
+  if (code === 'USD') return 'indicative FOB';
+  return `≈ US$${Math.round(Number(amount)).toLocaleString()} FOB`;
 };
 
 const kmText = n => (Number.isFinite(Number(n)) && Number(n) >= 0 ? `${Number(n).toLocaleString()} km` : 'Mileage on request');
 const nameOf = car => car?.name || [car?.brand, car?.model].filter(Boolean).join(' ') || 'Left-hand-drive vehicle';
+const photosOf = car => {
+  const list = Array.isArray(car?.images) ? car.images.filter(Boolean) : [];
+  if (list.length) return list;
+  return car?.image ? [car.image] : [];
+};
+const lhdHref = ref => (ref ? `/left-hand-drive?ref=${encodeURIComponent(ref)}` : '/left-hand-drive');
 
 // Destination ports we actually ship to, with an indicative RoRo/container
 // band per unit. These are planning numbers, not a quote — the panel says so.
@@ -76,7 +102,7 @@ const FAQS = [
   ['Can I inspect the car before paying?', 'Yes. A third-party inspection can be ordered for any unit, and the report is sent to you before the balance is due. Photographs, video and the inspection sheet are available on request.'],
   ['Which documents come with the car?', 'Export invoice, packing list, bill of lading, certificate of origin and the customs declaration from the China side. We tell you up front which documents your destination customs requires so nothing is missing on arrival.'],
   ['How long does shipping take?', 'Between roughly 16 and 45 days depending on the lane. The estimator shows the band for your port, and the desk tracks the vessel until the car is released.'],
-  ['Do the photographs belong to AR7?', 'Yes. Every picture is re-hosted in AR7 storage and checked for watermarks. If a photo carries anyone else\'s mark or web address, the car is not listed on this page at all.']
+  ['Do the photographs belong to AR7?', 'Yes. Every picture is re-hosted in AR7 storage at full resolution and checked for watermarks. If a photo carries anyone else\'s mark or web address, the car is not listed on this page at all.']
 ];
 
 function readSaved() {
@@ -95,65 +121,207 @@ function writeSaved(list) {
   } catch { /* storage full or blocked — a bookmark is not worth a crash */ }
 }
 
-function LhdCard({ car, onOpen, onCompare, inCompare, saved, onSave, currency, convert }) {
-  return (
-    <article className={'lhd-card' + (inCompare ? ' comparing' : '')}>
-      <button className="lhd-card-media" onClick={() => onOpen(car)} type="button" aria-label={`Open ${nameOf(car)}`}>
-        {car.image
-          ? <img src={car.image} alt={nameOf(car)} loading="lazy" decoding="async" />
-          : <span className="lhd-card-noimg"><CarFront size={26} /> photos on request</span>}
-        <span className="lhd-badge"><BadgeCheck size={13} /> LHD · verified spec</span>
-        {car.images?.length > 1 && <span className="lhd-photo-count"><Images size={13} /> {car.images.length}</span>}
-        <span className="lhd-card-save">
-          <button
-            className={saved ? 'on' : ''}
-            onClick={e => { e.stopPropagation(); onSave(car.ref); }}
-            type="button"
-            aria-pressed={saved}
-            title={saved ? 'Remove from saved cars' : 'Save this car'}
-          >
-            <Sparkles size={13} /> {saved ? 'Saved' : 'Save'}
-          </button>
-        </span>
-      </button>
-      <div className="lhd-card-body">
-        <p className="lhd-ref">{car.ref}</p>
-        <h3>{nameOf(car)}</h3>
-        <ul className="lhd-facts">
-          <li><Gauge size={14} /> {car.year || 'Year on request'}</li>
-          <li><CarFront size={14} /> {kmText(car.km)}</li>
-          <li><MapPin size={14} /> China → your port</li>
-        </ul>
-        <div className="lhd-chips">
-          {car.fuel && <span><Fuel size={12} /> {car.fuel}</span>}
-          {car.body && <span>{car.body}</span>}
-          {car.transmission && <span>{car.transmission}</span>}
-        </div>
-        <div className="lhd-card-foot">
-          <div>
-            <strong>{usd(car.price_usd, currency, convert)}</strong>
-            <small>Indicative FOB</small>
-          </div>
-          <div className="lhd-card-actions">
-            <button
-              className={inCompare ? 'lhd-compare-toggle on' : 'lhd-compare-toggle'}
-              onClick={() => onCompare(car.ref)}
-              type="button"
-              aria-pressed={inCompare}
-              title={inCompare ? 'Remove from comparison' : 'Add to comparison'}
-            >
-              <Scale size={14} /> {inCompare ? 'Comparing' : 'Compare'}
-            </button>
-            <button className="lhd-cta" onClick={() => onOpen(car)} type="button">
-              View <ArrowRight size={15} />
-            </button>
-          </div>
+/** Current ?ref= value, so a shared link opens the same car. */
+function refFromLocation() {
+  try {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('ref') || null;
+  } catch { return null; }
+}
+
+function pushRef(ref) {
+  try {
+    if (typeof window === 'undefined' || !window.history?.pushState) return;
+    const url = new URL(window.location.href);
+    if (ref) url.searchParams.set('ref', ref);
+    else url.searchParams.delete('ref');
+    window.history.pushState({ ref: ref || null }, '', url.toString());
+  } catch { /* the page still works without a URL sync */ }
+}
+
+// ---------------------------------------------------------------------------
+// Hero: a slide show of the cars that are actually in stock
+// ---------------------------------------------------------------------------
+// The owner asked for "a nice and advanced animation or slides of cars" and for
+// the claims strip to go. The stage advances itself, pauses on hover/focus and
+// while the tab is hidden, can be driven by its arrows or dots, and falls back
+// to a single still frame when the catalogue is empty or the visitor prefers
+// reduced motion.
+function HeroStage({ cars, currency, convert, loading, onOpen }) {
+  const slides = useMemo(() => cars.filter(c => photosOf(c).length).slice(0, 6), [cars]);
+  const [at, setAt] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const count = slides.length;
+  const active = count ? slides[Math.min(at, count - 1)] : null;
+
+  useEffect(() => { if (at > count - 1) setAt(0); }, [count, at]);
+
+  useEffect(() => {
+    if (count < 2 || paused) return undefined;
+    let reduced = false;
+    try { reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false; } catch { reduced = false; }
+    if (reduced) return undefined;
+    const id = setInterval(() => {
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      if (hidden) return;
+      setAt(i => (i + 1) % count);
+    }, 5200);
+    return () => clearInterval(id);
+  }, [count, paused]);
+
+  if (loading) {
+    return <div className="lhd-stage is-loading" aria-hidden="true"><span className="lhd-stage-skeleton" /></div>;
+  }
+  if (!active) {
+    return (
+      <div className="lhd-stage is-empty">
+        <div className="lhd-stage-empty">
+          <CarFront size={30} />
+          <b>New stock lands weekly</b>
+          <span>Tell the desk the model, budget and port and we source it from our China network.</span>
         </div>
       </div>
-    </article>
+    );
+  }
+  const photo = photosOf(active)[0];
+  return (
+    <div
+      className="lhd-stage"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
+    >
+      <button className="lhd-stage-card" onClick={() => onOpen(active.ref)} type="button" aria-label={`Open ${nameOf(active)}`}>
+        {slides.map((car, i) => (
+          <img
+            key={car.ref}
+            className={'lhd-stage-img' + (i === at ? ' active' : '')}
+            src={photosOf(car)[0]}
+            alt={i === at ? nameOf(car) : ''}
+            loading={i === 0 ? 'eager' : 'lazy'}
+            decoding="async"
+            aria-hidden={i === at ? undefined : 'true'}
+          />
+        ))}
+        <span className="lhd-stage-shade" aria-hidden="true" />
+        <span className="lhd-stage-caption">
+          <span className="lhd-stage-ref">{active.ref}</span>
+          <strong>{nameOf(active)}</strong>
+          <span className="lhd-stage-facts">
+            {active.year ? `${active.year} · ` : ''}{kmText(active.km)}{active.fuel ? ` · ${active.fuel}` : ''}
+          </span>
+          <span className="lhd-stage-price">
+            {usd(active.price_usd, currency, convert)} <small>{priceNote(active.price_usd, currency)}</small>
+          </span>
+        </span>
+      </button>
+      {count > 1 && (
+        <div className="lhd-stage-controls">
+          <button className="lhd-stage-arrow" onClick={() => setAt(i => (i - 1 + count) % count)} type="button" aria-label="Previous car"><ChevronLeft size={16} /></button>
+          <div className="lhd-stage-dots" role="tablist" aria-label="Cars in stock">
+            {slides.map((car, i) => (
+              <button
+                key={car.ref}
+                role="tab"
+                aria-selected={i === at}
+                aria-label={nameOf(car)}
+                className={i === at ? 'on' : ''}
+                onClick={() => setAt(i)}
+                type="button"
+              />
+            ))}
+          </div>
+          <button className="lhd-stage-arrow" onClick={() => setAt(i => (i + 1) % count)} type="button" aria-label="Next car"><ChevronRight size={16} /></button>
+        </div>
+      )}
+      {count > 1 && !paused && <span className="lhd-stage-progress" key={at} aria-hidden="true" />}
+    </div>
   );
 }
 
+// ---------------------------------------------------------------------------
+// Catalogue card — the inventory card, with LHD's own facts
+// ---------------------------------------------------------------------------
+function LhdCard({ car, onOpen, onCompare, inCompare, saved, onSave, currency, convert, waNumber, layout }) {
+  const photos = photosOf(car);
+  const waMsg = `Hello AR7, I'm interested in the ${car.year ? car.year + ' ' : ''}${nameOf(car)} (ref ${car.ref}) — left-hand drive, China stock. Please send the FOB quotation.`;
+  return (
+    <a
+      className={'car-card page-car lhd-card' + (inCompare ? ' comparing' : '')}
+      href={lhdHref(car.ref)}
+      onClick={e => { e.preventDefault(); onOpen(car); }}
+    >
+      <div className="car-image">
+        {photos[0]
+          ? <img loading={layout === 'list' ? 'eager' : 'lazy'} decoding="async" width="820" height="550" src={photos[0]} alt={nameOf(car)} />
+          : <span className="lhd-noimg"><CarFront size={26} /> photographs on request</span>}
+        <span className="status">LHD · China stock</span>
+        {photos.length > 1 && <span className="lhd-photo-count"><Images size={12} /> {photos.length}</span>}
+        <span className="lhd-fav">
+          <button
+            className={saved ? 'on' : ''}
+            onClick={e => { e.preventDefault(); e.stopPropagation(); onSave(car.ref); }}
+            type="button"
+            aria-pressed={saved}
+            aria-label={saved ? `Remove ${nameOf(car)} from saved cars` : `Save ${nameOf(car)}`}
+            title={saved ? 'Remove from saved cars' : 'Save this car'}
+          >
+            <Sparkles size={15} />
+          </button>
+        </span>
+      </div>
+      <div className="car-info">
+        <div className="car-head">
+          <div className="car-head-txt">
+            <span className="make">{car.brand || 'LHD'}</span>
+            <h3>{car.model || nameOf(car)}</h3>
+          </div>
+          <span className="lhd-ref-chip">{car.ref}</span>
+        </div>
+        <div className="specs">
+          <span><CalendarDays size={13} /> {car.year || '—'}</span>
+          <span><Gauge size={13} /> {kmText(car.km)}</span>
+          <span><Fuel size={13} /> {car.fuel || '—'}</span>
+          {car.transmission && <span>{car.transmission}</span>}
+        </div>
+        <div className="car-bottom">
+          <div>
+            <small>{priceNote(car.price_usd, currency)}</small>
+            <strong className="lhd-price-strong">{usd(car.price_usd, currency, convert)}</strong>
+          </div>
+          {car.body && <span className="lhd-body-chip">{car.body}</span>}
+        </div>
+        <div className="card-actions">
+          <button
+            type="button"
+            className="card-wa"
+            onClick={e => {
+              e.preventDefault(); e.stopPropagation();
+              if (waNumber) window.open(waLink(waNumber, waMsg), '_blank', 'noopener');
+              else onOpen(car);
+            }}
+          >
+            <WhatsAppIcon size={14} /> WhatsApp
+          </button>
+          <button
+            type="button"
+            className={'cmp-chip' + (inCompare ? ' on' : '')}
+            aria-pressed={!!inCompare}
+            onClick={e => { e.preventDefault(); e.stopPropagation(); onCompare(car.ref); }}
+          >
+            <Scale size={13} /> {inCompare ? 'Added' : 'Compare'}
+          </button>
+        </div>
+        <div className="loc"><MapPin size={12} /> China → your port</div>
+      </div>
+    </a>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Landed-cost estimator
+// ---------------------------------------------------------------------------
 function FreightPanel({ car, currency, convert }) {
   const [portKey, setPortKey] = useState(PORTS[0].key);
   const port = PORTS.find(p => p.key === portKey) || PORTS[0];
@@ -184,106 +352,179 @@ function FreightPanel({ car, currency, convert }) {
   );
 }
 
-function LhdDetail({ car, onBack, onEnquire, waNumber, currency, convert, related, onOpen, onCompare, compare }) {
+// ---------------------------------------------------------------------------
+// Car page — the inventory detail page's exact grammar
+// ---------------------------------------------------------------------------
+function LhdDetail({ car, cars, onBack, onOpen, onEnquire, waNumber, currency, convert, saved, onSave, onCompare, compare }) {
   const [active, setActive] = useState(0);
+  const [zoom, setZoom] = useState(false);
+  const photos = car ? photosOf(car) : [];
+  const index = car ? cars.findIndex(c => c.ref === car.ref) : -1;
+  const prev = index > 0 ? cars[index - 1] : null;
+  const next = index >= 0 && index < cars.length - 1 ? cars[index + 1] : null;
+
+  useEffect(() => { setActive(0); setZoom(false); }, [car?.ref]);
+
+  useEffect(() => {
+    if (!zoom) return undefined;
+    const onKey = e => {
+      if (e.key === 'Escape') setZoom(false);
+      else if (e.key === 'ArrowLeft') setActive(i => (i - 1 + photos.length) % photos.length);
+      else if (e.key === 'ArrowRight') setActive(i => (i + 1) % photos.length);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prevOverflow; window.removeEventListener('keydown', onKey); };
+  }, [zoom, photos.length]);
+
   if (!car) return null;
-  const photos = Array.isArray(car.images) && car.images.length ? car.images : [car.image].filter(Boolean);
+  const isSaved = saved.includes(car.ref);
+  const inCompare = compare.includes(car.ref);
   const specs = [
-    ['Reference', car.ref],
-    ['Model year', car.year || '—'],
-    ['Mileage', kmText(car.km)],
-    ['Steering', 'Left-hand drive (LHD)'],
-    ['Fuel', car.fuel || '—'],
-    ['Body', car.body || '—'],
-    ['Transmission', car.transmission || '—'],
-    ['Engine', car.engine || '—'],
-    ['Location', 'China (export ready)'],
-    ['Price basis', 'Indicative FOB — confirmed by written quotation']
+    { icon: CalendarDays, label: 'Model year', value: car.year || '—' },
+    { icon: Gauge, label: 'Mileage', value: kmText(car.km) },
+    { icon: Fuel, label: 'Fuel', value: car.fuel || '—' },
+    { icon: CarFront, label: 'Body', value: car.body || '—' },
+    { icon: BadgeCheck, label: 'Steering', value: 'Left-hand drive' },
+    { icon: Ship, label: 'Export port', value: 'China, export ready' }
   ];
+  if (car.transmission) specs.push({ icon: Settings2, label: 'Transmission', value: car.transmission });
+  if (car.engine) specs.push({ icon: Gauge, label: 'Engine', value: car.engine });
+
   return (
-    <section className="lhd-detail">
-      <button className="lhd-back" onClick={onBack} type="button"><ArrowLeft size={16} /> All LHD stock</button>
-      <div className="lhd-detail-grid">
-        <div className="lhd-gallery">
-          <div className="lhd-gallery-main">
-            {photos[active]
-              ? <img src={photos[active]} alt={nameOf(car)} />
-              : <span className="lhd-card-noimg"><Camera size={26} /> photographs on request</span>}
+    <section className="inner-page detail-page lhd-page lhd-detail">
+      <div className="shell">
+        <div className="detail-topbar">
+          <button className="back-btn" onClick={onBack} type="button"><ChevronLeft /><span>Back to LHD stock</span></button>
+          <nav className="detail-vehicle-nav" aria-label="Browse LHD stock">
+            <button type="button" aria-label="Previous car" disabled={!prev} onClick={() => onOpen(prev)}><ChevronLeft /><span className="nav-word">Previous car</span></button>
+            <span><b>{index + 1}</b> of {cars.length} <small>LHD cars</small></span>
+            <button type="button" aria-label="Next car" disabled={!next} onClick={() => onOpen(next)}><span className="nav-word">Next car</span><ChevronRight /></button>
+          </nav>
+        </div>
+
+        <div className="detail-grid">
+          <div className="detail-gallery">
+            <div className="detail-main-image">
+              {photos[active]
+                ? <img
+                    src={photos[active]}
+                    alt={`${nameOf(car)} — photo ${active + 1}`}
+                    width="620"
+                    height="400"
+                    loading="eager"
+                    decoding="async"
+                    fetchPriority="high"
+                    onClick={() => setZoom(true)}
+                  />
+                : <span className="lhd-noimg big"><Camera size={30} /> photographs on request</span>}
+            </div>
+            <div className="detail-gallery-toolbar">
+              {photos.length > 1 && (
+                <>
+                  <button className="gallery-arrow prev" onClick={() => setActive(i => (i - 1 + photos.length) % photos.length)} aria-label="Previous photo" type="button"><ChevronLeft /></button>
+                  <span className="gallery-count" aria-live="polite"><b>{active + 1}</b><i>/</i>{photos.length}</span>
+                  <button className="gallery-arrow next" onClick={() => setActive(i => (i + 1) % photos.length)} aria-label="Next photo" type="button"><ChevronRight /></button>
+                </>
+              )}
+              <button className="gallery-expand" onClick={() => setZoom(true)} type="button" disabled={!photos.length}><Maximize2 /> Enlarge</button>
+            </div>
             {photos.length > 1 && (
-              <>
-                <button className="lhd-nav prev" onClick={() => setActive(i => (i - 1 + photos.length) % photos.length)} type="button" aria-label="Previous photo"><ArrowLeft size={18} /></button>
-                <button className="lhd-nav next" onClick={() => setActive(i => (i + 1) % photos.length)} type="button" aria-label="Next photo"><ArrowRight size={18} /></button>
-              </>
+              <div className="detail-thumbs">
+                {photos.map((src, i) => (
+                  <button
+                    key={src + i}
+                    className={i === active ? 'active' : ''}
+                    aria-current={i === active ? 'true' : undefined}
+                    onClick={() => setActive(i)}
+                    type="button"
+                  >
+                    <img src={src} alt={`${nameOf(car)} photo ${i + 1}`} loading="lazy" decoding="async" />
+                    <small>{i === 0 ? 'Main' : 'View ' + (i + 1)}</small>
+                  </button>
+                ))}
+              </div>
             )}
-            <span className="lhd-gallery-count"><Camera size={13} /> {active + 1} / {Math.max(photos.length, 1)}</span>
           </div>
-          {photos.length > 1 && (
-            <div className="lhd-thumbs">
-              {photos.map((src, i) => (
-                <button key={src + i} className={i === active ? 'active' : ''} onClick={() => setActive(i)} type="button" aria-label={`Photo ${i + 1}`}>
-                  <img src={src} alt="" loading="lazy" />
-                </button>
+
+          <div className="detail-info">
+            <div className="kicker detail-eyebrow">
+              <span className="eyebrow-dot" aria-hidden="true" />
+              Left-hand-drive stock
+              <span className="stock-ref">{car.ref}</span>
+            </div>
+            <h1>
+              <span className="detail-make">{car.brand || ''}</span>
+              <em className="detail-model">{car.model || nameOf(car)}</em>
+            </h1>
+            <div className="detail-price">
+              <small>{priceNote(car.price_usd, currency)}</small>
+              <b>{usd(car.price_usd, currency, convert)}</b>
+            </div>
+            <div className="detail-specs">
+              {specs.map(s => (
+                <span key={s.label}>
+                  <s.icon />
+                  <b>{s.value}</b>
+                  <small>{s.label}</small>
+                </span>
               ))}
             </div>
-          )}
+            <div className="detail-actions">
+              <div className="detail-primary-row">
+                <button className="primary" onClick={() => onEnquire(car)} type="button"><MessageCircle /> Request a quotation</button>
+              </div>
+              <div className="detail-actions-row">
+                {waNumber ? (
+                  <a className="ghost-btn detail-cta--wa" href={waLink(waNumber, `Hello AR7, I am interested in ${car.ref} — ${nameOf(car)} (LHD). Please send the FOB quotation and photos.`)} target="_blank" rel="noreferrer">
+                    <WhatsAppIcon /> WhatsApp
+                  </a>
+                ) : null}
+                <button className="ghost-btn" onClick={() => onCompare(car.ref)} type="button">
+                  <Scale /> {inCompare ? 'In compare' : 'Compare'}
+                </button>
+                <button className={'ghost-btn' + (isSaved ? ' on' : '')} onClick={() => onSave(car.ref)} type="button" aria-pressed={isSaved}>
+                  <Sparkles /> {isSaved ? 'Saved' : 'Save'}
+                </button>
+              </div>
+            </div>
+            <ul className="lhd-assurances">
+              <li><Check size={14} /> Third-party inspection available before payment</li>
+              <li><Ship size={14} /> RoRo or container from a China port, export documents included</li>
+              <li><BadgeCheck size={14} /> Specification re-checked before the written quotation</li>
+            </ul>
+          </div>
         </div>
-        <div className="lhd-detail-side">
-          <p className="lhd-ref">{car.ref}</p>
-          <h1>{nameOf(car)}</h1>
-          <p className="lhd-price">{usd(car.price_usd, currency, convert)} <small>indicative FOB</small></p>
-          <dl className="lhd-specs">
-            {specs.map(([k, v]) => (
-              <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
-            ))}
-          </dl>
-          <div className="lhd-actions">
-            <button className="lhd-cta primary" onClick={() => onEnquire(car)} type="button">
-              <MessageCircle size={16} /> Request a quotation
-            </button>
-            {waNumber && (
-              <a className="lhd-cta ghost" href={waLink(waNumber, `Hello AR7, I am interested in ${car.ref} — ${nameOf(car)} (LHD). Please send the FOB quotation and photos.`)} target="_blank" rel="noreferrer">
-                <WhatsAppIcon /> WhatsApp the desk
-              </a>
+
+        <FreightPanel car={car} currency={currency} convert={convert} />
+
+        {zoom && photos[active] && typeof document !== 'undefined' && createPortal(
+          <div className="lhd-lightbox" role="dialog" aria-modal="true" aria-label={`${nameOf(car)} photo ${active + 1}`} onClick={() => setZoom(false)}>
+            <img src={photos[active]} alt={`${nameOf(car)} photo ${active + 1}`} onClick={e => e.stopPropagation()} />
+            <button className="lhd-lightbox-x" onClick={() => setZoom(false)} type="button" aria-label="Close photo"><X /></button>
+            {photos.length > 1 && (
+              <>
+                <button className="lhd-lightbox-nav prev" onClick={e => { e.stopPropagation(); setActive(i => (i - 1 + photos.length) % photos.length); }} type="button" aria-label="Previous photo"><ChevronLeft /></button>
+                <button className="lhd-lightbox-nav next" onClick={e => { e.stopPropagation(); setActive(i => (i + 1) % photos.length); }} type="button" aria-label="Next photo"><ChevronRight /></button>
+                <span className="lhd-lightbox-count">{active + 1} / {photos.length}</span>
+              </>
             )}
-            <button className="lhd-cta ghost" onClick={() => onCompare(car.ref)} type="button">
-              <Scale size={16} /> {compare.includes(car.ref) ? 'Remove from compare' : 'Add to compare'}
-            </button>
-          </div>
-          <ul className="lhd-assurances">
-            <li><ShieldCheck size={15} /> Every photo on this page is watermark-free and hosted by AR7</li>
-            <li><Ship size={15} /> RoRo or container from a China port, documents included</li>
-            <li><Check size={15} /> Third-party inspection available before payment</li>
-          </ul>
-        </div>
+          </div>,
+          document.body
+        )}
       </div>
-
-      <FreightPanel car={car} currency={currency} convert={convert} />
-
-      {related.length > 0 && (
-        <section className="lhd-related">
-          <h2>Other LHD stock near this price</h2>
-          <div className="lhd-related-grid">
-            {related.map(r => (
-              <button key={r.ref} className="lhd-related-card" onClick={() => onOpen(r)} type="button">
-                {r.image ? <img src={r.image} alt={nameOf(r)} loading="lazy" /> : <span className="lhd-card-noimg">no photo</span>}
-                <span className="lhd-related-body">
-                  <strong>{nameOf(r)}</strong>
-                  <small>{r.year || '—'} · {kmText(r.km)}</small>
-                  <em>{usd(r.price_usd, currency, convert)} FOB</em>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
     </section>
   );
 }
 
-function CompareTray({ cars, onRemove, onClear, onOpen }) {
+// ---------------------------------------------------------------------------
+// Compare
+// ---------------------------------------------------------------------------
+function CompareTray({ cars, onRemove, onClear, onOpen, currency, convert }) {
   if (!cars.length) return null;
   const rows = [
-    ['Price (FOB)', c => usd(c.price_usd)],
+    ['Price (FOB)', c => usd(c.price_usd, currency, convert)],
     ['Year', c => c.year || '—'],
     ['Mileage', c => kmText(c.km)],
     ['Fuel', c => c.fuel || '—'],
@@ -324,7 +565,10 @@ function CompareTray({ cars, onRemove, onClear, onOpen }) {
   );
 }
 
-export function LhdPage({ navigate, openAuction, initialRef = null }) {
+// ---------------------------------------------------------------------------
+// The page
+// ---------------------------------------------------------------------------
+export function LhdPage({ navigate, openAuction }) {
   const [state, setState] = useState({ loading: true, cars: [] });
   const [query, setQuery] = useState('');
   const [body, setBody] = useState('all');
@@ -333,7 +577,7 @@ export function LhdPage({ navigate, openAuction, initialRef = null }) {
   const [yearFrom, setYearFrom] = useState('all');
   const [sort, setSort] = useState('price_asc');
   const [layout, setLayout] = useState('grid');
-  const [openRef, setOpenRef] = useState(initialRef);
+  const [openRef, setOpenRef] = useState(refFromLocation);
   const [compare, setCompare] = useState([]);
   const [saved, setSaved] = useState(readSaved);
   const [onlySaved, setOnlySaved] = useState(false);
@@ -341,6 +585,7 @@ export function LhdPage({ navigate, openAuction, initialRef = null }) {
   const detailRef = useRef(null);
   const settings = useSettings() || {};
   const { currency, convert } = useCurrency();
+  const waNumber = settings.whatsapp || settings.whatsapp_number || settings.phone;
 
   useEffect(() => {
     let live = true;
@@ -348,8 +593,17 @@ export function LhdPage({ navigate, openAuction, initialRef = null }) {
     return () => { live = false; };
   }, []);
 
-  useEffect(() => { if (initialRef) setOpenRef(initialRef); }, [initialRef]);
-  useEffect(() => { if (openRef && detailRef.current) detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [openRef]);
+  // Browser back/forward keeps the open car in step with the URL.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onPop = () => setOpenRef(refFromLocation());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (openRef && detailRef.current) detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [openRef]);
 
   const toggleSave = useCallback(ref => {
     setSaved(prev => {
@@ -435,8 +689,10 @@ export function LhdPage({ navigate, openAuction, initialRef = null }) {
   ].filter(Boolean);
 
   const go = ref => {
-    setOpenRef(ref);
-    if (navigate) navigate('lhd', { lhdRef: ref });
+    const next = ref || null;
+    setOpenRef(next);
+    pushRef(next);
+    if (navigate) navigate('lhd', { lhdRef: next });
   };
   const enquire = car => {
     if (typeof openAuction === 'function') {
@@ -455,13 +711,59 @@ export function LhdPage({ navigate, openAuction, initialRef = null }) {
     setQuery(''); setBody('all'); setFuel('all'); setBudget('all'); setYearFrom('all'); setOnlySaved(false);
   };
 
+  if (openCar) {
+    return (
+      <div ref={detailRef}>
+        <LhdDetail
+          car={openCar}
+          cars={cars.length ? cars : state.cars}
+          currency={currency}
+          convert={convert}
+          waNumber={waNumber}
+          saved={saved}
+          onSave={toggleSave}
+          onBack={() => go(null)}
+          onEnquire={enquire}
+          onOpen={c => c && go(c.ref)}
+          onCompare={toggleCompare}
+          compare={compare}
+        />
+        {related.length > 0 && (
+          <section className="lhd-related lhd-related-under">
+            <div className="shell">
+              <h2>Other LHD stock near this price</h2>
+              <div className="car-grid full-grid">
+                {related.map(r => (
+                  <a key={r.ref} className="car-card page-car" href={lhdHref(r.ref)} onClick={e => { e.preventDefault(); go(r.ref); }}>
+                    <div className="car-image">
+                      {photosOf(r)[0]
+                        ? <img src={photosOf(r)[0]} alt={nameOf(r)} loading="lazy" decoding="async" width="820" height="550" />
+                        : <span className="lhd-noimg"><CarFront size={24} /> no photo</span>}
+                    </div>
+                    <div className="car-info">
+                      <div className="car-head"><div className="car-head-txt"><span className="make">{r.brand || 'LHD'}</span><h3>{r.model || nameOf(r)}</h3></div></div>
+                      <div className="specs">
+                        <span><CalendarDays size={13} /> {r.year || '—'}</span>
+                        <span><Gauge size={13} /> {kmText(r.km)}</span>
+                      </div>
+                      <div className="car-bottom"><div><small>{priceNote(r.price_usd, currency)}</small><strong className="lhd-price-strong">{usd(r.price_usd, currency, convert)}</strong></div></div>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
   return (
     <main className="lhd-page">
       <header className="lhd-hero">
-        <div className="lhd-hero-glow" aria-hidden="true" />
-        <div className="lhd-hero-grid">
+        <div className="shell lhd-hero-grid">
           <div className="lhd-hero-copy">
-            <p className="lhd-kicker">LEFT-HAND-DRIVE STOCK</p>
+            <p className="lhd-kicker"><span className="live-dot" aria-hidden="true" /> LEFT-HAND-DRIVE STOCK</p>
             <h1>Left-hand-drive cars,<br />sourced from China and shipped to your port.</h1>
             <p className="lhd-hero-lede">
               China's domestic market is left-hand drive, so the world's largest car market is also the
@@ -469,213 +771,208 @@ export function LhdPage({ navigate, openAuction, initialRef = null }) {
               and quotes you one FOB price with the export documents included.
             </p>
             <div className="lhd-hero-actions">
-              <a className="lhd-cta primary" href="#lhd-stock"><CarFront size={16} /> Browse {state.cars.length || 'the'} LHD cars</a>
-              <button className="lhd-cta ghost" onClick={() => openAuction?.({ kind: 'lhd', source: 'lhd-hero' })} type="button">
+              <a className="primary" href="#lhd-stock"><CarFront size={16} /> Browse {state.cars.length || 'the'} LHD cars</a>
+              <button className="ghost-btn" onClick={() => openAuction?.({ kind: 'lhd', source: 'lhd-hero' })} type="button">
                 <MessageCircle size={16} /> Source a car for me
               </button>
             </div>
-            <ul className="lhd-hero-trust">
-              <li><ShieldCheck size={14} /> Watermark-free photography</li>
-              <li><BadgeCheck size={14} /> Spec verified per car</li>
-              <li><Clock size={14} /> 16–45 day lanes</li>
-            </ul>
+            <dl className="lhd-hero-stats">
+              <div><dt>Cars in stock</dt><dd>{state.loading ? '—' : state.cars.length}</dd></div>
+              <div><dt>From, FOB</dt><dd>{cheapest ? usd(cheapest, currency, convert) : '—'}</dd></div>
+              <div><dt>Newest model year</dt><dd>{newest || '—'}</dd></div>
+            </dl>
           </div>
-          <ul className="lhd-hero-stats">
-            <li><strong>{state.loading ? '—' : state.cars.length}</strong><span>cars in stock</span></li>
-            <li><strong>{cheapest ? usd(cheapest, currency, convert) : '—'}</strong><span>from, indicative FOB</span></li>
-            <li><strong>{newest ? newest : '—'}</strong><span>newest model year</span></li>
-            <li><strong>LHD</strong><span>verified, every car · 0 watermarked photos</span></li>
-          </ul>
-        </div>
-        <div className="lhd-hero-lanes" aria-hidden="true">
-          <span /><span /><span /><span /><span />
+          <HeroStage
+            cars={state.cars}
+            currency={currency}
+            convert={convert}
+            loading={state.loading}
+            onOpen={ref => go(ref)}
+          />
         </div>
       </header>
 
-      {openCar ? (
-        <div ref={detailRef}>
-          <LhdDetail
-            car={openCar}
-            currency={currency}
-            convert={convert}
-            waNumber={settings.whatsapp || settings.phone}
-            onBack={() => go(null)}
-            onEnquire={enquire}
-            related={related}
-            onOpen={c => go(c.ref)}
-            onCompare={toggleCompare}
-            compare={compare}
-          />
-        </div>
-      ) : null}
-
-      <section className="lhd-toolbar" id="lhd-stock" aria-label="Filter LHD stock">
-        <label className="lhd-search">
-          <Search size={16} />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search make, model, year…" aria-label="Search LHD stock" />
-          {query && <button onClick={() => setQuery('')} type="button" aria-label="Clear search"><X size={14} /></button>}
-        </label>
-        <select value={body} onChange={e => setBody(e.target.value)} aria-label="Body type">
-          {bodies.map(b => <option key={b} value={b}>{b === 'all' ? 'All body types' : b}</option>)}
-        </select>
-        <select value={fuel} onChange={e => setFuel(e.target.value)} aria-label="Fuel">
-          {fuels.map(f => <option key={f} value={f}>{f === 'all' ? 'All fuels' : f}</option>)}
-        </select>
-        <select value={budget} onChange={e => setBudget(e.target.value)} aria-label="Budget">
-          <option value="all">Any budget</option>
-          {budgets.map(b => (
-            <option key={b.key} value={b.key}>
-              {usd(b.lo, currency, convert)} – {usd(b.hi, currency, convert)}
-            </option>
-          ))}
-        </select>
-        <select value={yearFrom} onChange={e => setYearFrom(e.target.value)} aria-label="Model year from">
-          <option value="all">Any year</option>
-          {years.map(y => <option key={y} value={y}>{y} or newer</option>)}
-        </select>
-        <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort by price">
-          <option value="price_asc">Price: low → high</option>
-          <option value="price_desc">Price: high → low</option>
-          <option value="year_desc">Newest first</option>
-          <option value="km_asc">Lowest mileage</option>
-        </select>
-        <button
-          className={onlySaved ? 'lhd-saved-toggle on' : 'lhd-saved-toggle'}
-          onClick={() => setOnlySaved(v => !v)}
-          type="button"
-          aria-pressed={onlySaved}
-          title="Show only the cars you saved"
-        >
-          <Sparkles size={14} /> Saved {saved.length ? `(${saved.length})` : ''}
-        </button>
-        <div className="lhd-layout" role="group" aria-label="Layout">
-          <button className={layout === 'grid' ? 'active' : ''} onClick={() => setLayout('grid')} type="button" aria-label="Grid view"><LayoutGrid size={16} /></button>
-          <button className={layout === 'list' ? 'active' : ''} onClick={() => setLayout('list')} type="button" aria-label="List view"><LayoutList size={16} /></button>
-        </div>
-      </section>
-
-      <div className="lhd-results-bar">
-        <p>
-          <strong>{cars.length}</strong> of {state.cars.length} car{state.cars.length === 1 ? '' : 's'}
-          {state.loading ? ' · loading…' : ''}
-        </p>
-        {activeFilters.length > 0 && (
-          <div className="lhd-active-filters">
-            {activeFilters.map(f => (
-              <button key={f.label} onClick={f.clear} type="button">
-                {f.label} <X size={12} />
-              </button>
+      <section className="shell lhd-catalogue" id="lhd-stock">
+        <div className="lhd-toolbar" aria-label="Filter LHD stock">
+          <label className="lhd-search">
+            <Search size={16} />
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search make, model, year…" aria-label="Search LHD stock" />
+            {query && <button onClick={() => setQuery('')} type="button" aria-label="Clear search"><X size={14} /></button>}
+          </label>
+          <select value={body} onChange={e => setBody(e.target.value)} aria-label="Body type">
+            {bodies.map(b => <option key={b} value={b}>{b === 'all' ? 'All body types' : b}</option>)}
+          </select>
+          <select value={fuel} onChange={e => setFuel(e.target.value)} aria-label="Fuel">
+            {fuels.map(f => <option key={f} value={f}>{f === 'all' ? 'All fuels' : f}</option>)}
+          </select>
+          <select value={budget} onChange={e => setBudget(e.target.value)} aria-label="Budget">
+            <option value="all">Any budget</option>
+            {budgets.map(b => (
+              <option key={b.key} value={b.key}>
+                {usd(b.lo, currency, convert)} – {usd(b.hi, currency, convert)}
+              </option>
             ))}
-            <button className="lhd-clear-all" onClick={clearAll} type="button">Clear all</button>
+          </select>
+          <select value={yearFrom} onChange={e => setYearFrom(e.target.value)} aria-label="Model year from">
+            <option value="all">Any year</option>
+            {years.map(y => <option key={y} value={y}>{y} or newer</option>)}
+          </select>
+          <button
+            className={onlySaved ? 'lhd-saved-toggle on' : 'lhd-saved-toggle'}
+            onClick={() => setOnlySaved(v => !v)}
+            type="button"
+            aria-pressed={onlySaved}
+            title="Show only the cars you saved"
+          >
+            <Sparkles size={14} /> Saved {saved.length ? `(${saved.length})` : ''}
+          </button>
+        </div>
+
+        <div className="results-line lhd-results">
+          <span><b>{cars.length}</b> of {state.cars.length} car{state.cars.length === 1 ? '' : 's'}{state.loading ? ' · loading…' : ''}</span>
+          {activeFilters.length > 0 && (
+            <div className="lhd-active-filters">
+              {activeFilters.map(f => (
+                <button key={f.label} onClick={f.clear} type="button">{f.label} <X size={12} /></button>
+              ))}
+              <button className="lhd-clear-all" onClick={clearAll} type="button">Clear all</button>
+            </div>
+          )}
+          <div className="lhd-results-right">
+            <label className="lhd-sort">
+              <span>Sort</span>
+              <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort by">
+                <option value="price_asc">Price: low → high</option>
+                <option value="price_desc">Price: high → low</option>
+                <option value="year_desc">Newest first</option>
+                <option value="km_asc">Lowest mileage</option>
+              </select>
+            </label>
+            <div className="view-toggle" role="group" aria-label="Layout">
+              <button type="button" aria-pressed={layout === 'grid'} aria-label="Grid view" onClick={() => setLayout('grid')}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /></svg></button>
+              <button type="button" aria-pressed={layout === 'list'} aria-label="List view" onClick={() => setLayout('list')}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <CompareTray
+          cars={compareCars}
+          onRemove={toggleCompare}
+          onClear={() => setCompare([])}
+          onOpen={c => go(c.ref)}
+          currency={currency}
+          convert={convert}
+        />
+
+        {state.loading ? (
+          <div className="car-grid full-grid" aria-label="Loading LHD stock">
+            {[0, 1, 2].map(i => (
+              <div key={i} className="lhd-skeleton-card" aria-hidden="true">
+                <span className="lhd-skeleton-media" />
+                <span className="lhd-skeleton-line" />
+                <span className="lhd-skeleton-line short" />
+              </div>
+            ))}
+          </div>
+        ) : cars.length === 0 ? (
+          <div className="lhd-empty">
+            <CarFront size={30} />
+            <h2>{state.cars.length ? 'No car matches those filters' : 'LHD stock is arriving'}</h2>
+            <p>
+              {state.cars.length
+                ? 'Clear the search or choose another body type. The desk can also watch for the exact car you want.'
+                : 'Tell the desk the model, budget and destination port and we will source it from our China network — usually within a week.'}
+            </p>
+            {typeof openAuction === 'function' && (
+              <button className="primary" onClick={() => openAuction({ kind: 'lhd', source: 'lhd-empty' })} type="button">
+                <MessageCircle size={16} /> Ask the desk to source one
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className={'car-grid full-grid' + (layout === 'list' ? ' list-view lhd-list' : '')}>
+            {cars.map(car => (
+              <LhdCard
+                key={car.ref}
+                car={car}
+                layout={layout}
+                onOpen={go}
+                onCompare={toggleCompare}
+                inCompare={compare.includes(car.ref)}
+                saved={saved.includes(car.ref)}
+                onSave={toggleSave}
+                currency={currency}
+                convert={convert}
+                waNumber={waNumber}
+              />
+            ))}
           </div>
         )}
-      </div>
-
-      <CompareTray
-        cars={compareCars}
-        onRemove={toggleCompare}
-        onClear={() => setCompare([])}
-        onOpen={c => go(c.ref)}
-      />
-
-      {state.loading ? (
-        <div className="lhd-grid" aria-label="Loading LHD stock">
-          {[0, 1, 2].map(i => (
-            <div key={i} className="lhd-skeleton-card" aria-hidden="true">
-              <span className="lhd-skeleton-media" />
-              <span className="lhd-skeleton-line" />
-              <span className="lhd-skeleton-line short" />
-            </div>
-          ))}
-        </div>
-      ) : cars.length === 0 ? (
-        <div className="lhd-empty">
-          <CarFront size={30} />
-          <h2>{state.cars.length ? 'No car matches those filters' : 'LHD stock is arriving'}</h2>
-          <p>
-            {state.cars.length
-              ? 'Clear the search or choose another body type. The desk can also watch for the exact car you want.'
-              : 'Tell the desk the model, budget and destination port and we will source it from our China network — usually within a week.'}
-          </p>
-          {typeof openAuction === 'function' && (
-            <button className="lhd-cta primary" onClick={() => openAuction({ kind: 'lhd', source: 'lhd-empty' })} type="button">
-              <MessageCircle size={16} /> Ask the desk to source one
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className={layout === 'list' ? 'lhd-grid list' : 'lhd-grid'}>
-          {cars.map(car => (
-            <LhdCard
-              key={car.ref}
-              car={car}
-              onOpen={() => go(car.ref)}
-              onCompare={toggleCompare}
-              inCompare={compare.includes(car.ref)}
-              saved={saved.includes(car.ref)}
-              onSave={toggleSave}
-              currency={currency}
-              convert={convert}
-            />
-          ))}
-        </div>
-      )}
+      </section>
 
       <section className="lhd-steps">
-        <h2>From a China port to your driveway</h2>
-        <ol className="lhd-steps-list">
-          <li><strong>1 · Choose or brief</strong><span>Pick a car on this page, or tell the desk the model, budget and port.</span></li>
-          <li><strong>2 · Quote in writing</strong><span>One FOB figure for the car, then freight and insurance for your lane.</span></li>
-          <li><strong>3 · Inspect and pay</strong><span>Optional third-party inspection, photographs and video before the balance.</span></li>
-          <li><strong>4 · Ship and clear</strong><span>Export documents from China, tracking to your port, help with customs.</span></li>
-        </ol>
+        <div className="shell">
+          <h2>From a China port to your driveway</h2>
+          <ol className="lhd-steps-list">
+            <li><strong>1 · Choose or brief</strong><span>Pick a car on this page, or tell the desk the model, budget and port.</span></li>
+            <li><strong>2 · Quote in writing</strong><span>One FOB figure for the car, then freight and insurance for your lane.</span></li>
+            <li><strong>3 · Inspect and pay</strong><span>Optional third-party inspection, photographs and video before the balance.</span></li>
+            <li><strong>4 · Ship and clear</strong><span>Export documents from China, tracking to your port, help with customs.</span></li>
+          </ol>
+        </div>
       </section>
 
       <section className="lhd-notes">
-        <h2>How LHD buying works here</h2>
-        <div className="lhd-notes-grid">
-          <article>
-            <h3>One price, FOB</h3>
-            <p>Every figure on this page is an indicative FOB price for the car at a China port. Freight, insurance and destination duty are quoted separately and in writing.</p>
-          </article>
-          <article>
-            <h3>Specification verified</h3>
-            <p>Year, mileage, fuel, body and transmission are checked against the car before we quote — and a third-party inspection report can be ordered for any unit.</p>
-          </article>
-          <article>
-            <h3>Clean photography</h3>
-            <p>We re-host every photograph ourselves. If a picture carries anyone else's watermark we do not list the car at all.</p>
-          </article>
+        <div className="shell">
+          <h2>How LHD buying works here</h2>
+          <div className="lhd-notes-grid">
+            <article>
+              <h3>One price, FOB</h3>
+              <p>Every figure on this page is an indicative FOB price for the car at a China port. Freight, insurance and destination duty are quoted separately and in writing.</p>
+            </article>
+            <article>
+              <h3>Specification verified</h3>
+              <p>Year, mileage, fuel, body and transmission are checked against the car before we quote — and a third-party inspection report can be ordered for any unit.</p>
+            </article>
+            <article>
+              <h3>Clean photography</h3>
+              <p>We re-host every photograph ourselves at full resolution. If a picture carries anyone else's watermark we do not list the car at all.</p>
+            </article>
+          </div>
         </div>
       </section>
 
       <section className="lhd-faq">
-        <h2>Questions the desk gets asked</h2>
-        <div className="lhd-faq-list">
-          {FAQS.map(([q, a], i) => (
-            <div key={q} className={faqOpen === i ? 'lhd-faq-item open' : 'lhd-faq-item'}>
-              <button onClick={() => setFaqOpen(faqOpen === i ? -1 : i)} type="button" aria-expanded={faqOpen === i}>
-                <span>{q}</span>
-                <ChevronDown size={16} />
-              </button>
-              {faqOpen === i && <p>{a}</p>}
-            </div>
-          ))}
+        <div className="shell">
+          <h2>Questions the desk gets asked</h2>
+          <div className="lhd-faq-list">
+            {FAQS.map(([q, a], i) => (
+              <div key={q} className={faqOpen === i ? 'lhd-faq-item open' : 'lhd-faq-item'}>
+                <button onClick={() => setFaqOpen(faqOpen === i ? -1 : i)} type="button" aria-expanded={faqOpen === i}>
+                  <span>{q}</span>
+                  <ChevronDown size={16} />
+                </button>
+                {faqOpen === i && <p>{a}</p>}
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       <section className="lhd-cta-band">
-        <div>
-          <h2>Nothing here fits? We source to order.</h2>
-          <p>Give the desk a model, a budget and a destination port. We quote from our China network, usually within a week.</p>
-        </div>
-        <div className="lhd-cta-band-actions">
-          {typeof openAuction === 'function' && (
-            <button className="lhd-cta primary" onClick={() => openAuction({ kind: 'lhd', source: 'lhd-band' })} type="button">
-              <MessageCircle size={16} /> Ask the desk
-            </button>
-          )}
-          {settings.phone && <a className="lhd-cta ghost" href={telHref(settings.phone)}>Call the desk</a>}
+        <div className="shell">
+          <div>
+            <h2>Nothing here fits? We source to order.</h2>
+            <p>Give the desk a model, a budget and a destination port. We quote from our China network, usually within a week.</p>
+          </div>
+          <div className="lhd-cta-band-actions">
+            {typeof openAuction === 'function' && (
+              <button className="primary" onClick={() => openAuction({ kind: 'lhd', source: 'lhd-band' })} type="button">
+                <MessageCircle size={16} /> Ask the desk
+              </button>
+            )}
+            {settings.phone && <a className="ghost-btn" href={telHref(settings.phone)}>Call the desk</a>}
+          </div>
         </div>
       </section>
     </main>

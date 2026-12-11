@@ -4,7 +4,7 @@
 // the operator's confirm does, exactly like the machinery desk).
 import {
   LHD_SOURCES, DEFAULT_LHD_SOURCE, normalizeLhdSource, normalizeLhdSort,
-  filterAndSortLhd, toPublicLhd, lhdRef, splitLhdPhotos, sanitiseLhdText,
+  filterAndSortLhd, toPublicLhd, lhdRef, splitLhdPhotos, sanitiseLhdText, lhdPhotoAttempts,
   LHD_FORBIDDEN_PUBLIC_KEYS
 } from '../src/lhd-source.js';
 
@@ -83,24 +83,33 @@ export async function mirrorLhdPhotos(db, images, { ref = 'lhd', fetchImpl = nul
   for (let i = 0; i < list.length; i++) {
     const src = String(list[i] || '');
     if (!src) continue;
-    try {
-      const res = await doFetch(src, { signal: AbortSignal.timeout(12000), headers: { accept: 'image/*' } });
-      if (!res || res.ok === false) { failed.push({ src, reason: `HTTP ${res?.status || 0}` }); continue; }
-      const type = String(res.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
-      if (!/^image\/(jpeg|jpg|png|webp|avif)$/.test(type)) { failed.push({ src, reason: `not an image tube: ${type}` }); continue; }
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (!buf.byteLength) { failed.push({ src, reason: 'empty body' }); continue; }
-      if (buf.byteLength > LHD_PHOTO_MAX_BYTES) { failed.push({ src, reason: 'too large' }); continue; }
-      const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : type.includes('avif') ? 'avif' : 'jpg';
-      const path = `${LHD_BUCKET}/${ref}-${String(i + 1).padStart(2, '0')}.${ext}`;
-      const up = await db.storage.from(LHD_BUCKET).upload(path, buf, { contentType: type, upsert: true });
-      if (up?.error) { failed.push({ src, reason: up.error.message || 'upload failed' }); continue; }
-      const { data } = db.storage.from(LHD_BUCKET).getPublicUrl(path);
-      if (!data?.publicUrl) { failed.push({ src, reason: 'no public url' }); continue; }
-      copied.push(data.publicUrl);
-    } catch (err) {
-      failed.push({ src, reason: err?.message || String(err) });
+    // The original upload first; the derivative the product page actually
+    // displayed as the fallback. A 404 on the untouched file used to cost the
+    // whole photograph, which is how the gallery ended up thin.
+    let lastReason = '';
+    for (const attempt of lhdPhotoAttempts(src)) {
+      try {
+        const res = await doFetch(attempt, { signal: AbortSignal.timeout(12000), headers: { accept: 'image/*' } });
+        if (!res || res.ok === false) { lastReason = `HTTP ${res?.status || 0}`; continue; }
+        const type = String(res.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+        if (!/^image\/(jpeg|jpg|png|webp|avif)$/.test(type)) { lastReason = `not an image tube: ${type}`; continue; }
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (!buf.byteLength) { lastReason = 'empty body'; continue; }
+        if (buf.byteLength > LHD_PHOTO_MAX_BYTES) { lastReason = 'too large'; continue; }
+        const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : type.includes('avif') ? 'avif' : 'jpg';
+        const path = `${LHD_BUCKET}/${ref}-${String(i + 1).padStart(2, '0')}.${ext}`;
+        const up = await db.storage.from(LHD_BUCKET).upload(path, buf, { contentType: type, upsert: true });
+        if (up?.error) { lastReason = up.error.message || 'upload failed'; continue; }
+        const { data } = db.storage.from(LHD_BUCKET).getPublicUrl(path);
+        if (!data?.publicUrl) { lastReason = 'no public url'; continue; }
+        copied.push(data.publicUrl);
+        lastReason = '';
+        break;
+      } catch (err) {
+        lastReason = err?.message || String(err);
+      }
     }
+    if (lastReason) failed.push({ src, reason: lastReason });
   }
   return { copied, failed };
 }

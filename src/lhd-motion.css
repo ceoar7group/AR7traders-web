@@ -1,0 +1,21 @@
+/* /left-hand-drive — motion keyframes.
+ *
+ * Kept in their own sheet on purpose: src/lhd.css is asserted to contain only
+ * .lhd-* selectors, and a keyframe block's `from`/`to` steps would read as bare
+ * selectors to that check. Nothing here is scoped to anything — the animations
+ * are only ever applied from .lhd-* rules.
+ */
+@keyframes lhd-stage-run {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes lhd-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+@keyframes lhd-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
