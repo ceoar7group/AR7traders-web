@@ -291,8 +291,14 @@ export async function fetchWithRetry(url, options = {}) {
   if (direct.ok) return direct;
   const blocked = direct.status === 401 || direct.status === 403 || direct.status === 429;
   if (!blocked && !direct.networkError) return direct; // 404s etc. are honest answers, not walls
+  // 2026-11-25 (owner deleted the Jina key after its balance went negative):
+  // a missing key must NOT skip the rescue. The keyless reader tier is free and
+  // rate-limited, which is exactly what a small catalogue crawl needs, so the
+  // ladder runs either way — with the key it sends Authorization + the proxy
+  // pool, without one it sends neither (relayRequestHeaders handles that), and
+  // if every rung refuses the report says the key is missing so the owner
+  // knows a top-up is the lever.
   const key = relayApiKey();
-  if (!key) return { ...direct, relaySkipped: 'no relay key configured' };
   const { deadline = Infinity, now = Date.now, fetchImpl = globalThis.fetch } = options;
 
   // 2026-12-11 (owner: the desk reported `the site answered 403 — the relay
@@ -371,7 +377,12 @@ export async function fetchWithRetry(url, options = {}) {
     }
   }
   if (!answers.length) return direct; // no time left in the run budget
-  return { ...direct, relayError: `the relay answered ${answers.join(' → ')}` };
+  return {
+    ...direct,
+    relayError: `the relay answered ${answers.join(' → ')}`,
+    // Context, not an excuse: with no key the reader is on its free tier.
+    relayKeyState: key ? 'configured' : 'missing (free tier)'
+  };
 }
 
 async function directFetchWithRetry(url, {
@@ -424,6 +435,9 @@ export function describeFetchFailure(page) {
   let base = page.networkError ? `network error${page.error ? ': ' + page.error : ''}` : 'the site answered ' + page.status;
   if (page.relayError) base += ` — ${page.relayError}`;
   else if (page.relaySkipped) base += ` — ${page.relaySkipped}`;
+  if (page.relayError && page.relayKeyState === 'missing (free tier)') {
+    base += ' — no reader key is configured (free tier, rate-limited); a key makes this reliable';
+  }
   return base;
 }
 
