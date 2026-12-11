@@ -1611,6 +1611,9 @@ export default function CrmApp() {
       // "missing fields: fuel, body", "detail fetch failed"…). Show the first
       // few so a run that imported nothing explains itself right here.
       const why = [];
+      // Name the catalogue this run actually read: with more than one source a
+      // report without it cannot be audited after the fact.
+      if (r.source?.key) why.push('Source: ' + (r.source.label || r.source.key));
       if (r.note) why.push(r.note);
       if (r.skipped?.length) {
         const shown = r.skipped.slice(0, 3).join(' · ');
@@ -4372,7 +4375,7 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
   return (
     <div className="crm-goonet">
       <div className="crm-page-head">
-        <div><p>Cars the Goo-net importer brought in (quality-gated photos). Delisted cars disappear from the website automatically. A car that is already on the website or in the inventory is marked as added, so nothing is ever copied twice.</p></div>
+        <div><p>Cars the Japan importer brought in (quality-gated photos). Delisted cars disappear from the website automatically. A car that is already on the website or in the inventory is marked as added, so nothing is ever copied twice.</p></div>
         <div className="crm-tools">
           <label><Search /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search dealer stock…" /></label>
           {filtered.length > 0 && <button onClick={() => exportCsv('goonet', filtered)} title="Download these records as CSV" type="button">CSV</button>}
@@ -4538,6 +4541,15 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
                 <small>{hint}</small>
               </label>
             ))}
+            <label>
+              Where the stock comes from
+              <select value={settingsForm?.goonet_source ?? 'goonet'} disabled={!isAdmin}
+                onChange={e => setSettingsForm(v => ({ ...v, goonet_source: e.target.value }))}>
+                <option value="goonet">Goo-net Exchange — needs the reader relay</option>
+                <option value="sbtjapan">SBT Japan — reads directly, cheapest stock under $6,000</option>
+              </select>
+              <small>Switching source changes only where cars are read from — the price band, low→high order, quality gate and value pass are identical</small>
+            </label>
             <label>
               Which price shelf to crawl
               <select value={settingsForm?.goonet_search_band ?? 'cheap'} disabled={!isAdmin}

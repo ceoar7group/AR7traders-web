@@ -1013,5 +1013,84 @@ console.log('\n-- low-to-high price ordering, price ceiling, search preview & se
     'auto-promote kept low-to-high price ordering too');
 }
 
+
+// ---- Source switch: SBT Japan, read directly (no relay) ---------------------
+// The reason this block exists: the owner's whole point was "do not depend on
+// one walled catalogue". So the run is proved end to end — read SBT, import its
+// cheapest cars, advance the same bookmark, and never touch goo-net at all.
+{
+  const sbtCard = (id, make, model, ym, km, usd, photos) => `
+    <li><a href="https://www.sbtjapan.com/used-cars/${make}/${model}/${id}"><img src="https://img.sbtjapan.com/img/carphoto/${id}/normal/f.jpg?v=1"></a>
+    ${Array.from({ length: photos - 1 }, (_, i) => `<img src="https://img.sbtjapan.com/img/carphoto/${id}/${i + 1}/f.jpg">`).join('')}
+    <h3><a href="https://www.sbtjapan.com/used-cars/${make}/${model}/${id}">${ym} ${make.toUpperCase()} ${model.toUpperCase()}</a></h3>
+    <ul><li>${km}km<span>Mileage</span></li></ul>
+    <p>$ ${usd.toLocaleString()} FOB</p></li>`;
+  const sbtDetail = (id, ym, make, model, km, usd) => `<html><body>
+    <h1>${ym} ${make.toUpperCase()} ${model.toUpperCase()}</h1>
+    ${[0, 1, 2, 3, 4].map(i => `<img src="/img/carphoto/${id}/${i === 0 ? 'normal' : i}/f.jpg">`).join('')}
+    <ul><li>DBA-NSP130</li><li>2015</li><li>Hatchback</li></ul>
+    <p>Mileage${km}km Engine1,300cc TransmissionAT Drive2WD SteeringRHD FuelPETROL</p>
+    <p>Estimated total to destination port USD5,938</p><p>Vehicle Price$${usd.toLocaleString()}</p></body></html>`;
+  const sbtListing = `<html><body>
+    <a href="https://www.sbtjapan.com/used-cars/maker/toyota">TOYOTA (89519)</a>
+    <ul>
+      ${sbtCard('AY5871', 'toyota', 'vitz', '2015/10', '55,000', 3180, 2)}
+      ${sbtCard('BX1180', 'honda', 'fit', '2014/03', '88,000', 2450, 2)}
+      ${sbtCard('CZ2044', 'suzuki', 'alto', '2016/07', '61,000', 1990, 2)}
+    </ul></body></html>`;
+
+  const dbS = memDb();
+  dbS.tables.site_settings = [
+    ['goonet_source', 'sbtjapan'],
+    ['goonet_min_photos', '4'],
+    ['goonet_max_new_per_run', '2'],
+    ['goonet_auto_promote', 'false'],
+    ['goonet_jpy_usd_rate', '0.0068'],
+    ['goonet_bookmark_page', '1'],
+    ['goonet_search_url', 'https://www.goo-net.com/usedcar/price--100/']
+  ].map(([key, value]) => ({ key, value }));
+
+  const sbtCalls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url) => {
+    const u = String(url);
+    sbtCalls.push(u);
+    let body = '', status = 200;
+    if (u.startsWith('https://www.sbtjapan.com/used-cars/cars-under-6000')) body = sbtListing;
+    else if (u.includes('/used-cars/toyota/vitz/AY5871')) body = sbtDetail('AY5871', '2015/10', 'toyota', 'vitz', '55,000', 3180);
+    else if (u.includes('/used-cars/honda/fit/BX1180')) body = sbtDetail('BX1180', '2014/03', 'honda', 'fit', '88,000', 2450);
+    else if (u.includes('/used-cars/suzuki/alto/CZ2044')) body = sbtDetail('CZ2044', '2016/07', 'suzuki', 'alto', '61,000', 1990);
+    else status = 404;
+    return { ok: status < 400, status, text: async () => body };
+  };
+  const resSbt = fakeRes();
+  await handler({ method: 'POST', query: { key: 'test-key' }, headers: {} }, resSbt, { db: dbS.db });
+  global.fetch = realFetch;
+
+  const sbtStock = dbS.tables.japan_dealer_stock || [];
+  const sbtSettings = Object.fromEntries(dbS.tables.site_settings.map(r => [r.key, r.value]));
+
+  ok(resSbt.statusCode === 200, 'SBT run responded 200');
+  ok(resSbt.body?.source?.key === 'sbtjapan' && resSbt.body.source.needsRelay === false,
+    'the report names the source it read, and that it needed no relay');
+  ok(sbtStock.length === 2, 'SBT run imported the priced cars from its listing');
+  eq(sbtStock.map(r => r.stock_no).filter(Boolean).sort(), ['BX1180', 'CZ2044'],
+    'cars are keyed by SBT stock id — and the two CHEAPEST were imported');
+  ok(!sbtStock.some(r => r.stock_no === 'AY5871'),
+    'the dearest car on the page ($3,180) did not jump the queue ahead of cheaper ones');
+  const fit = sbtStock.find(r => r.stock_no === 'BX1180');
+  ok(fit?.make === 'HONDA' && fit?.model === 'FIT', 'SBT make/model parsed into the stock row');
+  ok(fit?.year === 2014 && fit?.km === 88000, 'SBT year and mileage parsed');
+  ok(Math.abs((fit?.price_jpy || 0) - Math.round(2450 / 0.0068)) <= 1,
+    'USD price converted to JPY (' + fit?.price_jpy + ')');
+  ok(fit?.fuel === 'PETROL' && fit?.body === 'Hatchback', 'SBT fuel and body reached the stock row');
+  ok(Number(sbtSettings.goonet_bookmark_page) === 2, 'the same bookmark advanced on the SBT source');
+  ok(sbtCalls.every(u => !u.includes('goo-net') && !u.includes('jina.ai')),
+    'an SBT run never touches goo-net or a reader relay (' + sbtCalls.length + ' fetch(es))');
+  ok(sbtCalls[0].includes('cars-under-6000'), 'the cheapest SBT shelf is crawled first');
+  ok(!sbtCalls.some(u => u.includes('cars-under-10000') || u.includes('cars-under-20000')),
+    'the run stays on the cheap shelf — no drifting to dear cars');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -29,6 +29,7 @@ import {
   llmConfigured, extractCardsWithLlm, buildParserDiagnostic,
   normalizeSearchBand, SEARCH_BANDS, resolveSearchPlan, bandPriceBounds
 } from '../scripts/goonet-core.mjs';
+import {jpAdapter, normalizeJpSource} from '../src/jp-source.js';
 import { rankImports, aiShortlist, describeDeal, annotateRelativeDeals } from './_deal-scout.js';
 import { geminiConfigured } from './_gemini.js';
 
@@ -664,6 +665,17 @@ export default async function handler(req, res, injected) {
       : rawBaseUrl;
     const bookmark = kw ? 1 : Math.max(1, num(s.goonet_bookmark_page, 1));
 
+    // ---- Which catalogue does this run read? ------------------------------
+    // goo-net Exchange bot-gates this host, so reading it needs the reader
+    // relay; a second source (SBT Japan) is server-rendered and read directly.
+    // Only "listing URL in, cards out" and "detail page in, car out" differ —
+    // the band, the low→high price walk, the quality gate, the value pass and
+    // promotion are shared, so a source switch cannot change what may be
+    // imported, only where stock comes from.
+    const jpSourceKey = normalizeJpSource((req.query && req.query.source) || s.goonet_source);
+    const adapter = jpAdapter({source: jpSourceKey, band: searchPlan.band, customUrl: s.goonet_search_url});
+    report.source = {key: adapter.key, label: adapter.label, needsRelay: adapter.needsRelay};
+
     // ---- 1. Crawl the bookmarked listing page -----------------------------
     //
     // The fetch can fail four different ways, and each gets its own bounded
@@ -674,7 +686,7 @@ export default async function handler(req, res, injected) {
     //   403/429 (blocked)       → NO retry, NO fallback. fetchPage already
     //     tried the relay once; hammering the gate only makes it stickier.
     // The bookmark NEVER advances on any recovery path, so no page is skipped.
-    const pageUrl = listingPageUrlFor(baseUrl, bookmark);
+    const pageUrl = adapter.needsRelay ? listingPageUrlFor(baseUrl, bookmark) : adapter.listingUrlFor(bookmark);
     let fetched = await fetchPage(pageUrl, { timeoutMs: 7000 });
     let failure = classifyListingFailure(fetched);
     let retried = false;
@@ -698,7 +710,7 @@ export default async function handler(req, res, injected) {
       failure = classifyListingFailure(fetched);
     }
     let fallbackUsed = false, fallbackUrl = null, fallbackError = null, fetchedBeforeFallbackKind = null;
-    if (failure && failure.transient && !kw && !overBudget()) {
+    if (failure && failure.transient && !kw && adapter.needsRelay && !overBudget()) {
       fallbackUrl = listingPageUrlFor(FALLBACK_SEARCH_URL, 1);
       if (fallbackUrl !== pageUrl) {
         // The fallback's relay leg gets whatever patience is left: at least
@@ -798,13 +810,13 @@ export default async function handler(req, res, injected) {
       return send(res, 200, isPreview ? { ...report, ok: true, preview: true, candidates: [], readyCount: 0, wouldImport: 0 } : report);
     }
     const parsedUrl = fallbackUsed ? fallbackUrl : pageUrl;
-    let page = parseListingPage(fetched.html, parsedUrl);
+    let page = adapter.parseListing(fetched.html, parsedUrl);
     let usedFetch = fetched;
 
     // Rescue: the bookmarked search can come back (nearly) empty — retry the
     // same bookmark page against a wider, always-populated search. (Skipped
     // when the run already fell back to the fallback search's page 1.)
-    if (page.cars.length < 2 && !fallbackUsed && !kw) {
+    if (page.cars.length < 2 && !fallbackUsed && !kw && adapter.needsRelay) {
       const rescueUrl = listingPageUrlFor(FALLBACK_SEARCH_URL, bookmark);
       if (rescueUrl !== pageUrl && !overBudget()) {
         const rescue = await fetchPage(rescueUrl, { timeoutMs: 7000 });
@@ -1037,12 +1049,12 @@ export default async function handler(req, res, injected) {
       // A card whose <h3> title link did not parse has no `url`, but its stock
       // id is enough to rebuild the canonical detail URL — without this the car
       // was skipped as "detail fetch failed" even though goo-net had it.
-      const detailUrl = card.url || detailUrlFor(card.goonet_id);
+      const detailUrl = adapter.detailUrlFor(card) || (card.goonet_id && adapter.needsRelay ? detailUrlFor(card.goonet_id) : null);
       if (!detailUrl) { report.rejected++; report.skipped.push(`${card.stock_no}: no usable detail URL`); continue; }
       const detailFetched = await fetchPage(detailUrl, { timeoutMs: 5000, purpose: 'detail' });
       let car = card;
       if (detailFetched.ok) {
-        car = mergeCardAndDetail(card, parseDetailPage(detailFetched.html, card.url));
+        car = mergeCardAndDetail(card, adapter.parseDetail(detailFetched.html, detailUrl));
       } else {
         report.rejected++;
         report.skipped.push(`${card.stock_no}: detail fetch failed`);
@@ -1275,7 +1287,10 @@ export default async function handler(req, res, injected) {
     }
 
     // ---- 3. Delist check on a few existing cars ---------------------------
-    if (!overBudget()) {
+    // Goo-net only: this step re-reads goo-net detail pages and asks a goo-net
+    // question ("is this listing gone?"). Running it against another source's
+    // URLs would delist live stock on a page shape it cannot read.
+    if (!overBudget() && adapter.needsRelay) {
       const { data: checkRows } = await db.from('japan_dealer_stock')
         .select('*').eq('available', true).order('last_seen_at', { ascending: true })
         .limit(maxDelistCheck);
@@ -1294,7 +1309,7 @@ export default async function handler(req, res, injected) {
 
     // ---- 4. Weekly maintenance: delist a FEW older cars -------------------
     const lastWeeklyDelist = s.goonet_last_weekly_delist ? Date.parse(s.goonet_last_weekly_delist) : 0;
-    if (!overBudget() && Date.now() - lastWeeklyDelist > WEEK_MS) {
+    if (adapter.needsRelay && !overBudget() && Date.now() - lastWeeklyDelist > WEEK_MS) {
       const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const { data: oldCars } = await db.from('japan_dealer_stock')
         .select('*').eq('available', true).lt('imported_at', cutoff)
