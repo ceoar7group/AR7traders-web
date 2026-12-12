@@ -371,7 +371,7 @@ const de = {
   'nav.brands': 'Marken',
   'nav.more': 'Mehr',
   'nav.allInventory': 'Gesamter Bestand',
-  'nav.lhdCars': 'Linkslenker-Fahrzeuge',
+  'nav.lhdCars': 'Chinesische Autos',
   'nav.japanCars': 'Japan-Autos',
   'nav.machineryEquip': 'Maschinen & Geräte',
   'nav.world': 'Weltweites Netzwerk',

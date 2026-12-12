@@ -371,7 +371,7 @@ const sw = {
   'nav.brands': 'Chapa',
   'nav.more': 'Zaidi',
   'nav.allInventory': 'Hifadhi yote',
-  'nav.lhdCars': 'Magari ya usukani wa kushoto',
+  'nav.lhdCars': 'Magari ya China',
   'nav.japanCars': 'Magari ya Japani',
   'nav.machineryEquip': 'Mashine na vifaa',
   'nav.world': 'Mtandao wa dunia',

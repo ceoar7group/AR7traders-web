@@ -371,7 +371,7 @@ const fa = {
   'nav.brands': 'برندها',
   'nav.more': 'بیشتر',
   'nav.allInventory': 'همه موجودی',
-  'nav.lhdCars': 'خودروهای فرمان‌چپ',
+  'nav.lhdCars': 'خودروهای چینی',
   'nav.japanCars': 'خودروهای ژاپنی',
   'nav.machineryEquip': 'ماشین‌آلات و تجهیزات',
   'nav.world': 'شبکه جهانی',

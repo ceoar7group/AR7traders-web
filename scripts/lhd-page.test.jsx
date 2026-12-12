@@ -57,6 +57,11 @@ const cars = [
 ];
 const pageHtml = renderToString(<CurrencyProvider><LhdPage navigate={() => {}} openAuction={() => {}} /></CurrencyProvider>);
 has(pageHtml, 'LEFT-HAND-DRIVE STOCK', 'the kicker renders');
+// 2026-12-12 (owner): "on the website when we click on inventory the left hand
+// drive car should be names as china car". The category is China cars in the
+// Inventory menu, in the hub card on /inventory, and on the page it opens — the
+// URL and the spelled-out headline stay, so nothing already indexed breaks.
+has(pageHtml, 'CHINA CARS', 'the page kicker names the category China cars');
 has(pageHtml, 'watermark', 'the clean-photography promise is on the page');
 ok(!/made-in-china|bymotorcar/i.test(pageHtml), 'no source name in the page source');
 
@@ -71,6 +76,26 @@ has(pageHtml, 'lhd-stage', 'the header runs a slide show of the cars in stock');
 
 has(pageHtml, 'lhd-hero-stats', 'the header still states the stock numbers');
 ok(!/lhd-hero-trust/.test(pageHtml), 'no trust-chip row is rendered');
+// ---- the category is named "China cars" everywhere the operator sees it ----
+const headerSource = readFileSync('src/site-header.jsx', 'utf8');
+ok(headerSource.includes("'China cars', 'lhd', 'nav.lhdCars'"),
+  'the Inventory menu entry is labelled China cars');
+ok(!headerSource.includes("'Left-hand-drive cars', 'lhd'"),
+  'the old left-hand-drive menu label is gone');
+const dictEnglish = readFileSync('src/i18n.js', 'utf8');
+ok(/\n\s*'nav\.lhdCars': 'China cars',/.test(dictEnglish), 'the English nav label says China cars');
+const dictFiles = ['de', 'es', 'fr', 'pt', 'ru', 'zh', 'ja', 'ar', 'fa', 'ps', 'tr', 'ur', 'sw', 'ha'];
+const untranslated = dictFiles.filter(lang => {
+  const dict = readFileSync(`src/i18n-dicts/${lang}.js`, 'utf8');
+  const m = dict.match(/'nav\.lhdCars': '([^']*)'/);
+  return !m || /left|gauche|izquierda|sinistra|esquerda|links/i.test(m[1]);
+});
+ok(untranslated.length === 0,
+  `every language names the category China cars${untranslated.length ? ' — still left-hand drive in ' + untranslated.join(', ') : ''}`);
+const innerSource = readFileSync('src/inner-page.jsx', 'utf8');
+ok(innerSource.includes('<span>CHINA CARS</span>'), 'the /inventory hub card says CHINA CARS');
+ok(!innerSource.includes('CHINA · LEFT-HAND DRIVE'), 'the old hub card label is gone');
+
 const lhdSource = readFileSync('src/lhd.jsx', 'utf8');
 ok(lhdSource.includes('className="inner-page detail-page lhd-page lhd-detail"'),
   'the car page uses the inventory detail page shell');

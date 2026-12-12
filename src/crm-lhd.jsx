@@ -9,6 +9,10 @@
 //      way in, so no supplier URL is ever published.
 //   4. Publish / unpublish / delete from the same list — one car at a time, or
 //      a whole selection at once.
+//   5. Edit a car that is already on the desk (2026-12-12 owner: "the chinese
+//      car desk doesnt have editing option"). Correcting a mileage, a price or
+//      a photograph used to mean delete-and-re-import, which lost the
+//      reference and the gallery; Edit fixes the row in place instead.
 //
 // Nothing here names the source to a customer: the desk can show the source of
 // a *preview* (the operator needs to know what they are looking at) but the
@@ -22,8 +26,8 @@
 // data-shape surprise can only ever cost the desk panel, never the CRM.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Check, CheckSquare, ExternalLink, Loader2, Play, RefreshCw, Search,
-  Square, Trash2, Upload
+  AlertTriangle, Check, CheckSquare, ExternalLink, Loader2, Pencil, Play, RefreshCw,
+  Save, Search, Square, Trash2, Upload, X
 } from 'lucide-react';
 import './crm-lhd.css';
 
@@ -40,6 +44,7 @@ const api = async (token, path, options = {}) => {
   if (!res.ok) {
     const err = new Error(data?.error || `Request failed (${res.status})`);
     err.status = res.status;
+    err.problems = Array.isArray(data?.problems) ? data.problems : null;
     err.storage = data?.storage || null;
     err.ownerAction = data?.ownerAction || data?.storage?.ownerAction || null;
     throw err;
@@ -102,6 +107,11 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   // pointing at them. The desk can report them, and remove them on a second,
   // explicit click. Referenced files are never touched.
   const [cleanup, setCleanup] = useState({ busy: false, report: null, error: null });
+  // Manual editing (2026-12-12 owner: "the chinese car desk doesnt have editing
+  // option"). `editor` holds one car at a time: the draft the operator is
+  // typing into, the gallery as it stood (so a removed photo can be put back),
+  // and whatever the server refused. Nothing is written until Save.
+  const [editor, setEditor] = useState(null);
 
   const load = useCallback(async () => {
     setDesk(d => ({ ...d, loading: true, error: null }));
@@ -237,6 +247,86 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
     setPicked(new Set());
     notify(`${done} car${done === 1 ? '' : 's'} ${kind === 'delete' ? 'deleted' : kind === 'publish' ? 'published' : 'hidden'}.`);
     if (onRefresh) await onRefresh();
+  };
+
+  // ---- Editing one existing car ------------------------------------------
+  const openEditor = (car) => {
+    const gallery = asArray(car.images);
+    setEditor({
+      id: car.id,
+      ref: car.ref || null,
+      busy: false,
+      problems: [],
+      gallery,
+      draft: {
+        brand: car.brand || '',
+        model: car.model || '',
+        year: car.year ?? '',
+        km: car.km ?? '',
+        fuel: car.fuel || '',
+        body: car.body || '',
+        transmission: car.transmission || '',
+        engine: car.engine || '',
+        price_usd: car.price_usd ?? '',
+        summary: car.summary || '',
+        published: car.published !== false,
+        images: gallery
+      }
+    });
+  };
+
+  const closeEditor = () => setEditor(null);
+
+  const patchDraft = (key, value) => setEditor(prev => (prev
+    ? { ...prev, problems: [], draft: { ...prev.draft, [key]: value } }
+    : prev));
+
+  const toggleDraftPhoto = (src) => setEditor(prev => {
+    if (!prev) return prev;
+    const images = prev.draft.images.includes(src)
+      ? prev.draft.images.filter(u => u !== src)
+      : [...prev.draft.images, src];
+    return { ...prev, problems: [], draft: { ...prev.draft, images } };
+  });
+
+  const saveEditor = async () => {
+    if (!editor) return;
+    const d = editor.draft;
+    // Send every editable field: an emptied box must clear the value, not be
+    // read as "leave it alone" (which is what an omitted key would mean).
+    const patch = {
+      brand: d.brand,
+      model: d.model,
+      year: d.year,
+      km: d.km === '' ? null : d.km,
+      fuel: d.fuel,
+      body: d.body,
+      transmission: d.transmission,
+      engine: d.engine,
+      price_usd: d.price_usd,
+      summary: d.summary,
+      published: d.published,
+      images: d.images
+    };
+    setEditor(prev => (prev ? { ...prev, busy: true, problems: [] } : prev));
+    try {
+      const out = await api(token, '/api/site-content?lhd=update', {
+        method: 'POST',
+        body: JSON.stringify({ id: editor.id, patch })
+      });
+      const saved = out?.car || {};
+      setDesk(prev => ({
+        ...prev,
+        cars: prev.cars.map(c => (c.id === editor.id ? { ...c, ...saved, id: c.id } : c))
+      }));
+      notify(out?.note || `${carName(saved)} saved.`);
+      setEditor(null);
+      if (onRefresh) await onRefresh();
+    } catch (err) {
+      setEditor(prev => (prev
+        ? { ...prev, busy: false, problems: asArray(err.problems).length ? asArray(err.problems) : [err.message] }
+        : prev));
+    }
   };
 
   const runCleanup = async (confirm) => {
@@ -587,43 +677,179 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
           ) : (
             <div className="lhd-stock-table">
               {cars.map(car => (
-                <div className="lhd-stock-row" key={car.id}>
-                  <label className="lhd-stock-pick">
-                    <input
-                      type="checkbox"
-                      checked={picked.has(car.id)}
-                      onChange={e => setPicked(prev => {
-                        const next = new Set(prev);
-                        if (e.target.checked) next.add(car.id); else next.delete(car.id);
-                        return next;
-                      })}
-                      aria-label={`Pick ${carName(car)}`}
-                    />
-                  </label>
-                  <div className="lhd-stock-photo">
-                    {car.image ? <img src={car.image} alt={carName(car)} loading="lazy" /> : <span>—</span>}
+                <React.Fragment key={car.id}>
+                  <div className={editor?.id === car.id ? 'lhd-stock-row editing' : 'lhd-stock-row'}>
+                    <label className="lhd-stock-pick">
+                      <input
+                        type="checkbox"
+                        checked={picked.has(car.id)}
+                        onChange={e => setPicked(prev => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(car.id); else next.delete(car.id);
+                          return next;
+                        })}
+                        aria-label={`Pick ${carName(car)}`}
+                      />
+                    </label>
+                    <div className="lhd-stock-photo">
+                      {car.image ? <img src={car.image} alt={carName(car)} loading="lazy" /> : <span>—</span>}
+                    </div>
+                    <div className="lhd-stock-main">
+                      <p className="lhd-preview-ref">{car.ref} · {car.year || '—'} · {car.km != null ? `${Number(car.km).toLocaleString()} km` : 'km n/a'}</p>
+                      <h4>{carName(car)}</h4>
+                      <p className="lhd-preview-specs">{[car.fuel, car.body, car.transmission].filter(Boolean).join(' · ')}</p>
+                    </div>
+                    <div className="lhd-stock-price">{money(car.price_usd)}</div>
+                    <div className="lhd-stock-actions">
+                      <button
+                        className="lhd-edit-open"
+                        onClick={() => (editor?.id === car.id ? closeEditor() : openEditor(car))}
+                        disabled={!isAdmin || busyId === car.id}
+                        type="button"
+                        title={`Edit ${carName(car)} — details, price and photographs`}
+                        aria-expanded={editor?.id === car.id}
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                      <button
+                        className={car.published !== false ? 'on' : ''}
+                        onClick={() => toggleCar(car)}
+                        disabled={!isAdmin || busyId === car.id}
+                        type="button"
+                        title={car.published !== false ? 'Hide from the website' : 'Publish to the website'}
+                      >
+                        {car.published !== false ? 'Published' : 'Hidden'}
+                      </button>
+                      <button className="danger" onClick={() => removeCar(car)} disabled={!isAdmin || busyId === car.id} type="button" title="Delete this car">
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="lhd-stock-main">
-                    <p className="lhd-preview-ref">{car.ref} · {car.year || '—'} · {car.km != null ? `${Number(car.km).toLocaleString()} km` : 'km n/a'}</p>
-                    <h4>{carName(car)}</h4>
-                    <p className="lhd-preview-specs">{[car.fuel, car.body, car.transmission].filter(Boolean).join(' · ')}</p>
-                  </div>
-                  <div className="lhd-stock-price">{money(car.price_usd)}</div>
-                  <div className="lhd-stock-actions">
-                    <button
-                      className={car.published !== false ? 'on' : ''}
-                      onClick={() => toggleCar(car)}
-                      disabled={!isAdmin || busyId === car.id}
-                      type="button"
-                      title={car.published !== false ? 'Hide from the website' : 'Publish to the website'}
+
+                  {editor?.id === car.id && (
+                    <form
+                      className="lhd-edit"
+                      // noValidate: the server's rules are the ones that matter,
+                      // and they arrive as sentences in the panel. Native
+                      // validation would block the submit silently and leave the
+                      // operator with a button that does nothing.
+                      noValidate
+                      onSubmit={e => { e.preventDefault(); saveEditor(); }}
+                      aria-label={`Edit ${carName(car)}`}
                     >
-                      {car.published !== false ? 'Published' : 'Hidden'}
-                    </button>
-                    <button className="danger" onClick={() => removeCar(car)} disabled={!isAdmin || busyId === car.id} type="button" title="Delete this car">
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
+                      <div className="lhd-edit-head">
+                        <strong>Editing {editor.ref || car.ref}</strong>
+                        <span>The website shows the new details the moment you save.</span>
+                        <button type="button" className="lhd-edit-close" onClick={closeEditor} title="Cancel"><X size={14} /></button>
+                      </div>
+
+                      {editor.problems.length > 0 && (
+                        <ul className="lhd-edit-problems">
+                          {editor.problems.map((p, i) => <li key={i}>{p}</li>)}
+                        </ul>
+                      )}
+
+                      <div className="lhd-edit-grid">
+                        <label>
+                          <span>Make / brand</span>
+                          <input value={editor.draft.brand} onChange={e => patchDraft('brand', e.target.value)} maxLength={40} placeholder="e.g. BYD" />
+                        </label>
+                        <label>
+                          <span>Model</span>
+                          <input value={editor.draft.model} onChange={e => patchDraft('model', e.target.value)} maxLength={80} placeholder="e.g. Song Plus" />
+                        </label>
+                        <label>
+                          <span>Model year</span>
+                          <input type="number" min="1950" max="2100" inputMode="numeric" value={editor.draft.year} onChange={e => patchDraft('year', e.target.value)} />
+                        </label>
+                        <label>
+                          <span>Mileage (km)</span>
+                          <input type="number" min="0" step="1" inputMode="numeric" value={editor.draft.km} onChange={e => patchDraft('km', e.target.value)} />
+                        </label>
+                        <label>
+                          <span>Fuel</span>
+                          <input value={editor.draft.fuel} onChange={e => patchDraft('fuel', e.target.value)} maxLength={30} placeholder="Petrol / Electric / Hybrid" list="lhd-fuel-options" />
+                          <datalist id="lhd-fuel-options">
+                            <option value="Petrol" /><option value="Diesel" /><option value="Hybrid" /><option value="Electric" /><option value="Plug-in hybrid" />
+                          </datalist>
+                        </label>
+                        <label>
+                          <span>Body</span>
+                          <input value={editor.draft.body} onChange={e => patchDraft('body', e.target.value)} maxLength={30} placeholder="SUV / Sedan / Van" />
+                        </label>
+                        <label>
+                          <span>Transmission</span>
+                          <input value={editor.draft.transmission} onChange={e => patchDraft('transmission', e.target.value)} maxLength={30} placeholder="Automatic / Manual" />
+                        </label>
+                        <label>
+                          <span>Engine</span>
+                          <input value={editor.draft.engine} onChange={e => patchDraft('engine', e.target.value)} maxLength={24} placeholder="1.5T / 150 kW" />
+                        </label>
+                        <label>
+                          <span>Price to customer (US$)</span>
+                          <input
+                            type="number"
+                            min="50"
+                            step="50"
+                            inputMode="numeric"
+                            value={editor.draft.price_usd}
+                            onChange={e => patchDraft('price_usd', e.target.value)}
+                          />
+                          <small>Rounds to the nearest US$50, the same step every quote uses.</small>
+                        </label>
+                        <label className="lhd-edit-wide">
+                          <span>Summary shown on the card</span>
+                          <textarea rows={2} maxLength={400} value={editor.draft.summary} onChange={e => patchDraft('summary', e.target.value)} placeholder="Optional — one or two lines about condition, options or delivery" />
+                        </label>
+                      </div>
+
+                      <div className="lhd-edit-photos" role="group" aria-label="Photographs — untick any that should not be published">
+                        <p className="lhd-edit-photos-head">
+                          Photographs — {editor.draft.images.length} of {editor.gallery.length} kept.
+                          The first kept photo is the card cover.
+                        </p>
+                        <div className="lhd-edit-photo-strip">
+                          {editor.gallery.map(src => {
+                            const kept = editor.draft.images.includes(src);
+                            return (
+                              <button
+                                key={src}
+                                type="button"
+                                className={kept ? 'lhd-photo kept' : 'lhd-photo dropped'}
+                                aria-pressed={kept}
+                                title={kept ? 'Untick to leave this photograph out' : 'Tick to keep this photograph'}
+                                onClick={() => toggleDraftPhoto(src)}
+                              >
+                                <img src={src} alt="" loading="lazy" />
+                                <span className="lhd-photo-tick">{kept ? <Check size={11} /> : null}</span>
+                                {kept && src === editor.draft.images[0] ? <span className="lhd-photo-cover">cover</span> : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {editor.gallery.length === 0 && <p className="lhd-empty-note">This car has no photographs yet — add one from a fresh import before publishing.</p>}
+                        {editor.draft.images.length === 0 && editor.gallery.length > 0 && editor.draft.published && (
+                          <p className="lhd-edit-warn">
+                            <AlertTriangle size={12} /> A published car needs at least one photograph — tick one back, or untick Published.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="lhd-edit-foot">
+                        <label className="lhd-edit-publish">
+                          <input type="checkbox" checked={editor.draft.published} onChange={e => patchDraft('published', e.target.checked)} />
+                          <span>Published on the website</span>
+                        </label>
+                        <div className="lhd-edit-actions">
+                          <button type="button" onClick={closeEditor} disabled={editor.busy}>Cancel</button>
+                          <button type="submit" className="primary" disabled={editor.busy}>
+                            {editor.busy ? <Loader2 className="spin" size={14} /> : <Save size={14} />} Save changes
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  )}
+                </React.Fragment>
               ))}
             </div>
           )}

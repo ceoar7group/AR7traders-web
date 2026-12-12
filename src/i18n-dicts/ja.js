@@ -337,7 +337,7 @@ const ja = {
   'nav.brands': 'ブランド',
   'nav.more': 'その他',
   'nav.allInventory': '全在庫',
-  'nav.lhdCars': '左ハンドル車',
+  'nav.lhdCars': '中国車',
   'nav.japanCars': '日本車',
   'nav.machineryEquip': '機械・機材',
   'nav.world': '世界ネットワーク',

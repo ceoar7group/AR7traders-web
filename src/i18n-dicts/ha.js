@@ -371,7 +371,7 @@ const ha = {
   'nav.brands': 'Alamomi',
   'nav.more': 'Ƙari',
   'nav.allInventory': 'Duk kaya',
-  'nav.lhdCars': 'Motocin tuƙi na hagu',
+  'nav.lhdCars': 'Motocin China',
   'nav.japanCars': 'Motocin Japan',
   'nav.machineryEquip': 'Injuna da kayan aiki',
   'nav.world': 'Hanyar sadarwa ta duniya',

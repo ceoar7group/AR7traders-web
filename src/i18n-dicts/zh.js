@@ -371,7 +371,7 @@ const zh = {
   'nav.brands': '品牌',
   'nav.more': '更多',
   'nav.allInventory': '全部库存',
-  'nav.lhdCars': '左舵车',
+  'nav.lhdCars': '中国车',
   'nav.japanCars': '日本车',
   'nav.machineryEquip': '机械与设备',
   'nav.world': '全球网络',

@@ -75,7 +75,8 @@ const INVENTORY_LINKS = [
   [Wrench, 'Machinery & equipment', 'machinery', 'nav.machineryEquip'],
   // 2026-11-25: LHD stock is its own catalogue with its own page, so it gets
   // its own entry beside Inventory rather than a filter inside it.
-  [CarFront, 'Left-hand-drive cars', 'lhd', 'nav.lhdCars'],
+  // 2026-12-12 (owner): the category reads "China cars" in the Inventory menu.
+  [CarFront, 'China cars', 'lhd', 'nav.lhdCars'],
   // 2026-12-12 (owner): the cars the Japan car desk publishes get their own
   // page — /japan-cars — so they are reachable by name, not only as a slice of
   // the all-inventory list.
