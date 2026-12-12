@@ -180,6 +180,109 @@ export function applyLhdPreviewEdits(row, preview) {
   return row;
 }
 
+/**
+ * The fields a person may change on a car already on the desk.
+ *
+ * 2026-12-12 (owner: "the chinese car desk doesnt have editing option"). Until
+ * now the desk could import, hide, publish and delete — fixing a wrong mileage
+ * or a mistyped price meant deleting the car and re-importing it, which also
+ * threw away its reference and its gallery. Manual editing is deliberately
+ * narrower than the row: provenance (`source_url`, `source_price_usd`, `ref`,
+ * `source`, `added_by`) is never writable from the desk, so an edit cannot
+ * rewrite where a car came from or what the supplier asked for it.
+ */
+export const LHD_EDITABLE_FIELDS = [
+  'title', 'brand', 'model', 'year', 'km', 'fuel', 'body', 'transmission',
+  'engine', 'price_usd', 'summary', 'published', 'images'
+];
+
+/** A photograph may only ever be one of OUR bucket's files. */
+export function isOwnLhdPhoto(src) {
+  const url = String(src || '').trim();
+  if (!url) return false;
+  return url.includes(`/public/${LHD_BUCKET}/`) || url.includes(`/${LHD_BUCKET}/`);
+}
+
+/**
+ * Patch → column changes, with the desk's rules applied.
+ *
+ * Returns { changes, problems, dropped }. `problems` non-empty means the save
+ * must be refused with those messages shown verbatim. `dropped` lists
+ * photographs that were refused (a supplier URL, a watermarked file), so the
+ * desk can say what happened instead of silently losing them.
+ */
+export function lhdEditorChanges(current, patch) {
+  const row = current && typeof current === 'object' ? current : {};
+  const input = patch && typeof patch === 'object' ? patch : {};
+  const changes = {};
+  const problems = [];
+  const dropped = [];
+
+  const text = (value, max) => sanitiseLhdText(String(value || ''), { max });
+  const has = key => Object.prototype.hasOwnProperty.call(input, key);
+
+  for (const [key, max] of [['brand', 40], ['model', 80], ['fuel', 30], ['body', 30], ['transmission', 30], ['engine', 24], ['summary', 400]]) {
+    if (has(key)) changes[key] = text(input[key], max) || null;
+  }
+  if (has('title')) changes.title = text(input.title, 140) || null;
+
+  if (has('year')) {
+    const year = Number(input.year);
+    const ceiling = new Date().getFullYear() + 1;
+    if (!Number.isFinite(year) || year < 1950 || year > ceiling) {
+      problems.push(`Model year must be between 1950 and ${ceiling}.`);
+    } else changes.year = Math.round(year);
+  }
+
+  if (has('km')) {
+    const km = Number(input.km);
+    if (input.km === '' || input.km === null) changes.km = null;
+    else if (!Number.isFinite(km) || km < 0 || km > 2_000_000) problems.push('Mileage must be a whole number of kilometres.');
+    else changes.km = Math.round(km);
+  }
+
+  if (has('price_usd')) {
+    const price = Number(input.price_usd);
+    // Same US$50 step as every other LHD quote, so an edited price is not a
+    // different kind of number from an imported one.
+    if (!Number.isFinite(price) || price <= 0) problems.push('The price must be a positive amount in US dollars.');
+    else changes.price_usd = Math.max(50, Math.round(price / 50) * 50);
+  }
+
+  if (has('published')) changes.published = input.published !== false;
+
+  if (has('images')) {
+    const listed = Array.isArray(input.images) ? input.images : [];
+    const kept = [];
+    for (const raw of listed) {
+      const src = String(raw || '').trim();
+      if (!src) continue;
+      // Our own storage only: a supplier URL here would publish the source's
+      // host on the card, which the owner's anonymity rule forbids.
+      if (!isOwnLhdPhoto(src)) { dropped.push(src); continue; }
+      const split = splitLhdPhotos([src]);
+      if (!split.clean.length) { dropped.push(src); continue; }
+      if (!kept.includes(src)) kept.push(src);
+    }
+    // A published card IS a photograph (toPublicLhd refuses a photoless row),
+    // so a live car may never be left with an empty gallery. A hidden car may:
+    // that is how an operator parks a car whose photos all had to go.
+    const wantPublished = changes.published !== undefined ? changes.published : row.published !== false;
+    if (!kept.length && wantPublished) problems.push('A published car needs at least one photograph — keep one, or untick Published first.');
+    else changes.images = kept.slice(0, 20);
+  }
+
+  // A nameless car cannot render: fall back to brand + model, or refuse.
+  if (has('brand') || has('model') || has('title')) {
+    const brand = changes.brand !== undefined ? changes.brand : row.brand;
+    const model = changes.model !== undefined ? changes.model : row.model;
+    const title = changes.title !== undefined ? changes.title : row.title;
+    if (!title && !(brand && model)) problems.push('Give the car a brand and a model (or a title) before saving.');
+  }
+
+  return { changes, problems, dropped };
+}
+
 /** Reasons a preview cannot be imported (empty array = importable). */
 export function validateLhdRow(row, { minPhotos = 3 } = {}) {
   const errors = [];

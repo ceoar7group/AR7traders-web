@@ -371,7 +371,7 @@ const ru = {
   'nav.brands': 'Марки',
   'nav.more': 'Ещё',
   'nav.allInventory': 'Весь склад',
-  'nav.lhdCars': 'Автомобили с левым рулём',
+  'nav.lhdCars': 'Китайские автомобили',
   'nav.japanCars': 'Автомобили из Японии',
   'nav.machineryEquip': 'Техника и оборудование',
   'nav.world': 'Мировая сеть',

@@ -87,9 +87,9 @@ function AlsoListedBand({ navigate }) {
       <div className="inv-also-cards">
         {china ? (
           <a className="inv-also-card" href="/left-hand-drive" onClick={e => { e.preventDefault(); navigate('lhd'); }}>
-            <span>CHINA · LEFT-HAND DRIVE</span>
+            <span>CHINA CARS</span>
             <b>{china} {china === 1 ? 'car' : 'cars'} listed</b>
-            <small>Chinese LHD stock, published with our own photographs and an FOB price <ArrowRight/></small>
+            <small>China cars — left-hand drive, published with our own photographs and an FOB price <ArrowRight/></small>
           </a>
         ) : null}
         {machines ? (

@@ -808,7 +808,10 @@ export function LhdPage({ navigate, openAuction }) {
       <header className="lhd-hero">
         <div className="shell lhd-hero-grid">
           <div className="lhd-hero-copy">
-            <p className="lhd-kicker"><span className="live-dot" aria-hidden="true" /> LEFT-HAND-DRIVE STOCK</p>
+            {/* 2026-12-12 (owner): the Inventory menu names this category "China cars",
+               so the page it opens says the same thing. The headline keeps the
+               spelled-out left-hand-drive wording for search. */}
+            <p className="lhd-kicker"><span className="live-dot" aria-hidden="true" /> CHINA CARS · LEFT-HAND-DRIVE STOCK</p>
             <h1>Left-hand-drive cars,<br />sourced from China and shipped to your port.</h1>
             <p className="lhd-hero-lede">
               China's domestic market is left-hand drive, so the world's largest car market is also the
@@ -816,7 +819,7 @@ export function LhdPage({ navigate, openAuction }) {
               and quotes you one FOB price with the export documents included.
             </p>
             <div className="lhd-hero-actions">
-              <a className="primary" href="#lhd-stock"><CarFront size={16} /> Browse {state.cars.length || 'the'} LHD cars</a>
+              <a className="primary" href="#lhd-stock"><CarFront size={16} /> Browse {state.cars.length || 'the'} China cars</a>
               <button className="ghost-btn" onClick={() => openAuction?.({ kind: 'lhd', source: 'lhd-hero' })} type="button">
                 <MessageCircle size={16} /> Source a car for me
               </button>

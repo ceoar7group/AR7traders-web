@@ -101,7 +101,8 @@ import { runScraper } from './_machinery-scraper.js';
 // both dispatch through ?lhd=… below.
 import {
   LHD_TABLE, readLhdRows, lhdPublicList, importLhdPreviews,
-  readLhdSettings, LHD_SOURCES, normalizeLhdSource, lhdNumber, pruneLhdPhotos
+  readLhdSettings, LHD_SOURCES, normalizeLhdSource, lhdNumber, pruneLhdPhotos,
+  lhdEditorChanges
 } from './_lhd.js';
 import { runLhdScraper } from './_lhd-scraper.js';
 import { toPublicLhd } from '../src/lhd-source.js';
@@ -1284,6 +1285,7 @@ async function agentDispatch(req, res, action, injected = {}) {
 //   POST ?lhd=scrape                   crawl the source → PREVIEW ONLY
 //   POST ?lhd=import                   write the previews the operator kept
 //   POST ?lhd=publish                  { id, published } — show/hide one car
+//   POST ?lhd=update                   { id, patch } — correct a published car
 //   POST ?lhd=delete                   { id } — remove a row for good
 //
 // The scrape action writes nothing: the desk renders the previews, the operator
@@ -1414,6 +1416,59 @@ async function lhdDispatch(req, res, action, injected = {}) {
       });
     }
 
+    // 2026-12-12 (owner: "the chinese car desk doesnt have editing option").
+    // Correcting a car used to mean deleting it and importing it again, which
+    // lost its reference and its gallery. Only the LHD_EDITABLE_FIELDS are
+    // writable — provenance stays as imported — and the same rules as import
+    // apply (website-safe text, US$50 price step, our own photographs only).
+    if (action === 'update' && req.method === 'POST') {
+      const id = body.id;
+      if (!id) return send(res, 400, { error: 'A car id is required' });
+      const patch = body.patch && typeof body.patch === 'object' ? body.patch : body.fields;
+      if (!patch || typeof patch !== 'object') return send(res, 400, { error: 'Nothing to change — send the fields you edited.' });
+
+      const { data: current, error: readError } = await db.from(LHD_TABLE).select('*').eq('id', id).maybeSingle();
+      if (readError) throw readError;
+      if (!current) return send(res, 404, { error: 'That car is no longer on the desk — reload the list.' });
+
+      const { changes, problems, dropped } = lhdEditorChanges(current, patch);
+      if (problems.length) return send(res, 400, { error: problems[0], problems });
+      if (!Object.keys(changes).length) return send(res, 400, { error: 'Nothing to change — send the fields you edited.' });
+
+      // The table has a touch trigger too; writing it here means an older copy of
+      // the table (without the trigger) still records when a car was corrected.
+      const write = { ...changes, updated_at: new Date().toISOString() };
+      const { data: saved, error: writeError } = await db.from(LHD_TABLE).update(write).eq('id', id).select('*').single();
+      if (writeError) {
+        // lhd_cars has a unique index on (brand, model, year): renaming a car
+        // onto another car's identity is a real possibility now that make and
+        // model are editable. Say so in words instead of showing Postgres.
+        if (writeError.code === '23505') {
+          return send(res, 409, {
+            error: 'Another car on the desk already has that make, model and year. Open that car and edit it, or change this one\'s year.',
+            problems: ['Another car on the desk already has that make, model and year. Open that car and edit it, or change this one\'s year.']
+          });
+        }
+        throw writeError;
+      }
+
+      return send(res, 200, {
+        id,
+        car: {
+          ...(toPublicLhd({ ...saved, published: true }) || {}),
+          id: saved.id,
+          published: saved.published !== false,
+          status: saved.status || 'Available',
+          photos_mirrored: saved.photos_mirrored || 0,
+          photos_rejected: saved.photos_rejected || 0
+        },
+        dropped,
+        note: dropped.length
+          ? `Saved. ${dropped.length} photo(s) were refused — only AR7-hosted photographs can be published.`
+          : 'Saved. The website shows the new details.'
+      });
+    }
+
     if (action === 'delete' && req.method === 'POST') {
       const id = body.id;
       if (!id) return send(res, 400, { error: 'A car id is required' });
@@ -1422,7 +1477,7 @@ async function lhdDispatch(req, res, action, injected = {}) {
       return send(res, 200, { id, deleted: true });
     }
 
-    return send(res, 400, { error: `Unknown LHD action: ${action}. Use list, desk, scrape, import, publish, delete or cleanup.` });
+    return send(res, 400, { error: `Unknown LHD action: ${action}. Use list, desk, scrape, import, update, publish, delete or cleanup.` });
   } catch (e) { return sendErr(e); }
 }
 

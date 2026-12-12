@@ -449,7 +449,9 @@ const en = {
   'nav.brands': 'Brands',
   'nav.more': 'More',
   'nav.allInventory': 'All Inventory',
-  'nav.lhdCars': 'Left-hand-drive cars',
+  // 2026-12-12 (owner): "on the website when we click on inventory the left
+  // hand drive car should be names as china car" — the category is China cars.
+  'nav.lhdCars': 'China cars',
   // 2026-12-12: the Japan desk's cars have their own public page.
   'nav.japanCars': 'Japan cars',
   'nav.machineryEquip': 'Machinery & equipment',

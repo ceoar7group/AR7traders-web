@@ -371,7 +371,7 @@ const pt = {
   'nav.brands': 'Marcas',
   'nav.more': 'Mais',
   'nav.allInventory': 'Todo o estoque',
-  'nav.lhdCars': 'Carros com volante à esquerda',
+  'nav.lhdCars': 'Carros chineses',
   'nav.japanCars': 'Carros do Japão',
   'nav.machineryEquip': 'Máquinas e equipamentos',
   'nav.world': 'Rede mundial',
