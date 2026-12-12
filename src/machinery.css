@@ -667,3 +667,17 @@ html[data-theme=dark] .mch-clear:hover{color:var(--gold-ink)}
 html[data-theme=dark] .mch-empty{background:var(--card);border-color:var(--line)}
 html[data-theme=dark] .mch-empty b{color:var(--ink)}
 html[data-theme=dark] .mch-empty p{color:var(--muted)}
+
+/* ---------------------------------------------------------------------------
+   2026-12-12 (owner): "the car cards and car details page are different in
+   japan cars and china car and machinery like the format is not the same ...
+   machinery and china cars should follow the same". The machine card already
+   borrows the car card's head, ledger, actions and location line; these two
+   rules finish the job so the three catalogues share one silhouette — the same
+   31/20 photograph frame and the same body padding as .car-card.
+   --------------------------------------------------------------------------- */
+.mch-card .mch-photo { aspect-ratio: 31 / 20; }
+.mch-card .mch-info { padding: 16px 18px 18px; display: grid; gap: 10px; }
+@media (max-width: 650px) {
+  .mch-card .mch-info { padding: 13px 14px 15px; }
+}

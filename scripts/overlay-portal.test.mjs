@@ -80,9 +80,16 @@ ok(checked.length > 0,
 
 // ---- 4. and the two real overlays on the machinery page are portalled -------
 const machinery = readFileSync(path.join(srcDir, 'machinery.jsx'), 'utf8');
-ok(/createPortal\(/.test(machinery), 'the machinery page portals its overlay instead of trapping it');
-ok(readFileSync(path.join(srcDir, 'machinery.css'), 'utf8').includes('inset-inline-end:18px'),
-  'the lightbox close button is placed with a logical property, so it flips for Arabic, Urdu and Pashto');
+// 2026-12-12: the machinery lightbox is the shared PhotoViewer now (the owner
+// asked for one zoom everywhere), so the portal lives in that file and the
+// machinery page must mount it rather than draw its own overlay.
+ok(/import \{ PhotoViewer \} from '\.\/photo-viewer\.jsx'/.test(machinery),
+  'the machinery detail page mounts the shared full-screen viewer');
+ok(/createPortal\(/.test(readFileSync(path.join(srcDir, 'photo-viewer.jsx'), 'utf8')),
+  'and that viewer portals to <body> instead of being trapped inside .inner-page');
+const viewerCss = readFileSync(path.join(srcDir, 'photo-viewer.css'), 'utf8');
+ok(/inset-inline-(start|end)/.test(viewerCss) && /margin-inline-start/.test(viewerCss),
+  'its arrows and close button are placed with logical properties, so they flip for Arabic, Urdu and Pashto');
 
 if (failed) { process.stderr.write(`\n${failed} check(s) failed.\n`); process.exit(1); }
 console.log('\nEvery full-screen overlay inside a content-visibility container is portalled to <body>.');

@@ -111,9 +111,11 @@ const click = async el => {
 
   const cards = host.querySelectorAll('a.lhd-card');
   ok(cards.length === 2, `both cars render as cards (found ${cards.length})`);
-  const details = host.querySelectorAll('.card-details');
-  ok(details.length === 2, 'every card carries a visible Details action');
-  ok((details[0]?.textContent || '').includes('Details'), 'and it is labelled "Details"');
+  // 2026-12-12: the card's actions are the inventory card's now — WhatsApp and
+  // Make offer, with the card itself (photo, title, whole surface) opening the
+  // car page, which is what the assertions below then exercise.
+  ok(host.querySelectorAll('.card-offer').length === 2, 'every card carries the Make offer action');
+  ok((host.querySelector('.card-offer')?.textContent || '').includes('Make offer'), 'and it is labelled "Make offer"');
 
   ok(!host.querySelector('.lhd-detail'), 'the car page is not open before anyone clicks');
   await click(cards[0]);
@@ -127,9 +129,11 @@ const click = async el => {
   if (back) await click(back);
   const cards2 = host.querySelectorAll('a.lhd-card');
   ok(cards2.length === 2, 'closing the car page returns to the catalogue');
-  await click(host.querySelectorAll('.card-details')[1]);
+  // The second card's own affordance (Make offer) opens the enquiry dialog, so
+  // the page-opening path is the card body itself — photo, title, whole card.
+  await click(cards2[1]);
   ok((host.querySelector('.lhd-detail')?.textContent || '').includes('Chery'),
-    'the Details button opens that card’s car page too');
+    'the second card opens its own car page too');
 
   const price = host.querySelector('.lhd-price-strong') || host.querySelector('.lhd-detail');
   ok(/\$14,300|\$5,550/.test(host.innerHTML), 'USD prices stay in dollars on the dollar display');
