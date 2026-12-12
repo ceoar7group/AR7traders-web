@@ -76,6 +76,14 @@ has(pageHtml, 'lhd-stage', 'the header runs a slide show of the cars in stock');
 
 has(pageHtml, 'lhd-hero-stats', 'the header still states the stock numbers');
 ok(!/lhd-hero-trust/.test(pageHtml), 'no trust-chip row is rendered');
+// ---- what a visitor actually sees on /inventory --------------------------
+{
+  const inventoryHtml = await renderRoute('/inventory');
+  has(inventoryHtml, 'China cars', 'the Inventory menu entry a visitor sees says China cars');
+  ok(!inventoryHtml.includes('Left-hand-drive cars'),
+    'and the old "Left-hand-drive cars" menu label is no longer rendered anywhere on /inventory');
+}
+
 // ---- the category is named "China cars" everywhere the operator sees it ----
 const headerSource = readFileSync('src/site-header.jsx', 'utf8');
 ok(headerSource.includes("'China cars', 'lhd', 'nav.lhdCars'"),
