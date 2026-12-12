@@ -19,21 +19,29 @@
 // no marketplace, no source link — toPublicLhd() does not even send those
 // fields, and the tests assert the rendered HTML names no source.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   BadgeCheck, CalendarDays, Camera, CarFront, Check, ChevronDown,
-  ChevronLeft, ChevronRight, Fuel, Gauge, Images, MapPin, Maximize2, MessageCircle, Scale, Search,
-  Settings2, Ship, Sparkles, Trash2, X
+  BadgePercent, ChevronLeft, ChevronRight, ClipboardCheck, Fuel, Gauge, Images, MapPin, Maximize2,
+  MessageCircle, Scale, Search, Settings2, Ship, Sparkles, Trash2, X
 } from 'lucide-react';
 import { WhatsAppIcon } from './brand-icons.jsx';
 import { useCurrency } from './currency.jsx';
 import { telHref, useSettings, waLink } from './site-settings.js';
+// The action stack is the car detail page's own component, so all three
+// catalogues offer the same enquiry paths (2026-12-12: "China cars and
+// machinery detail pages also dont have all the function and options which are
+// available in Japan car details page").
+import { VehicleActions } from './vehicle-actions.jsx';
+import { useShareAction } from './share-action.js';
 import './pages.css';
 import './inner-page.css';
 import './detail-v2.css';
 import './detail-responsive.css';
 import './lhd.css';
 import './lhd-motion.css';
+// The same full-screen viewer Japan cars and machinery use (2026-12-12: one
+// zoom behaviour across the whole site).
+import { PhotoViewer } from './photo-viewer.jsx';
 
 /** Fetch the published LHD catalogue. Empty on failure — never a broken page. */
 async function loadLhdCars() {
@@ -208,7 +216,10 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
             type="button"
             className={'lhd-slide' + (off === 0 ? ' active' : '')}
             style={{
-              transform: `translateX(${off * 52}%) scale(${Math.max(1 - far * 0.15, 0.55)})`,
+              // 26% (not 52%): the slides are 430px wide inside a narrower
+              // column now, so a shorter throw keeps the peeking neighbour
+              // inside the hero's column gap instead of over the headline.
+              transform: `translateX(${off * 26}%) scale(${Math.max(1 - far * 0.15, 0.55)})`,
               opacity: far > 1 ? 0 : 1 - far * 0.22,
               zIndex: 10 - far,
               '--slide-dim': far ? Math.min(far * 0.3, 0.55) : 0,
@@ -270,7 +281,7 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
 // ---------------------------------------------------------------------------
 // Catalogue card — the inventory card, with LHD's own facts
 // ---------------------------------------------------------------------------
-function LhdCard({ car, onOpen, onCompare, inCompare, saved, onSave, currency, convert, waNumber, layout }) {
+function LhdCard({ car, onOpen, onOffer, onCompare, inCompare, saved, onSave, currency, convert, waNumber, layout }) {
   const photos = photosOf(car);
   const waMsg = `Hello AR7, I'm interested in the ${car.year ? car.year + ' ' : ''}${nameOf(car)} (ref ${car.ref}) — left-hand drive, China stock. Please send the FOB quotation.`;
   return (
@@ -320,16 +331,11 @@ function LhdCard({ car, onOpen, onCompare, inCompare, saved, onSave, currency, c
           {car.body && <span className="lhd-body-chip">{car.body}</span>}
         </div>
         <div className="card-actions">
-          {/* 2026-12-12 (owner: "i dont see any details button"): the card has
-              always been a link, but nothing on it said so. Details is now the
-              first, primary action and opens the same car page as the photo. */}
-          <button
-            type="button"
-            className="card-details"
-            onClick={e => { e.preventDefault(); e.stopPropagation(); onOpen(car); }}
-          >
-            <Images size={14} /> Details
-          </button>
+          {/* 2026-12-12 (owner: "the car cards ... format is not the same
+              ... china cars ... should follow the same"): the inventory and
+              Japan cards open with WhatsApp, then Make offer, then the Compare
+              chip. China cars now do exactly that — the photo, the title and
+              the card itself still open the car page. */}
           <button
             type="button"
             className="card-wa"
@@ -340,6 +346,19 @@ function LhdCard({ car, onOpen, onCompare, inCompare, saved, onSave, currency, c
             }}
           >
             <WhatsAppIcon size={14} /> WhatsApp
+          </button>
+          <button
+            type="button"
+            className="card-offer"
+            aria-haspopup="dialog"
+            aria-label={`Make an offer on the ${car.year ? car.year + ' ' : ''}${nameOf(car)}`}
+            onClick={e => {
+              e.preventDefault(); e.stopPropagation();
+              if (onOffer) onOffer({ kind: 'lhd-offer', vehicle_interest: `${nameOf(car)} (${car.ref})`, stock_ref: car.ref });
+              else onOpen(car);
+            }}
+          >
+            <BadgePercent size={14} /> Make offer
           </button>
           <button
             type="button"
@@ -392,28 +411,19 @@ function FreightPanel({ car, currency, convert }) {
 // ---------------------------------------------------------------------------
 // Car page — the inventory detail page's exact grammar
 // ---------------------------------------------------------------------------
-function LhdDetail({ car, cars, onBack, onOpen, onEnquire, waNumber, currency, convert, saved, onSave, onCompare, compare }) {
+function LhdDetail({ car, cars, onBack, onOpen, onEnquire, onChat, settings, onOffer, waNumber, currency, convert, saved, onSave, onCompare, compare }) {
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState(false);
   const photos = car ? photosOf(car) : [];
   const index = car ? cars.findIndex(c => c.ref === car.ref) : -1;
   const prev = index > 0 ? cars[index - 1] : null;
   const next = index >= 0 && index < cars.length - 1 ? cars[index + 1] : null;
+  // Same share behaviour as the Japan and machinery pages: the phone's sheet
+  // where there is one, a copied message everywhere else.
+  const { note: shareNote, share } = useShareAction();
 
   useEffect(() => { setActive(0); setZoom(false); }, [car?.ref]);
 
-  useEffect(() => {
-    if (!zoom) return undefined;
-    const onKey = e => {
-      if (e.key === 'Escape') setZoom(false);
-      else if (e.key === 'ArrowLeft') setActive(i => (i - 1 + photos.length) % photos.length);
-      else if (e.key === 'ArrowRight') setActive(i => (i + 1) % photos.length);
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = prevOverflow; window.removeEventListener('keydown', onKey); };
-  }, [zoom, photos.length]);
 
   if (!car) return null;
   const isSaved = saved.includes(car.ref);
@@ -508,47 +518,79 @@ function LhdDetail({ car, cars, onBack, onOpen, onEnquire, waNumber, currency, c
                 </span>
               ))}
             </div>
-            <div className="detail-actions">
-              <div className="detail-primary-row">
-                <button className="primary" onClick={() => onEnquire(car)} type="button"><MessageCircle /> Request a quotation</button>
-              </div>
-              <div className="detail-actions-row">
-                {waNumber ? (
-                  <a className="ghost-btn detail-cta--wa" href={waLink(waNumber, `Hello AR7, I am interested in ${car.ref} — ${nameOf(car)} (LHD). Please send the FOB quotation and photos.`)} target="_blank" rel="noreferrer">
-                    <WhatsAppIcon /> WhatsApp
-                  </a>
-                ) : null}
-                <button className="ghost-btn" onClick={() => onCompare(car.ref)} type="button">
-                  <Scale /> {inCompare ? 'In compare' : 'Compare'}
-                </button>
-                <button className={'ghost-btn' + (isSaved ? ' on' : '')} onClick={() => onSave(car.ref)} type="button" aria-pressed={isSaved}>
-                  <Sparkles /> {isSaved ? 'Saved' : 'Save'}
-                </button>
-              </div>
+            <VehicleActions
+              car={{
+                year: car.year,
+                make: car.brand,
+                model: car.model || nameOf(car),
+                // The share text quotes the price the page prints, in the
+                // visitor's chosen currency, exactly like the Japan page does.
+                price: car.price_usd ? `${usd(car.price_usd, currency, convert)} FOB` : ''
+              }}
+              stockRef={car.ref}
+              settings={settings || {}}
+              saved={isSaved}
+              shareNote={shareNote}
+              onOffer={onOffer ? () => onOffer({ kind: 'lhd', vehicle_interest: `${nameOf(car)} (${car.ref})`, stock_ref: car.ref }) : null}
+              onEnquire={() => onEnquire(car)}
+              onChat={onChat}
+              onToggleSave={() => onSave(car.ref)}
+              onShare={() => share({
+                title: `${nameOf(car)} — ${car.ref}`,
+                text: `${nameOf(car)}${car.year ? ` (${car.year})` : ''} — stock ${car.ref}${car.price_usd ? ` · ${usd(car.price_usd, currency, convert)} FOB` : ''}. Left-hand drive from China by AR7 Traders.`,
+                url: typeof location !== 'undefined' ? location.origin + lhdHref(car.ref) : ''
+              })}
+            />
+            {/* Compare is LHD's own tool, so it keeps its own row rather than
+                being squeezed into the shared three-row stack. */}
+            <div className="detail-actions-row lhd-compare-row">
+              <button className={'ghost-btn' + (inCompare ? ' on' : '')} onClick={() => onCompare(car.ref)} type="button" aria-pressed={inCompare}>
+                <Scale /> {inCompare ? 'In compare' : 'Add to compare'}
+              </button>
             </div>
             <ul className="lhd-assurances">
               <li><Check size={14} /> Third-party inspection available before payment</li>
               <li><Ship size={14} /> RoRo or container from a China port, export documents included</li>
               <li><BadgeCheck size={14} /> Specification re-checked before the written quotation</li>
             </ul>
+            {/* The Japan page's condition & documentation box (2026-12-12: the
+                China cars page was missing the options the Japan page offers). */}
+            <div className="sheet-box">
+              <ClipboardCheck />
+              <div>
+                <b>Condition &amp; documentation</b>
+                <p>Ask the China desk for this car&rsquo;s inspection report, export documents and walkaround before you commit — the full picture is sent before any payment.</p>
+              </div>
+            </div>
           </div>
         </div>
 
         <FreightPanel car={car} currency={currency} convert={convert} />
 
-        {zoom && photos[active] && typeof document !== 'undefined' && createPortal(
-          <div className="lhd-lightbox" role="dialog" aria-modal="true" aria-label={`${nameOf(car)} photo ${active + 1}`} onClick={() => setZoom(false)}>
-            <img src={photos[active]} alt={`${nameOf(car)} photo ${active + 1}`} onClick={e => e.stopPropagation()} />
-            <button className="lhd-lightbox-x" onClick={() => setZoom(false)} type="button" aria-label="Close photo"><X /></button>
-            {photos.length > 1 && (
-              <>
-                <button className="lhd-lightbox-nav prev" onClick={e => { e.stopPropagation(); setActive(i => (i - 1 + photos.length) % photos.length); }} type="button" aria-label="Previous photo"><ChevronLeft /></button>
-                <button className="lhd-lightbox-nav next" onClick={e => { e.stopPropagation(); setActive(i => (i + 1) % photos.length); }} type="button" aria-label="Next photo"><ChevronRight /></button>
-                <span className="lhd-lightbox-count">{active + 1} / {photos.length}</span>
-              </>
-            )}
-          </div>,
-          document.body
+        {/* Sticky phone bar, the car pages' own element. */}
+        <div className="detail-mobile-cta" role="group" aria-label={`Enquire about the ${nameOf(car)}`}>
+          <div className="dmc-price">
+            <small>{priceNote(car.price_usd, currency)}</small>
+            <b>{usd(car.price_usd, currency, convert)}</b>
+          </div>
+          <button className="dmc-cta" type="button" aria-haspopup="dialog" onClick={() => onEnquire(car)}>Request a quote</button>
+          {waNumber ? (
+            <a className="dmc-enquire" href={waLink(waNumber, `Hello AR7, I am interested in ${car.ref} — ${nameOf(car)} (LHD). Please send the FOB quotation and photos.`)} target="_blank" rel="noreferrer">WhatsApp</a>
+          ) : (
+            <button className="dmc-enquire" type="button" onClick={() => onEnquire(car)}>Enquire now</button>
+          )}
+        </div>
+
+        {zoom && photos[active] && (
+          <PhotoViewer
+            photos={photos}
+            index={active}
+            onIndex={setActive}
+            onClose={() => setZoom(false)}
+            title={nameOf(car)}
+            meta={car.ref}
+            label="car photograph"
+          />
         )}
       </div>
     </section>
@@ -605,7 +647,7 @@ function CompareTray({ cars, onRemove, onClear, onOpen, currency, convert }) {
 // ---------------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------------
-export function LhdPage({ navigate, openAuction }) {
+export function LhdPage({ navigate, openAuction, openChat }) {
   const [state, setState] = useState({ loading: true, cars: [] });
   const [query, setQuery] = useState('');
   const [body, setBody] = useState('all');
@@ -765,6 +807,9 @@ export function LhdPage({ navigate, openAuction }) {
           currency={currency}
           convert={convert}
           waNumber={waNumber}
+          settings={settings || {}}
+          onChat={openChat}
+          onOffer={openAuction}
           saved={saved}
           onSave={toggleSave}
           onBack={() => go(null)}
@@ -945,6 +990,7 @@ export function LhdPage({ navigate, openAuction }) {
                 car={car}
                 layout={layout}
                 onOpen={c => go(c.ref)}
+                onOffer={openAuction}
                 onCompare={toggleCompare}
                 inCompare={compare.includes(car.ref)}
                 saved={saved.includes(car.ref)}

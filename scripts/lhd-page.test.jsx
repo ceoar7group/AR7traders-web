@@ -116,7 +116,12 @@ ok(/onOpen=\{c => go\(c\.ref\)\}/.test(lhdSource) || /onOpen=\{go\}/.test(lhdSou
   'the card grid hands the car page a ref it can resolve');
 ok(/typeof input === 'object' \? \(input\.ref/.test(lhdSource),
   'go() accepts a car object as well as a ref, so a card click cannot dead-end');
-ok(/className="card-details"/.test(lhdSource), 'every card carries a Details action');
+// 2026-12-12 (owner: "the car cards ... china cars ... should follow the
+// same"): the card actions now match the inventory/Japan card exactly —
+// WhatsApp, Make offer, Compare — instead of a Details button the other two
+// catalogues do not have. The card, its photo and its title still open the page.
+ok(/className="card-offer"/.test(lhdSource) && /<WhatsAppIcon size=\{14\} \/> WhatsApp/.test(lhdSource),
+  'every card carries the inventory card\'s WhatsApp and Make offer actions');
 ok(/const \{ display: currency, convert \} = useCurrency\(\)/.test(lhdSource),
   'prices are formatted with the chosen currency code, not a missing key');
 // 2026-12-12 (owner: "better slideshow ... like on the all inventory page"):

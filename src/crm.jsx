@@ -217,6 +217,28 @@ export function extractPhotos(item) {
   return [];
 }
 
+/**
+ * The URL of one photo, whatever shape the record stores it in.
+ *
+ * 2026-12-12 (owner: "i cant see the pics or previews of the listed machines
+ * properly"). Cars keep a plain list of URLs; machinery keeps `{src, rights}`
+ * entries, because a machine's photograph carries the rights basis it was
+ * published under. extractPhotos() returns those entries unchanged, so every
+ * thumbnail, count and gallery was handed an OBJECT: the count read "Photos
+ * (0)" and the tiles rendered a broken image. One normaliser, used by every
+ * CRM surface that draws a photo, is the fix.
+ */
+export const photoSrc = photo => {
+  if (!photo) return '';
+  if (typeof photo === 'string') return photo.trim();
+  return String(photo.src || photo.url || photo.image || '').trim();
+};
+
+/** Every photo URL of a row, main shot first, whatever entity it belongs to. */
+export function galleryPhotos(row) {
+  return extractPhotos(row).map(photoSrc).filter(Boolean);
+}
+
 const seed = {
   // Demo prospects so the radar explains itself before the first scan runs.
   prospects: [
@@ -3895,7 +3917,11 @@ export function EntityView({ entity, rows, onEdit, onDelete, onManagePhotos, onV
           <table>
             <thead>
               <tr>
-                {isVehicleType && <th className="th-photo">Photo</th>}
+                {/* 2026-12-12 (owner: "i cant see the pics or previews of the
+                    listed machines"): machinery rows carry a photograph too,
+                    so the machinery desk gets the same thumbnail column the
+                    car tabs have instead of a text-only list. */}
+                {(isVehicleType || entity === 'machinery') && <th className="th-photo">Photo</th>}
                 {tableColumns(entity).map(x => (
                   <th key={x}>
                     {isVehicleType ? (
@@ -3915,14 +3941,33 @@ export function EntityView({ entity, rows, onEdit, onDelete, onManagePhotos, onV
             </thead>
             <tbody>
               {sortedRows.map(row => {
-                const photos = isVehicleType ? extractPhotos(row) : [];
-                const cover = photos[0] || row.image || '/assets/ar7-mark-460.webp';
+                // Every row with photos gets its thumbnails, machinery included
+                // (its images are {src, rights} objects — see galleryPhotos).
+                const photos = (isVehicleType || entity === 'machinery') ? galleryPhotos(row) : [];
+                const cover = photos[0] || photoSrc(row.image) || '/assets/ar7-mark-460.webp';
                 return (
                   <tr key={row.id || row.stock_no}>
-                    {isVehicleType && (
+                    {(isVehicleType || entity === 'machinery') && (
                       <td className="td-photo">
-                        <div className="table-thumb-wrap" role="button" tabIndex={0} aria-label="View photo gallery" onClick={() => onViewGallery && onViewGallery(row)} onKeyDown={KEY_ACTIVATE(() => onViewGallery && onViewGallery(row))} title="Click to view photo gallery">
-                          <img width="96" height="64" src={cover} alt="" loading="lazy" onError={imgFallback}  decoding="async"/>
+                        <div
+                          className={photos.length ? 'table-thumb-wrap' : 'table-thumb-wrap is-empty'}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={photos.length ? `View ${photos.length} photo${photos.length === 1 ? '' : 's'}` : 'No photos on this record yet'}
+                          onClick={() => onViewGallery && onViewGallery(row)}
+                          onKeyDown={KEY_ACTIVATE(() => onViewGallery && onViewGallery(row))}
+                          title={photos.length ? 'Click to view the photo gallery' : 'No photos yet — Manage Photos adds them'}
+                        >
+                          {photos.length
+                            ? <img width="96" height="64" src={cover} alt="" loading="lazy" onError={imgFallback} decoding="async" />
+                            /* No photograph yet: the AR7 mark holds the slot
+                               (the same brand fallback the other desks use)
+                               with a Camera badge, so the cell still reads as
+                               a photo cell instead of a hole. */
+                            : <span className="table-thumb-empty">
+                                <img width="96" height="64" src="/assets/ar7-mark-460.webp" alt="" loading="lazy" decoding="async" />
+                                <Camera aria-hidden="true" size={13} />
+                              </span>}
                           <span className="thumb-count"><Camera size={10} /> {photos.length}</span>
                         </div>
                       </td>
@@ -3949,7 +3994,12 @@ export function EntityView({ entity, rows, onEdit, onDelete, onManagePhotos, onV
                         </>
                       ) : <>
                       {(isVehicleType || entity === 'machinery') && onManagePhotos && (
-                        <button className="crm-btn-photo" onClick={() => onManagePhotos(row)} title={entity === 'machinery' ? 'Manage machine photos and their rights basis' : 'Manage vehicle gallery photos'} type="button">
+                        <button
+                          className="crm-btn-photo"
+                          onClick={() => onManagePhotos(row)}
+                          title={entity === 'machinery' ? 'Manage machine photos and their rights basis' : 'Manage vehicle gallery photos'}
+                          type="button"
+                        >
                           <Camera size={13} /> Photos ({photos.length})
                         </button>
                       )}
@@ -5155,7 +5205,9 @@ export function VehiclePhotoManager({ entity, row, token = null, onClose, onSave
 //  Vehicle Gallery Lightbox Modal
 // ---------------------------------------------------------------------
 export function VehicleGalleryModal({ row, onClose, onManagePhotos }) {
-  const photos = useMemo(() => extractPhotos(row), [row]);
+  // Machinery rows store {src, rights} — galleryPhotos() hands every consumer a
+  // URL, so the modal can never receive an object where an <img src> belongs.
+  const photos = useMemo(() => galleryPhotos(row), [row]);
   const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
@@ -5168,7 +5220,7 @@ export function VehicleGalleryModal({ row, onClose, onManagePhotos }) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [photos, onClose]);
 
-  const current = photos[activeIdx] || row.image || '/assets/ar7-mark-460.webp';
+  const current = photos[activeIdx] || photoSrc(row.image) || '/assets/ar7-mark-460.webp';
 
   return (
     <div className="crm-modal-bg crm-lightbox-bg" onClick={onClose}>

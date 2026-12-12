@@ -404,10 +404,10 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     }
     const enlarge = document.querySelector('.detail-gallery .gallery-expand');
     if (enlarge) await act(async () => { enlarge.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, cancelable: true})); });
-    ok(!!document.querySelector('.gallery-lightbox[role="dialog"]'), 'the gallery zoom/lightbox still opens from vehicle details');
-    const closeLightbox = document.querySelector('.lightbox-close');
+    ok(!!document.querySelector('.photo-viewer[role="dialog"]'), 'the gallery zoom/lightbox still opens from vehicle details');
+    const closeLightbox = document.querySelector('.photo-viewer-close');
     if (closeLightbox) await act(async () => { closeLightbox.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, cancelable: true})); });
-    ok(!document.querySelector('.gallery-lightbox'), 'the zoom/lightbox still closes normally');
+    ok(!document.querySelector('.photo-viewer'), 'the zoom/lightbox still closes normally');
     const backBtn = document.querySelector('.detail-page .back-btn');
     ok(!!backBtn, 'vehicle detail page renders the Back to inventory control');
     if (backBtn) {
@@ -477,8 +477,10 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
   await goto(path);
   ok(!!document.querySelector('.mch-crumbs'),
     'the machine page shows a breadcrumb trail (Machinery / type / ref)');
-  const quoteBtn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Request a quotation');
-  ok(!!quoteBtn, 'the detail page offers a Request a quotation button');
+  // 2026-12-12: the machine page now mounts the car pages' own action stack,
+  // so the enquiry button reads "Enquire now" like Japan and China cars do.
+  const quoteBtn = [...document.querySelectorAll('.detail-actions button')].find(b => (b.textContent || '').trim().startsWith('Enquire now'));
+  ok(!!quoteBtn, 'the detail page offers the enquiry button the car pages use');
   if (quoteBtn) {
     await act(async () => { quoteBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
     await act(async () => { await new Promise(r => setTimeout(r, 250)); });
@@ -498,17 +500,19 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     Object.defineProperty(dom.window.navigator, 'clipboard', {
       value: { writeText: async t => { written.push(t); } }, configurable: true
     });
-    const shareBtn = () => document.querySelector('.mch-detail-actions .mch-share');
-    const shareNote = () => (document.querySelector('.mch-detail-actions .mch-sr')?.textContent || '').trim();
+    const shareBtn = () => document.querySelector('.detail-actions button[aria-label^="Share the "]');
+    // The shared stack confirms in the button's own label ("Share" → "Link
+    // copied" → "Shared"), with the tick beside it.
+    const shareNote = () => (shareBtn()?.textContent || '').trim();
     await goto(path);
-    ok(!!shareBtn() && shareBtn().getAttribute('aria-label').startsWith('Share the '),
+    ok(!!shareBtn() && shareBtn().getAttribute('aria-label').includes('Doosan DX300LC-9C'),
       'the machine page offers a labelled Share action beside the enquiry buttons');
     await act(async () => { shareBtn().dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
     ok(written.length === 1 && written[0].includes(location.origin + path),
       'sharing a machine copies its own URL');
     ok(written[0].includes('AR7-MC-001') && written[0].includes('indicative FOB'),
       'and the message carries the reference and the indicative price the page shows');
-    ok(shareNote() === 'Link copied' && shareBtn().classList.contains('is-done'),
+    ok(shareNote().includes('Link copied') && shareBtn().classList.contains('is-done'),
       'the clipboard path confirms with "Link copied" on the machine page too');
     Object.defineProperty(dom.window.navigator, 'share', {
       value: async payload => { written.push(payload.url); }, configurable: true
@@ -517,7 +521,7 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     await act(async () => { shareBtn().dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
     ok(written.length === 2 && written[1].includes(path),
       'with a native sheet available it shares the same machine URL');
-    ok(shareNote() === 'Shared', 'and confirms with "Shared"');
+    ok(shareNote().includes('Shared'), 'and confirms with "Shared"');
     delete dom.window.navigator.share;
     await act(async () => { await new Promise(r => setTimeout(r, 1900)); });
   }

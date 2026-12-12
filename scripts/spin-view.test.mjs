@@ -57,7 +57,10 @@ say('\n4) the page entry point says what it opens');
 {
   ok(/<Rotate3d\/> 3D walkaround/.test(page), 'the gallery button reads "3D walkaround"');
   ok(/aria-label=\{`Open the 3D walkaround of this/.test(page), 'and its accessible name says the same');
-  ok(/onViewPhotos=\{\(\) => \{ setSpinOpen\(false\); setZoomLevel\(1\); setZoomOpen\(true\); \}\}/.test(page),
+  // 2026-12-12: the full-screen gallery is the shared PhotoViewer for every
+  // catalogue now, and it opens at the shot the visitor was looking at, so the
+  // hand-off just closes the 3D view and opens the viewer.
+  ok(/onViewPhotos=\{\(\) => \{ setSpinOpen\(false\); setZoomOpen\(true\); \}\}/.test(page),
     'the photographs are one click away, in the gallery that was already there');
   ok(/publicModelFor\(settings, stockNo\(selected\)\)/.test(page), 'the page passes only this car’s own model');
   ok(/publicInteriorFor\(settings, stockNo\(selected\)\)/.test(page), 'and only this car’s own cabin');
