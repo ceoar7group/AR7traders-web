@@ -143,16 +143,23 @@ function pushRef(ref) {
 // Hero: a slide show of the cars that are actually in stock
 // ---------------------------------------------------------------------------
 // The owner asked for "a nice and advanced animation or slides of cars" and for
-// the claims strip to go. The stage advances itself, pauses on hover/focus and
-// while the tab is hidden, can be driven by its arrows or dots, and falls back
-// to a single still frame when the catalogue is empty or the visitor prefers
-// reduced motion.
+// the claims strip to go.
+//
+// 2026-12-12 (owner, round 2): "the header of chinese cars ... needs better
+// slideshow or slides of cars like on the all inventory page already exists".
+// The single cross-fading photo became the inventory hero's stacked stage: the
+// neighbouring cars sit either side, dimmed and scaled back, the arrows ride on
+// the photographs instead of above them, and a counter says where you are. It
+// still advances itself, pauses on hover/focus and while the tab is hidden, can
+// be driven by arrows, dots or a tap on a side car, and falls back to one still
+// frame on an empty catalogue or with reduced motion.
 function HeroStage({ cars, currency, convert, loading, onOpen }) {
   const slides = useMemo(() => cars.filter(c => photosOf(c).length).slice(0, 6), [cars]);
   const [at, setAt] = useState(0);
   const [paused, setPaused] = useState(false);
   const count = slides.length;
   const active = count ? slides[Math.min(at, count - 1)] : null;
+  const step = by => setAt(i => (i + by + count) % count);
 
   useEffect(() => { if (at > count - 1) setAt(0); }, [count, at]);
 
@@ -183,7 +190,6 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
       </div>
     );
   }
-  const photo = photosOf(active)[0];
   return (
     <div
       className="lhd-stage"
@@ -192,47 +198,68 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
     >
-      <button className="lhd-stage-card" onClick={() => onOpen(active.ref)} type="button" aria-label={`Open ${nameOf(active)}`}>
-        {slides.map((car, i) => (
-          <img
+      {slides.map((car, i) => {
+        let off = (i - at + count) % count;
+        if (off > count / 2) off -= count;
+        const far = Math.abs(off);
+        return (
+          <button
             key={car.ref}
-            className={'lhd-stage-img' + (i === at ? ' active' : '')}
-            src={photosOf(car)[0]}
-            alt={i === at ? nameOf(car) : ''}
-            loading={i === 0 ? 'eager' : 'lazy'}
-            decoding="async"
-            aria-hidden={i === at ? undefined : 'true'}
-          />
-        ))}
-        <span className="lhd-stage-shade" aria-hidden="true" />
-        <span className="lhd-stage-caption">
-          <span className="lhd-stage-ref">{active.ref}</span>
-          <strong>{nameOf(active)}</strong>
-          <span className="lhd-stage-facts">
-            {active.year ? `${active.year} · ` : ''}{kmText(active.km)}{active.fuel ? ` · ${active.fuel}` : ''}
-          </span>
-          <span className="lhd-stage-price">
-            {usd(active.price_usd, currency, convert)} <small>{priceNote(active.price_usd, currency)}</small>
-          </span>
-        </span>
-      </button>
+            type="button"
+            className={'lhd-slide' + (off === 0 ? ' active' : '')}
+            style={{
+              transform: `translateX(${off * 52}%) scale(${Math.max(1 - far * 0.15, 0.55)})`,
+              opacity: far > 1 ? 0 : 1 - far * 0.22,
+              zIndex: 10 - far,
+              '--slide-dim': far ? Math.min(far * 0.3, 0.55) : 0,
+              pointerEvents: far > 1 ? 'none' : 'auto',
+              transition: far > 1 ? 'none' : undefined
+            }}
+            onClick={() => (off === 0 ? onOpen(car) : setAt(i))}
+            tabIndex={far > 1 ? -1 : 0}
+            aria-hidden={far > 1 || undefined}
+            aria-label={off === 0 ? `Open ${nameOf(car)}` : `Show ${nameOf(car)}`}
+          >
+            <img
+              src={photosOf(car)[0]}
+              alt={off === 0 ? nameOf(car) : ''}
+              width="820" height="550"
+              loading={i === 0 ? 'eager' : 'lazy'}
+              decoding="async"
+            />
+            <span className="lhd-slide-cap">
+              <span className="lhd-stage-ref">{car.ref}</span>
+              <strong>{nameOf(car)}</strong>
+              <span className="lhd-stage-facts">
+                {car.year ? `${car.year} · ` : ''}{kmText(car.km)}{car.fuel ? ` · ${car.fuel}` : ''}
+              </span>
+              <span className="lhd-stage-price">
+                {usd(car.price_usd, currency, convert)} <small>{priceNote(car.price_usd, currency)}</small>
+              </span>
+            </span>
+          </button>
+        );
+      })}
       {count > 1 && (
-        <div className="lhd-stage-controls">
-          <button className="lhd-stage-arrow" onClick={() => setAt(i => (i - 1 + count) % count)} type="button" aria-label="Previous car"><ChevronLeft size={16} /></button>
-          <div className="lhd-stage-dots" role="tablist" aria-label="Cars in stock">
-            {slides.map((car, i) => (
-              <button
-                key={car.ref}
-                role="tab"
-                aria-selected={i === at}
-                aria-label={nameOf(car)}
-                className={i === at ? 'on' : ''}
-                onClick={() => setAt(i)}
-                type="button"
-              />
-            ))}
-          </div>
-          <button className="lhd-stage-arrow" onClick={() => setAt(i => (i + 1) % count)} type="button" aria-label="Next car"><ChevronRight size={16} /></button>
+        <>
+          <button className="lhd-stage-arrow prev" onClick={() => step(-1)} type="button" aria-label="Previous car"><ChevronLeft size={18} /></button>
+          <button className="lhd-stage-arrow next" onClick={() => step(1)} type="button" aria-label="Next car"><ChevronRight size={18} /></button>
+        </>
+      )}
+      <span className="lhd-stage-count" aria-hidden="true">{at + 1}/{count} · LHD stock</span>
+      {count > 1 && (
+        <div className="lhd-stage-dots" role="tablist" aria-label="Cars in stock">
+          {slides.map((car, i) => (
+            <button
+              key={car.ref}
+              role="tab"
+              aria-selected={i === at}
+              aria-label={nameOf(car)}
+              className={i === at ? 'on' : ''}
+              onClick={() => setAt(i)}
+              type="button"
+            />
+          ))}
         </div>
       )}
       {count > 1 && !paused && <span className="lhd-stage-progress" key={at} aria-hidden="true" />}
@@ -293,6 +320,16 @@ function LhdCard({ car, onOpen, onCompare, inCompare, saved, onSave, currency, c
           {car.body && <span className="lhd-body-chip">{car.body}</span>}
         </div>
         <div className="card-actions">
+          {/* 2026-12-12 (owner: "i dont see any details button"): the card has
+              always been a link, but nothing on it said so. Details is now the
+              first, primary action and opens the same car page as the photo. */}
+          <button
+            type="button"
+            className="card-details"
+            onClick={e => { e.preventDefault(); e.stopPropagation(); onOpen(car); }}
+          >
+            <Images size={14} /> Details
+          </button>
           <button
             type="button"
             className="card-wa"
@@ -584,7 +621,11 @@ export function LhdPage({ navigate, openAuction }) {
   const [faqOpen, setFaqOpen] = useState(0);
   const detailRef = useRef(null);
   const settings = useSettings() || {};
-  const { currency, convert } = useCurrency();
+  // 2026-12-12 (owner screenshot: JPY selected, "$1,294,250" shown): the
+  // currency context exposes the chosen code as `display`, never `currency`.
+  // Destructuring a missing key left Intl defaulting to USD, so a figure
+  // converted into yen wore a dollar sign. Bind the real code.
+  const { display: currency, convert } = useCurrency();
   const waNumber = settings.whatsapp || settings.whatsapp_number || settings.phone;
 
   useEffect(() => {
@@ -688,8 +729,12 @@ export function LhdPage({ navigate, openAuction }) {
     query.trim() && { label: `“${query.trim()}”`, clear: () => setQuery('') }
   ].filter(Boolean);
 
-  const go = ref => {
-    const next = ref || null;
+  // 2026-12-12 (owner: "i cant go to car details page upon clicking on the
+  // car"): cards hand `go()` the whole car, hero/compare hand it a ref, and
+  // the old code stored whatever it got as the open ref — an object never
+  // matched a car, so clicking a card did nothing. Accept both shapes.
+  const go = input => {
+    const next = input && typeof input === 'object' ? (input.ref || null) : (input || null);
     setOpenRef(next);
     pushRef(next);
     if (navigate) navigate('lhd', { lhdRef: next });
@@ -896,7 +941,7 @@ export function LhdPage({ navigate, openAuction }) {
                 key={car.ref}
                 car={car}
                 layout={layout}
-                onOpen={go}
+                onOpen={c => go(c.ref)}
                 onCompare={toggleCompare}
                 inCompare={compare.includes(car.ref)}
                 saved={saved.includes(car.ref)}

@@ -81,6 +81,17 @@ async function main() {
   hasNot(japan, 'inv-brand-pulse', 'the whole-catalogue brand strip is not shown as if it were Japan stock');
   has(japan, 'car-grid', 'cards use the inventory grid');
 
+  // 2026-12-12 (owner: "the header of chinese cars and japan cars needs better
+  // slideshow or slides of cars like on the all inventory page already exists").
+  // The Japan page header used to carry no picture at all; it now runs the very
+  // same stacked stage the inventory hero uses, fed from the Japan catalogue.
+  has(japan, 'inv-stage', 'the Japan header runs the inventory slide show');
+  has(japan, 'inv-slide', 'with car slides in it');
+  has(japan, 'Previous car', 'and the stage arrows');
+  ok(/inv-slide[\s\S]{0,600}(Toyota|Nissan)/.test(japan),
+    'the slides are the Japan cars on this page, not showroom stock');
+  ok(!/inv-slide[\s\S]{0,400}(R8|Audi)/.test(japan), 'no showroom car reaches the Japan stage');
+
   // The detail page stays the canonical /inventory/<ref> route: one car, one URL.
   const inner = readFileSync('src/inner-page.jsx', 'utf8');
   ok(inner.includes("const japanOnly = page === 'japan-cars';"),

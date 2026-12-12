@@ -68,6 +68,7 @@ ok(!/made-in-china|bymotorcar/i.test(pageHtml), 'no source name in the page sour
 ok(!/Watermark-free photography|Spec verified per car|16–45 day lanes/.test(pageHtml),
   'the claims strip is gone from the header');
 has(pageHtml, 'lhd-stage', 'the header runs a slide show of the cars in stock');
+
 has(pageHtml, 'lhd-hero-stats', 'the header still states the stock numbers');
 ok(!/lhd-hero-trust/.test(pageHtml), 'no trust-chip row is rendered');
 const lhdSource = readFileSync('src/lhd.jsx', 'utf8');
@@ -75,6 +76,22 @@ ok(lhdSource.includes('className="inner-page detail-page lhd-page lhd-detail"'),
   'the car page uses the inventory detail page shell');
 ok(lhdSource.includes("'car-card page-car lhd-card'") || lhdSource.includes('car-card page-car'),
   'cards use the inventory card grammar');
+// 2026-12-12 (owner, with screenshots): clicking a car did nothing and no card
+// offered a Details action. go() now takes a car or a ref, the grid passes the
+// ref, and every card carries a Details button.
+ok(/onOpen=\{c => go\(c\.ref\)\}/.test(lhdSource) || /onOpen=\{go\}/.test(lhdSource),
+  'the card grid hands the car page a ref it can resolve');
+ok(/typeof input === 'object' \? \(input\.ref/.test(lhdSource),
+  'go() accepts a car object as well as a ref, so a card click cannot dead-end');
+ok(/className="card-details"/.test(lhdSource), 'every card carries a Details action');
+ok(/const \{ display: currency, convert \} = useCurrency\(\)/.test(lhdSource),
+  'prices are formatted with the chosen currency code, not a missing key');
+// 2026-12-12 (owner: "better slideshow ... like on the all inventory page"):
+// the single cross-fading photo became the inventory's stacked stage. The
+// rendered proof (slides, counter, arrows) is in lhd-detail-click, which mounts
+// the page with stock; here the source is pinned so the shape cannot drift back.
+ok(/className=\{'lhd-slide'/.test(lhdSource), 'the stage stacks its slides like the inventory hero');
+ok(/lhd-stage-count/.test(lhdSource), 'and counts them');
 ok(/import '\.\/detail-v2\.css';/.test(lhdSource) && /import '\.\/inner-page\.css';/.test(lhdSource),
   'the inventory stylesheets are what style the catalogue and the car page');
 ok(/import '\.\/lhd-motion\.css';/.test(lhdSource), 'the keyframes live in their own sheet, so lhd.css stays .lhd-only');
