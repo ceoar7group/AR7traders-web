@@ -30,6 +30,17 @@ const COPY = {
     signedOut: 'Tell us the machine you\u2019re hunting — we\u2019ll alert you when one reaches the machinery desk.',
     message: 'Please alert me when matching machinery stock arrives on the desk.',
     checkbox: 'E-mail me when a matching machine arrives'
+  },
+  // 2026-12-12: China cars was the last lane without alerts. Its promise is
+  // different from the Japan lane's — this stock is FOB at a Chinese port, and
+  // it does not "land in Japan" — so the wording is its own.
+  lhd: {
+    kicker: 'Be first on new China cars.',
+    done: 'Saved — we will e-mail you the moment a matching China car is listed, with its FOB price.',
+    signedIn: 'Save these filters as a stock alert — we\u2019ll e-mail you when a matching China car is listed.',
+    signedOut: 'Tell us the car you\u2019re hunting — we\u2019ll alert you when a matching China car is listed.',
+    message: 'Please alert me when a matching left-hand-drive car is listed in China.',
+    checkbox: 'E-mail me when a matching China car is listed'
   }
 };
 
@@ -68,7 +79,7 @@ export function SaveSearchBar({
   }
 
   return <div className="stock-alert-wrap">
-    <div className="stock-alert-bar" role="region" aria-label={lane === 'machinery' ? 'Machinery stock alerts' : 'Stock alerts'}>
+    <div className="stock-alert-bar" role="region" aria-label={lane === 'machinery' ? 'Machinery stock alerts' : lane === 'lhd' ? 'China car stock alerts' : 'Stock alerts'}>
       <div className="stock-alert-copy"><b>{copy.kicker}</b><span>{done
         ? copy.done
         : signedIn ? copy.signedIn : copy.signedOut}</span></div>
@@ -78,7 +89,7 @@ export function SaveSearchBar({
         ? <button className="primary" type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}>{open ? 'Close' : 'Save this search'} <ArrowRight/></button>
         : <div className="stock-alert-cta">
             <a className="primary" href="/account" onClick={linkTo('account', navigate)}>Sign in for e-mail alerts <ArrowRight/></a>
-            <button className="outline-btn" type="button" onClick={() => openAuction({ kind: lane === 'machinery' ? 'machinery' : 'contact', vehicle_interest: fallbackInterest, message: copy.message })}>Or message us</button>
+            <button className="outline-btn" type="button" onClick={() => openAuction({ kind: lane === 'machinery' ? 'machinery' : lane === 'lhd' ? 'lhd' : 'contact', vehicle_interest: fallbackInterest, message: copy.message })}>Or message us</button>
           </div>}
     </div>
     {open && !done && <div className="save-search-panel">

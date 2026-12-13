@@ -498,7 +498,39 @@ So a visitor's first paint carries 28.6 kB of CSS, and the heaviest file in the
 project never reaches them. No further work is needed here; the open item is
 closed by measurement rather than by code.
 
-### 8.8 Still on the list
+### 8.9 China cars gets stock alerts — all three lanes now
+
+The last lane without them. A China-cars buyer could set filters, find nothing,
+and had no way to be told when something matched; a search saved anyway would
+have been matched against `site_listings` (Japan) and mailed an
+`/inventory/<ref>` link — a different catalogue's car at a different catalogue's
+address.
+
+- `src/lhd-search.js` hands a China car to the **same** shared matcher
+  (`brand → make`, body, fuel, price band, year) and gives it the China
+  catalogue's own address, `/left-hand-drive?ref=<REF>`.
+- `api/_stock-alerts.js` gains `loadPublicLhdCars` (through the same
+  `readLhdRows` + `lhdPublicList` the public page uses, so an alert is only ever
+  about a car the catalogue is actually serving), a `laneOf()` router that
+  defaults unmarked rows to the Japan lane, and a third digest voice: *"New
+  China car, FOB: 2024 Chery Tiggo 9"*, kilometres, FOB stated, **no** "landed
+  in Japan".
+- The desk gets a copy labelled `China cars desk · `, at the addresses the site
+  already publishes — same rule as machinery, no new mailbox.
+- Each catalogue is read only when a search of its lane exists, so the sweep
+  never depends on a table nobody uses, and an unreadable `lhd_cars` throws
+  rather than looking like "no stock".
+- `api/my-account.js` keeps whichever lane marker was sent (`normalizeCriteria`
+  drops unknown keys, so it is re-attached) and seeds `seen_refs` from that
+  lane's catalogue only.
+
+`scripts/lhd-alerts.test.mjs` — **40 assertions**, three lanes end to end. Writing
+it caught a real bug in the new code: `Number(null)` is `0`, so a search saved
+without a budget band was given `price_max: 0` — a criterion that matches
+nothing, silently, forever. `null` now stays `null`, and a genuine `$0` floor is
+still kept.
+
+### 8.10 Still on the list
 
 - **Per-country, per-model landing pages** (§4.3 item 9) — the highest-ceiling
   SEO work left, gated on ≥3 cars in stock.
@@ -507,8 +539,4 @@ closed by measurement rather than by code.
   editorial decision, not a code one.
 - **LHD (China cars) comparison tray** — it has an inline table rather than the
   tray + modal machinery and inventory now share; aligning it is cosmetic.
-- **Stock alerts for China cars** — the machinery lane has them, China cars does
-  not. The bar would be one line; the sweep needs an LHD lane in
-  `_stock-alerts.js` (a second table, a second link shape). Deliberately not
-  shipped half-done: a bar that saves a search nothing will ever match is worse
-  than no bar.
+- ~~**Stock alerts for China cars**~~ — shipped, see §8.9.

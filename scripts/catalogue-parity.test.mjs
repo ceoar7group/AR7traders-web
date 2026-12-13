@@ -198,8 +198,15 @@ console.log('\n8) every catalogue can be watched, not just browsed');
   ok(/machineryCriteria\(/.test(mch), 'with criteria the machinery sweep can match');
   ok(/lane: 'machinery'|MACHINERY_LANE/.test(read('../src/machinery-search.js')),
     'and the lane travels with the saved search');
-  ok(!/SaveSearchBar/.test(lhd),
-    'china cars do not mount one yet — it has no alert lane of its own, and a bar that silently never fires would be worse than none');
+  // 2026-12-12: China cars was the last catalogue with no way to be watched.
+  ok(/import \{ SaveSearchBar \} from '\.\/save-search-bar\.jsx'/.test(lhd),
+    'china cars mounts the same alert bar');
+  ok(/lane="lhd"/.test(lhd), 'in the China-cars lane');
+  ok(/lhdCriteria\(/.test(lhd), 'with criteria the sweep can match against that catalogue');
+  ok(/lane: 'lhd'|LHD_LANE/.test(read('../src/lhd-search.js')),
+    'and its lane travels with the saved search');
+  ok(/lhd: \{/.test(read('../src/save-search-bar.jsx')),
+    'the component carries China-cars wording of its own (FOB, not "landed in Japan")');
 }
 
 console.log(`\ncatalogue-parity: ${passed} passed, ${process.exitCode ? 1 : 0} failed`);
