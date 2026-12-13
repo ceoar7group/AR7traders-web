@@ -5125,3 +5125,64 @@ html[data-crm-theme="light"] .crm-shell,
   background: #fff4f2 !important;
   color: #8c2318 !important;
 }
+
+/* ---- Machinery desk: photos you can see, actions you can reach -----------
+   2026-12-12 (owner: "the machinery desk in crm need improvements as the
+   action buttons are hidden and also i cant see the pics or previews of the
+   listed machines properly").
+
+   Two separate faults, one cell: every `td` is capped at 280px with
+   `overflow: hidden` (the rule that keeps a long spec from stretching a row),
+   which CLIPPED the machinery action stack — Photos, Publish/Unpublish and the
+   More menu need ~300px together — and the machinery tabs had no photo column
+   at all, so a machine's gallery was invisible until someone opened it.
+
+   The actions cell is exempted from the cap, allowed to wrap, and pinned to
+   the right edge so it stays reachable while the table scrolls sideways on a
+   laptop or a phone. */
+.crm-table-wrap td.crm-row-actions {
+  max-width: none;
+  overflow: visible;
+  white-space: normal;
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--crm-panel);
+  box-shadow: inset 1px 0 0 var(--crm-border);
+}
+.crm-table-wrap th.th-actions {
+  position: sticky;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  background: var(--crm-panel-sub);
+  box-shadow: inset 1px 0 0 var(--crm-border), inset 0 -1px 0 var(--crm-border);
+}
+.crm-table-wrap tbody tr:hover td.crm-row-actions { background: var(--crm-panel-hover); }
+.crm-table-wrap td.crm-row-actions .crm-row-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 5px;
+}
+/* A machine with no photograph still gets its frame, so the column never
+   collapses and the row stays clickable. */
+.table-thumb-wrap.is-empty {
+  background: var(--crm-panel-sub);
+  display: grid;
+  place-items: center;
+  color: var(--crm-muted);
+}
+.table-thumb-wrap.is-empty svg { width: 16px; height: 16px; }
+@media (max-width: 900px) {
+  .crm-table-wrap table { min-width: 860px; }
+  .crm-table-wrap td.crm-row-actions .crm-row-actions { justify-content: flex-start; }
+}
+
+/* Photo cell with nothing to show: the brand mark holds the frame, dimmed, with
+   a camera badge — visible as "no photo yet" without a blank hole in the row. */
+.table-thumb-wrap.is-empty .table-thumb-empty { display: grid; place-items: center; width: 100%; height: 100%; }
+.table-thumb-wrap.is-empty img { opacity: .38; filter: grayscale(1); }
+.table-thumb-wrap.is-empty > svg { display: none; }
+.table-thumb-wrap.is-empty .table-thumb-empty svg {
+  position: absolute; inset-block-end: 4px; inset-inline-end: 4px; color: var(--crm-muted, #66736c);
+}

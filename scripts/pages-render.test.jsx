@@ -774,15 +774,20 @@ function checkFounderStat(html, variant, where) {
   const machineDetail = await renderPage('/machinery/excavators/AR7-MC-001');
   ok(machineDetail.includes('Doosan DX300LC-9C'), 'a machine URL renders that machine');
   ok(/mch-detail/.test(machineDetail), 'it renders as a page, not a modal');
-  ok(machineDetail.includes('Request a quotation'), 'the machine page keeps the quotation call to action');
-  // 2026-11-26: a machine is forwarded the same way a car is, and the link
-  // draws the machinery card (/api/og/m/<ref>), so the page needs the action.
-  ok(/class="mch-share"[^>]*type="button"[^>]*>/.test(machineDetail),
-    'the machine page offers a Share action beside the enquiry buttons');
-  ok(/aria-label="Share the Doosan DX300LC-9C — reference, price and link"/.test(machineDetail),
+  // 2026-12-12 (owner: "machinery detail pages also dont have all the function
+  // and options which are available in Japan car details page"): the machine
+  // page now mounts the same action stack as the car pages — Make an offer,
+  // Enquire now, WhatsApp, Chat Now, Save, Share — instead of a bespoke pair of
+  // pills with two icon-only utilities.
+  ok(machineDetail.includes('Enquire now') && machineDetail.includes('Make an offer'),
+    'the machine page carries the same enquiry stack as the car pages');
+  ok(/class="detail-actions"/.test(machineDetail), 'and it is the shared detail action stack');
+  ok(/aria-label="Share the 2019 Doosan DX300LC-9C — link, reference and price"/.test(machineDetail),
     'its accessible name says which machine is being shared');
-  ok(/role="status"[^>]*>/.test(machineDetail) && !/mch-share[^>]*>[\s\S]{0,40}Share<\/button>/.test(machineDetail),
-    'the share confirmation has a live region, and the square button carries no text of its own');
+  ok(/aria-label="Save the 2019 Doosan DX300LC-9C"/.test(machineDetail)
+    || />\s*Save\s*</.test(machineDetail),
+    'and the machine can be saved, like a car');
+  ok(/Chat Now/.test(machineDetail), 'the machine page offers the on-site chat, like the car pages');
   // 2026-11-26: the page shipped one 900 px file into every slot, so a phone
   // pulled ~37 kB per photograph to fill a 150 px thumbnail. The photographs we
   // own now carry a srcset (scripts/photo-variants.mjs); anything not in the

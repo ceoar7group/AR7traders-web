@@ -8,9 +8,12 @@ import {
   ArrowLeftRight, ArrowRight, BadgeCheck, CalendarDays, CarFront, Check,
   ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Fuel, Gauge, Gavel,
   Globe2, LayoutGrid, LayoutList, Mail, MapPin, Maximize2, MessageCircle,
-  Phone, Play, Rotate3d, Search, Send, ShieldCheck, Ship, X, ZoomIn, ZoomOut
+  Phone, Play, Rotate3d, Search, Send, ShieldCheck, Ship, X
 } from 'lucide-react';
 import SpinView from './spin-view.jsx';
+// One full-screen photo viewer for every catalogue (2026-12-12: Japan cars now
+// zoom the way China cars and machinery do).
+import { PhotoViewer } from './photo-viewer.jsx';
 import { publicModelFor, publicInteriorFor } from './vehicle-model.js';
 import WhatsAppNudge from './whatsapp-nudge.jsx';
 import './pages.css';
@@ -284,34 +287,6 @@ function BuyerGuide({car, navigate}) {
 
 const INVENTORY_SCROLL_KEY = 'ar7-inventory-scroll';
 
-function VehicleLightbox({selected, detailImage, detailGallery, zoomLevel, setZoomLevel, setZoomOpen, stepGallery}) {
-  const isZoomed = zoomLevel > 1;
-  const idx = detailGallery.indexOf(detailImage) + 1;
-  return createPortal(<div className="gallery-lightbox" role="dialog" aria-modal="true" aria-label={`${selected.make} ${selected.model} image viewer`} onClick={() => setZoomOpen(false)}>
-    <div className="lightbox-stage" onClick={e => e.stopPropagation()}>
-      <div className="lightbox-topbar">
-        <span className="lightbox-title"><b>{selected.make} {selected.model}</b><small>{detailGallery.length > 1 ? `${idx} / ${detailGallery.length}` : ''}</small></span>
-        <button className="lightbox-close" onClick={() => setZoomOpen(false)} aria-label="Close enlarged image" title="Close (Esc)" type="button"><X/></button>
-      </div>
-      <div className="lightbox-img-wrap">
-        <img role="button" tabIndex={0} aria-label="Toggle zoom on this photo" onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setZoomLevel(z => z > 1 ? 1 : 2); } }} className={'lightbox-image ' + (isZoomed ? 'is-zoomed' : '')} width="620" height="400" src={detailImage} alt={`${selected.make} ${selected.model} enlarged`} style={{ transform: `scale(${zoomLevel})` }} onClick={e => { e.stopPropagation(); setZoomLevel(v => v > 1 ? 1 : 1.5); }} loading="lazy" decoding="async"/>
-      </div>
-      <div className="lightbox-bottom">
-        <div className="lightbox-nav" role="group" aria-label="Image navigation">
-          <button className="lightbox-arrow prev" onClick={() => stepGallery(-1)} disabled={detailGallery.length <= 1} aria-label="Previous image" title="Previous" type="button"><ChevronLeft/><span>Prev</span></button>
-          <span className="lightbox-count">{detailGallery.length > 1 ? `${idx} / ${detailGallery.length}` : ''}</span>
-          <button className="lightbox-arrow next" onClick={() => stepGallery(1)} disabled={detailGallery.length <= 1} aria-label="Next image" title="Next" type="button"><span>Next</span><ChevronRight/></button>
-        </div>
-        <div className="zoom-controls" role="group" aria-label="Image zoom controls">
-          <button className="zoom-btn" onClick={() => setZoomLevel(v => Math.max(1, v - .25))} disabled={zoomLevel <= 1} aria-label="Zoom out" title="Zoom out" type="button"><ZoomOut/><span>Out</span></button>
-          <button className="zoom-level" onClick={() => setZoomLevel(1)} disabled={zoomLevel === 1} aria-label="Reset zoom" title="Reset zoom" type="button"><strong>{Math.round(zoomLevel * 100)}%</strong><small>Reset</small></button>
-          <button className="zoom-btn" onClick={() => setZoomLevel(v => Math.min(3.5, v + .25))} disabled={zoomLevel >= 3.5} aria-label="Zoom in" title="Zoom in" type="button"><ZoomIn/><span>In</span></button>
-        </div>
-      </div>
-    </div>
-  </div>, document.body);
-}
-
 function RecentlyViewed({onOpen}) {
   const [refs] = useState(() => { try { return JSON.parse(localStorage.getItem('ar7-recent-views') || '[]'); } catch { return []; } });
   const items = refs.map(r => findCar(cars, r)).filter(Boolean).slice(0, 6);
@@ -493,8 +468,7 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   // button"): the spin viewer is its own overlay, opened from its own button —
   // never from the Enlarge/zoom control.
   const [spinOpen, setSpinOpen] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(1);
-  const [destSel, setDestSel] = useState(() => loadCifDest() || DEST[0][1]);
+    const [destSel, setDestSel] = useState(() => loadCifDest() || DEST[0][1]);
   const [cifDest, setCifDest] = useState(loadCifDest);
   const [comp, setComp] = useState([]);
   const [showCmp, setShowCmp] = useState(false);
@@ -548,7 +522,7 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
 
   const detailGallery = selected ? galleryFor(selected) : [];
   const detailImage = galleryImage || detailGallery[0];
-  useEffect(() => { setGalleryImage(null); setZoomOpen(false); setSpinOpen(false); setZoomLevel(1); }, [vehicleId]);
+  useEffect(() => { setGalleryImage(null); setZoomOpen(false); setSpinOpen(false); }, [vehicleId]);
 
   const openVehicle = car => {
     try { sessionStorage.setItem(INVENTORY_SCROLL_KEY, String(window.scrollY || window.pageYOffset || 0)); } catch {}
@@ -587,23 +561,9 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
     window.scrollTo(0, 0);
   }, [selected]);
 
+  // Escape / ← / → / scroll lock live in PhotoViewer now, so there is one
+  // keyboard contract for every catalogue instead of three.
   const stepGalleryRef = useRef(null);
-  useEffect(() => {
-    if (!zoomOpen) return;
-    const clampZoom = v => Math.round(v * 100) / 100;
-    const onKey = e => {
-      if (e.key === 'Escape') setZoomOpen(false);
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); if (stepGalleryRef.current) stepGalleryRef.current(-1); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); if (stepGalleryRef.current) stepGalleryRef.current(1); }
-      else if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoomLevel(v => Math.min(2.5, clampZoom(v + .25))); }
-      else if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoomLevel(v => Math.max(1, clampZoom(v - .25))); }
-      else if (e.key === '0') { e.preventDefault(); setZoomLevel(1); }
-    };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = previous; window.removeEventListener('keydown', onKey); };
-  }, [zoomOpen]);
 
   useEffect(() => {
     if (!selected || zoomOpen) return;
@@ -634,7 +594,15 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   const nextVehicle = selectedIndex >= 0 && selectedIndex < cars.length-1 ? cars[selectedIndex+1] : null;
   const visitAdjacent = car => navigate(`inventory?car=${carRef(car)}`, {scroll:false});
 
-  if (selected) return <section className="inner-page detail-page"><div className="shell"><div className="detail-topbar"><a className="back-btn" href={hrefFromTarget(backTarget)} onClick={linkClick(backTarget, backToInventory)}><ChevronLeft/><span>Back to inventory</span></a><nav className="detail-vehicle-nav" aria-label="Browse vehicles in inventory"><button type="button" aria-label="Previous vehicle" disabled={!prevVehicle} onClick={() => visitAdjacent(prevVehicle)}><ChevronLeft/><span className="nav-word">Previous vehicle</span></button><span><b>{selectedIndex+1}</b> of {cars.length} <small>in all inventory</small></span><button type="button" aria-label="Next vehicle" disabled={!nextVehicle} onClick={() => visitAdjacent(nextVehicle)}><span className="nav-word">Next vehicle</span><ChevronRight/></button></nav></div><div className="detail-grid"><div className="detail-gallery"><div className="detail-main-image"><img decoding="async" fetchPriority="high" width="620" height="400" src={detailImage} srcSet={photoSrcSet(detailImage)} sizes="(max-width:650px) 100vw, 620px" onError={e => { if (hasRetried(e.currentTarget)) return; if (detailImage !== selected.image) setGalleryImage(selected.image); }} alt={`${selected.make} ${selected.model} showroom view`} onClick={() => { setZoomLevel(1); setZoomOpen(true); }} loading="eager"/></div><div className="detail-gallery-toolbar">{detailGallery.length > 1 && <><button className="gallery-arrow prev" onClick={() => stepGallery(-1)} aria-label="Previous vehicle image" type="button"><ChevronLeft/></button><span className="gallery-count" aria-live="polite"><b>{detailGallery.indexOf(detailImage) + 1}</b><i>/</i>{detailGallery.length}</span><button className="gallery-arrow next" onClick={() => stepGallery(1)} aria-label="Next vehicle image" type="button"><ChevronRight/></button></>}<button className="gallery-spin" onClick={() => setSpinOpen(true)} aria-label={`Open the 3D walkaround of this ${selected.make} ${selected.model}`} type="button"><Rotate3d/> 3D walkaround</button><button className="gallery-expand" onClick={() => { setZoomLevel(1); setZoomOpen(true); }} aria-label="Enlarge vehicle image" type="button"><Maximize2/> Enlarge</button></div><div className="detail-thumbs">{detailGallery.map((img, i) => <button className={detailImage === img ? 'active' : ''} aria-current={detailImage === img ? 'true' : undefined} onClick={() => setGalleryImage(img)} key={img + i} type="button"><img loading="lazy" decoding="async" width="164" height="110" src={img} onError={e => { if (hasRetried(e.currentTarget) || e.currentTarget.dataset.f) return; e.currentTarget.dataset.f = 1; e.currentTarget.src = selected.image; }} alt={`${selected.make} ${selected.model} photo ${i + 1}`}/><small>{i === 0 ? 'Main' : 'View ' + (i + 1)}</small></button>)}</div><VideoWalkaround car={selected}/>{hasAuctionSheet(selected) && <span className="sheet-tag"><ClipboardCheck/> Auction sheet included</span>}{spinOpen && <SpinView open model={publicModelFor(settings, stockNo(selected))} interior={publicInteriorFor(settings, stockNo(selected))} steering={selected.st || ''} onViewPhotos={() => { setSpinOpen(false); setZoomLevel(1); setZoomOpen(true); }} images={detailGallery} title={[selected.year, selected.make, selected.model].filter(Boolean).join(' ')} onClose={() => setSpinOpen(false)}/>}{zoomOpen && <VehicleLightbox selected={selected} detailImage={detailImage} detailGallery={detailGallery} zoomLevel={zoomLevel} setZoomLevel={setZoomLevel} setZoomOpen={setZoomOpen} stepGallery={stepGallery}/>}</div><div className="detail-info"><div className="kicker detail-eyebrow"><span className="eyebrow-dot" aria-hidden="true"/>Verified Japan stock<span className="stock-ref">{stockNo(selected)}</span></div><h1><span className="detail-make">{selected.make}</span><em className="detail-model">{selected.model}</em></h1><div className="detail-price"><small>Export price (FOB)</small><VehiclePriceDisplay car={selected} discounts={discounts}/></div><div className="detail-specs"><span><CalendarDays/><b>{selected.year}</b><small>Year</small></span><span><Gauge/><b>{selected.km} km</b><small>Mileage</small></span><span><Fuel/><b>{selected.fuel}</b><small>Fuel</small></span><span><ArrowLeftRight/><b>{selected.tr}</b><small>Transmission</small></span>{selected.grade ? <span><BadgeCheck/><b>{selected.grade}</b><small>Grade</small></span> : <span><BadgeCheck/><b>{selected.drv || '2WD'}</b><small>Drive</small></span>}<span><Ship/><b>{selected.st}</b><small>Steering</small></span></div><div className="spec-table"><h4>Full specifications</h4>{[['Body type', selected.body], ['Engine', selected.eng], ['Transmission', selected.tr], ['Drive', selected.drv], ['Doors', selected.doors], ['Seats', selected.seats], ['Chassis no.', selected.chassis], ['Colour', selected.col], ['Interior', selected.int], ['Fuel', selected.fuel], ['Steering', selected.st], ['Auction venue', selected.ven], ['Location', selected.location + ', Japan'], ['Available', selected.arr], ['Stock no.', stockNo(selected)], ['Status', selected.status]].filter(x => x[1] != null && x[1] !== '').map(x => <span key={x[0]}><small>{x[0]}</small><b>{x[1]}</b></span>)}</div>{(selected.feats || []).length > 0 && <div className="feat-box"><h4>Equipment & features</h4><div className="feat-chips">{(selected.feats || []).map(f => <span key={f}><Check/> {f}</span>)}</div></div>}<div className="cif-box"><div className="kicker">INDICATIVE CIF ESTIMATE</div><select value={destSel} onChange={e => { setDestSel(e.target.value); saveCifDest(e.target.value); }}>{DEST.map(x => <option key={x[1]}>{x[1]}</option>)}</select>{(() => { const e = estimateFor(selected, destSel, discounts); return <div className="cif-rows"><span><small>FREIGHT (RoRo)</small><b>{fmt(e.freight)}</b></span><span><small>DOCS</small><b>{fmt(e.docs)}</b></span><span><small>INSURANCE 1.6%</small><b>{fmt(e.ins)}</b></span><span className="total"><small>CIF · ETA ±{e.days} DAYS</small><b>{fmt(e.cif)}</b></span></div>; })()}</div><div className="brand-brandlogo"><img loading="lazy" decoding="async" width="120" height="46" src={LOGO(selected.make)} alt={selected.make + ' logo'} onError={logoOnError}/><span>{selected.make} · sourced in Japan</span></div><VehicleActions car={selected} stockRef={stockNo(selected)} settings={settings} saved={favs.includes(selected.id)} shareNote={shareNote} onOffer={offerAction} onEnquire={enquireAction} onChat={openChat} onToggleSave={() => setFavs(v => v.includes(selected.id) ? v.filter(x => x !== selected.id) : [...v, selected.id])} onShare={shareVehicle}/><div className="sheet-box"><ClipboardCheck/><div>{hasAuctionSheet(selected) ? <><b>Auction sheet verified</b><p>Original inspection report translated by our Japan team — grades, marks and repair history in plain English.</p></> : <><b>Condition &amp; documentation</b><p>Ask our Japan team for this vehicle&rsquo;s condition report and documentation before you commit.</p></>}</div></div></div>{/* 2026-11-25 (owner: "no leads and no WhatsApp messages at all"): a nudge
+  if (selected) return <section className="inner-page detail-page"><div className="shell"><div className="detail-topbar"><a className="back-btn" href={hrefFromTarget(backTarget)} onClick={linkClick(backTarget, backToInventory)}><ChevronLeft/><span>Back to inventory</span></a><nav className="detail-vehicle-nav" aria-label="Browse vehicles in inventory"><button type="button" aria-label="Previous vehicle" disabled={!prevVehicle} onClick={() => visitAdjacent(prevVehicle)}><ChevronLeft/><span className="nav-word">Previous vehicle</span></button><span><b>{selectedIndex+1}</b> of {cars.length} <small>in all inventory</small></span><button type="button" aria-label="Next vehicle" disabled={!nextVehicle} onClick={() => visitAdjacent(nextVehicle)}><span className="nav-word">Next vehicle</span><ChevronRight/></button></nav></div><div className="detail-grid"><div className="detail-gallery"><div className="detail-main-image"><img decoding="async" fetchPriority="high" width="620" height="400" src={detailImage} srcSet={photoSrcSet(detailImage)} sizes="(max-width:650px) 100vw, 620px" onError={e => { if (hasRetried(e.currentTarget)) return; if (detailImage !== selected.image) setGalleryImage(selected.image); }} alt={`${selected.make} ${selected.model} showroom view`} onClick={() => setZoomOpen(true)} loading="eager"/></div><div className="detail-gallery-toolbar">{detailGallery.length > 1 && <><button className="gallery-arrow prev" onClick={() => stepGallery(-1)} aria-label="Previous vehicle image" type="button"><ChevronLeft/></button><span className="gallery-count" aria-live="polite"><b>{detailGallery.indexOf(detailImage) + 1}</b><i>/</i>{detailGallery.length}</span><button className="gallery-arrow next" onClick={() => stepGallery(1)} aria-label="Next vehicle image" type="button"><ChevronRight/></button></>}<button className="gallery-spin" onClick={() => setSpinOpen(true)} aria-label={`Open the 3D walkaround of this ${selected.make} ${selected.model}`} type="button"><Rotate3d/> 3D walkaround</button><button className="gallery-expand" onClick={() => setZoomOpen(true)} aria-label="Enlarge vehicle image" type="button"><Maximize2/> Enlarge</button></div><div className="detail-thumbs">{detailGallery.map((img, i) => <button className={detailImage === img ? 'active' : ''} aria-current={detailImage === img ? 'true' : undefined} onClick={() => setGalleryImage(img)} key={img + i} type="button"><img loading="lazy" decoding="async" width="164" height="110" src={img} onError={e => { if (hasRetried(e.currentTarget) || e.currentTarget.dataset.f) return; e.currentTarget.dataset.f = 1; e.currentTarget.src = selected.image; }} alt={`${selected.make} ${selected.model} photo ${i + 1}`}/><small>{i === 0 ? 'Main' : 'View ' + (i + 1)}</small></button>)}</div><VideoWalkaround car={selected}/>{hasAuctionSheet(selected) && <span className="sheet-tag"><ClipboardCheck/> Auction sheet included</span>}{spinOpen && <SpinView open model={publicModelFor(settings, stockNo(selected))} interior={publicInteriorFor(settings, stockNo(selected))} steering={selected.st || ''} onViewPhotos={() => { setSpinOpen(false); setZoomOpen(true); }} images={detailGallery} title={[selected.year, selected.make, selected.model].filter(Boolean).join(' ')} onClose={() => setSpinOpen(false)}/>}{zoomOpen && <PhotoViewer
+  photos={detailGallery}
+  index={Math.max(0, detailGallery.indexOf(detailImage))}
+  onIndex={i => setGalleryImage(detailGallery[i])}
+  onClose={() => setZoomOpen(false)}
+  title={[selected.year, selected.make, selected.model].filter(Boolean).join(' ')}
+  meta={stockNo(selected)}
+  label="vehicle photograph"
+/>}</div><div className="detail-info"><div className="kicker detail-eyebrow"><span className="eyebrow-dot" aria-hidden="true"/>Verified Japan stock<span className="stock-ref">{stockNo(selected)}</span></div><h1><span className="detail-make">{selected.make}</span><em className="detail-model">{selected.model}</em></h1><div className="detail-price"><small>Export price (FOB)</small><VehiclePriceDisplay car={selected} discounts={discounts}/></div><div className="detail-specs"><span><CalendarDays/><b>{selected.year}</b><small>Year</small></span><span><Gauge/><b>{selected.km} km</b><small>Mileage</small></span><span><Fuel/><b>{selected.fuel}</b><small>Fuel</small></span><span><ArrowLeftRight/><b>{selected.tr}</b><small>Transmission</small></span>{selected.grade ? <span><BadgeCheck/><b>{selected.grade}</b><small>Grade</small></span> : <span><BadgeCheck/><b>{selected.drv || '2WD'}</b><small>Drive</small></span>}<span><Ship/><b>{selected.st}</b><small>Steering</small></span></div><div className="spec-table"><h4>Full specifications</h4>{[['Body type', selected.body], ['Engine', selected.eng], ['Transmission', selected.tr], ['Drive', selected.drv], ['Doors', selected.doors], ['Seats', selected.seats], ['Chassis no.', selected.chassis], ['Colour', selected.col], ['Interior', selected.int], ['Fuel', selected.fuel], ['Steering', selected.st], ['Auction venue', selected.ven], ['Location', selected.location + ', Japan'], ['Available', selected.arr], ['Stock no.', stockNo(selected)], ['Status', selected.status]].filter(x => x[1] != null && x[1] !== '').map(x => <span key={x[0]}><small>{x[0]}</small><b>{x[1]}</b></span>)}</div>{(selected.feats || []).length > 0 && <div className="feat-box"><h4>Equipment & features</h4><div className="feat-chips">{(selected.feats || []).map(f => <span key={f}><Check/> {f}</span>)}</div></div>}<div className="cif-box"><div className="kicker">INDICATIVE CIF ESTIMATE</div><select value={destSel} onChange={e => { setDestSel(e.target.value); saveCifDest(e.target.value); }}>{DEST.map(x => <option key={x[1]}>{x[1]}</option>)}</select>{(() => { const e = estimateFor(selected, destSel, discounts); return <div className="cif-rows"><span><small>FREIGHT (RoRo)</small><b>{fmt(e.freight)}</b></span><span><small>DOCS</small><b>{fmt(e.docs)}</b></span><span><small>INSURANCE 1.6%</small><b>{fmt(e.ins)}</b></span><span className="total"><small>CIF · ETA ±{e.days} DAYS</small><b>{fmt(e.cif)}</b></span></div>; })()}</div><div className="brand-brandlogo"><img loading="lazy" decoding="async" width="120" height="46" src={LOGO(selected.make)} alt={selected.make + ' logo'} onError={logoOnError}/><span>{selected.make} · sourced in Japan</span></div><VehicleActions car={selected} stockRef={stockNo(selected)} settings={settings} saved={favs.includes(selected.id)} shareNote={shareNote} onOffer={offerAction} onEnquire={enquireAction} onChat={openChat} onToggleSave={() => setFavs(v => v.includes(selected.id) ? v.filter(x => x !== selected.id) : [...v, selected.id])} onShare={shareVehicle}/><div className="sheet-box"><ClipboardCheck/><div>{hasAuctionSheet(selected) ? <><b>Auction sheet verified</b><p>Original inspection report translated by our Japan team — grades, marks and repair history in plain English.</p></> : <><b>Condition &amp; documentation</b><p>Ask our Japan team for this vehicle&rsquo;s condition report and documentation before you commit.</p></>}</div></div></div>{/* 2026-11-25 (owner: "no leads and no WhatsApp messages at all"): a nudge
     once the buyer has read for a while or scrolled deep — prefilled message,
     the listing's own quoted price, and a "Not now" that lasts a week. */}
 <WhatsAppNudge

@@ -16,7 +16,6 @@
 // offer`) is applied here from src/offers.js: the card and detail page show
 // the list price, reduced price and saving for this reference alone.
 import React, {useEffect, useMemo, useState} from 'react';
-import {createPortal} from 'react-dom';
 import {
   ArrowLeft, ArrowRight, BadgeCheck, BadgePercent, Camera, Check, ClipboardCheck, Container, Gauge,
   Images, LayoutGrid, LayoutList, MapPin, MessageCircle, PackageCheck, Search, Settings2, Share2, Ship,
@@ -32,13 +31,24 @@ import {
   machineLoc, machineBrandLockup, machineShareMessage, machineUsdLabel
 } from './machinery-data.js';
 import { photoSrcSet, photoThumb } from './photo-srcset.js';
+// One full-screen viewer for every catalogue (2026-12-12) — machinery keeps its
+// behaviour, Japan cars adopt it.
+import { PhotoViewer } from './photo-viewer.jsx';
 import { useMachineryVersion } from './machinery-hydrate.jsx';
 import {useStockDiscounts, stockDiscountFor, priceWithOffer, formatDate} from './offers.js';
 import {compareNewestListed, compareOldestListed} from './listing-order.js';
 import {useShareAction} from './share-action.js';
+// The action stack and the shared photo viewer are the car detail page's own
+// components (2026-12-12: "machinery detail pages also dont have all the
+// function and options which are available in Japan car details page").
+import {VehicleActions} from './vehicle-actions.jsx';
 import {MACHINERY_FAQS} from './seo.js';
 import './pages.css';
 import './machinery.css';
+// The car detail pages' surfaces (condition & documentation box, the sticky
+// phone action bar). 2026-12-12: machinery now wears the same ones.
+import './detail-v2.css';
+import './detail-responsive.css';
 
 // The catalogue's FAQ block — rendered visibly on the hub and every type page,
 // and mirrored in the FAQPage JSON-LD that src/seo.js emits for the same
@@ -99,7 +109,30 @@ const usageOf = m => {
  * in stock — the wording says "sourced to order" everywhere a buyer might read
  * it as stock.
  */
-function MachineDetailPage({machine, navigate, onQuote, onChat}) {
+/**
+ * Saved machines, kept in the browser exactly like saved cars (no account
+ * needed, nothing sent anywhere). Machinery had no Save action at all; the
+ * Japan and China pages both have one, and the owner asked for the same
+ * options everywhere.
+ */
+const SAVED_MACHINES_KEY = 'ar7-saved-machines';
+const readSavedMachines = () => {
+  try {
+    const list = JSON.parse(localStorage.getItem(SAVED_MACHINES_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  } catch { return []; }
+};
+function useSavedMachines() {
+  const [saved, setSaved] = useState(readSavedMachines);
+  const toggle = ref => setSaved(prev => {
+    const next = prev.includes(ref) ? prev.filter(x => x !== ref) : [...prev, ref];
+    try { localStorage.setItem(SAVED_MACHINES_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
+  return [saved, toggle];
+}
+
+function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
   const {fmt} = useCurrency();
   // Same share behaviour as the car pages (share-action.js): the phone's native
   // sheet, or a copied message everywhere else. The link draws the machinery
@@ -112,20 +145,13 @@ function MachineDetailPage({machine, navigate, onQuote, onChat}) {
   const photos = machineImages(machine);
   const [shot, setShot] = useState(0);
   const [zoom, setZoom] = useState(false);
+  const [savedMachines, toggleSavedMachine] = useSavedMachines();
+  const isSaved = savedMachines.includes(machine.ref);
   const label = machine.type.endsWith('s') ? machine.type.slice(0, -1) : machine.type;
   const percent = offer?.percent || 0;
   const price = priceWithOffer(listPriceUSD(machine), percent);
   const related = MACHINES.filter(m => m.id !== machine.id && m.type === machine.type).slice(0, 3);
   const back = `/machinery/${machine.type.toLowerCase()}`;
-  useEffect(() => {
-    if (!zoom || photos.length <= 1) return;
-    const onKey = e => {
-      if (e.key === 'ArrowLeft') { setShot(s => (s - 1 + photos.length) % photos.length); }
-      if (e.key === 'ArrowRight') { setShot(s => (s + 1) % photos.length); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [zoom, photos.length]);
   const shareMachine = () => share({
     title: `${machine.name} — ${machine.ref}`,
     // USD with the currency spelled out, exactly as the card writes it: a
@@ -139,7 +165,7 @@ function MachineDetailPage({machine, navigate, onQuote, onChat}) {
     e.preventDefault();
     navigate(onClickPath ?? href);
   };
-  return <section className="inner-page machinery-page mch-detail-page">
+  return <section className="inner-page machinery-page mch-detail-page detail-page">
     <div className="shell page-content">
       {/* The visible twin of the BreadcrumbList JSON-LD this page already
           publishes — a buyer always sees where they are and has a one-tap
@@ -213,32 +239,61 @@ function MachineDetailPage({machine, navigate, onQuote, onChat}) {
             <li><Ship/> Container, flat-rack or breakbulk freight quoted to your port</li>
             <li><Settings2/> Attachments and specifications can be changed to your requirement</li>
           </ul>
-          <div className="mch-detail-actions">
-            <button className="primary" type="button" aria-haspopup="dialog"
-              onClick={() => onQuote({ kind: 'machinery-offer', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref })}>
-              Make an offer <ArrowRight/>
-            </button>
-            <button className="outline-btn" type="button" aria-haspopup="dialog"
-              onClick={() => onQuote({ kind: 'machinery', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref })}>
-              Request a quotation
-            </button>
-            {/* A square utility beside the chat bubble, not a third pill: the
-                row already carries two full-width enquiry buttons and a labelled
-                share would push the bubble onto a line of its own. The tick and
-                the live region report what happened without moving anything. */}
-            <button className={shareNote ? 'mch-share is-done' : 'mch-share'} type="button" onClick={shareMachine}
-              title={shareNote || 'Share this machine'}
-              aria-label={`Share the ${machine.name} — reference, price and link`}>
-              {shareNote ? <Check size={18}/> : <Share2 size={18}/>}
-            </button>
-            <span className="mch-sr" role="status" aria-live="polite">{shareNote}</span>
-            <button className="mch-chat" type="button" onClick={onChat} title="Chat with the machinery desk" aria-label={`Chat about the ${machine.name}`}><MessageCircle/></button>
+          {/* The same stack the Japan and China car pages use — Make an offer,
+              Enquire now, WhatsApp, Chat Now, Save, Share — rather than a
+              bespoke pair of pills and two icon-only buttons. */}
+          <VehicleActions
+            car={{
+              // machine.name already carries the brand ("Doosan DX300LC-9C"),
+              // so only the year is prepended — make stays empty and the
+              // enquiry never reads "Doosan Doosan".
+              year: machine.year,
+              make: '',
+              model: machine.name,
+              price: machineUsdLabel(machine) ? `${machineUsdLabel(machine)} FOB` : ''
+            }}
+            stockRef={machine.ref}
+            settings={settings || {}}
+            saved={isSaved}
+            shareNote={shareNote}
+            onOffer={() => onQuote({ kind: 'machinery-offer', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref })}
+            onEnquire={() => onQuote({ kind: 'machinery', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref })}
+            onChat={onChat}
+            onToggleSave={() => toggleSavedMachine(machine.ref)}
+            onShare={shareMachine}
+          />
+          {/* The car pages' condition & documentation box, worded for a
+              machine: what a buyer gets before any money moves. */}
+          <div className="sheet-box">
+            <ClipboardCheck/>
+            <div>
+              <b>Condition &amp; documentation</b>
+              <p>Vetted-supplier record, hour-meter close-up, cold-start video and a full walkaround of this unit before you commit — ask the machinery desk for them and they are sent before any payment.</p>
+            </div>
           </div>
           <p className="mch-detail-note">
             Photos show the unit offered, not a library shot. The quotation confirms the final price, the specification
             and freight to your port; nothing is payable before you have seen the walkaround video.
           </p>
         </div>
+      </div>
+
+      {/* Sticky phone bar (same element the car pages use): on a phone the
+          enquiry pair follows the buyer down the page instead of sitting 900px
+          above their thumb. */}
+      <div className="detail-mobile-cta" role="group" aria-label={`Enquire about the ${machine.name}`}>
+        <div className="dmc-price">
+          <small>{t('machinery.indicative')}</small>
+          <b>{fmt(price.now)}</b>
+        </div>
+        <button className="dmc-cta" type="button" aria-haspopup="dialog"
+          onClick={() => onQuote({ kind: 'machinery-offer', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref })}>
+          Make an offer
+        </button>
+        <button className="dmc-enquire" type="button" aria-haspopup="dialog"
+          onClick={() => onQuote({ kind: 'machinery', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref })}>
+          Enquire now
+        </button>
       </div>
 
       {related.length > 0 && (
@@ -269,24 +324,16 @@ function MachineDetailPage({machine, navigate, onQuote, onChat}) {
       )}
     </div>
 
-    {zoom && photos.length > 0 && createPortal(
-      <div className="mch-lightbox" role="dialog" aria-modal="true" aria-label={`${machine.name} photograph, photo ${shot + 1} of ${photos.length}`}
-        onClick={() => setZoom(false)}
-        onKeyDown={e => {
-          if (e.key === 'ArrowLeft') { e.stopPropagation(); setShot(s => (s - 1 + photos.length) % photos.length); }
-          if (e.key === 'ArrowRight') { e.stopPropagation(); setShot(s => (s + 1) % photos.length); }
-        }}>
-        <button className="mch-lightbox-x" type="button" onClick={() => setZoom(false)} aria-label="Close the photograph"><X/></button>
-        {photos.length > 1 && <>
-          <button className="mch-lightbox-prev" type="button" aria-label={`Previous photo (${(shot - 1 + photos.length) % photos.length + 1} of ${photos.length})`}
-            onClick={e => { e.stopPropagation(); setShot(s => (s - 1 + photos.length) % photos.length); }}><ArrowLeft/></button>
-          <button className="mch-lightbox-next" type="button" aria-label={`Next photo (${(shot + 1) % photos.length + 1} of ${photos.length})`}
-            onClick={e => { e.stopPropagation(); setShot(s => (s + 1) % photos.length); }}><ArrowRight/></button>
-        </>}
-        <img className="mch-lightbox-img" width="1200" height="800" src={photos[shot]} alt={`${machine.name} enlarged — photo ${shot + 1} of ${photos.length}`} onClick={e => e.stopPropagation()}/>
-        {photos.length > 1 && <span className="mch-lightbox-counter">{shot + 1} / {photos.length}</span>}
-      </div>,
-      document.body
+    {zoom && photos.length > 0 && (
+      <PhotoViewer
+        photos={photos}
+        index={shot}
+        onIndex={setShot}
+        onClose={() => setZoom(false)}
+        title={machine.name}
+        meta={machine.ref}
+        label="machine photograph"
+      />
     )}
   </section>;
 }
@@ -454,7 +501,7 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   const typeHref = slug => '/machinery/' + String(slug).toLowerCase();
 
   if (onMachinePage) {
-    if (machine) return <MachineDetailPage machine={machine} navigate={navigate} onQuote={openAuction} onChat={openChat}/>;
+    if (machine) return <MachineDetailPage machine={machine} navigate={navigate} onQuote={openAuction} onChat={openChat} settings={s}/>;
     return <section className="inner-page machinery-page mch-detail-page">
       <div className="shell page-content">
         <a className="back-btn" href={typeHref(initialType)}

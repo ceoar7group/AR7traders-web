@@ -1,0 +1,178 @@
+/* The shared full-screen photo viewer (src/photo-viewer.jsx).
+   2026-12-12 (owner): Japan cars now zoom the same way China cars do, so there
+   is one stage to style. Everything is scoped to .photo-viewer and takes its
+   colours from that scope, so it cannot leak into the pages that mount it. */
+
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: rgba(2, 12, 8, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: photo-viewer-in 0.18s ease-out both;
+}
+
+@keyframes photo-viewer-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.photo-viewer-stage {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  width: min(1180px, 100%);
+  height: 100%;
+  max-height: 100dvh;
+  padding: clamp(10px, 2vw, 20px) clamp(10px, 2.4vw, 26px) clamp(12px, 2vw, 20px);
+}
+
+.photo-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.photo-viewer-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+  color: #eef6f1;
+}
+.photo-viewer-title b {
+  font: 700 clamp(13px, 1.4vw, 16px)/1.3 Manrope, sans-serif;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 70vw;
+}
+.photo-viewer-title small {
+  font: 700 11px/1 Manrope, sans-serif;
+  letter-spacing: 0.8px;
+  color: #a9c2b5;
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-viewer-close,
+.photo-viewer-arrow {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+.photo-viewer-close {
+  /* Logical, not left: the button must sit on the closing side in Arabic, Urdu
+     and Pashto too (same rule the machinery lightbox carried). */
+  margin-inline-start: auto;
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+.photo-viewer-close svg { width: 19px; height: 19px; }
+.photo-viewer-close:hover,
+.photo-viewer-close:focus-visible,
+.photo-viewer-arrow:hover,
+.photo-viewer-arrow:focus-visible {
+  background: #f0ab42;
+  border-color: #f0ab42;
+  color: #0a1b12;
+  transform: scale(1.05);
+}
+.photo-viewer-close:focus-visible,
+.photo-viewer-arrow:focus-visible,
+.photo-viewer-strip button:focus-visible {
+  outline: 2px solid #ffe0a0;
+  outline-offset: 2px;
+}
+
+.photo-viewer-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+
+.photo-viewer-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #04150d;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  cursor: default;
+  touch-action: pan-y;
+}
+.photo-viewer-img.is-loaded { opacity: 1; }
+
+.photo-viewer-arrow {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  width: clamp(38px, 4vw, 46px);
+  height: clamp(38px, 4vw, 46px);
+}
+.photo-viewer-arrow.prev { inset-inline-start: clamp(-2px, 0.6vw, 10px); }
+.photo-viewer-arrow.next { inset-inline-end: clamp(-2px, 0.6vw, 10px); }
+.photo-viewer-arrow svg { width: 20px; height: 20px; }
+
+/* The filmstrip is the one thing the old modal lacked: with seven photographs
+   of a car, "3 / 7" told you where you were but not what else there was. */
+.photo-viewer-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+}
+.photo-viewer-strip button {
+  flex: none;
+  width: 78px;
+  height: 54px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #04150d;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.18s ease, border-color 0.18s ease;
+}
+.photo-viewer-strip button.active {
+  border-color: #f0ab42;
+  opacity: 1;
+}
+.photo-viewer-strip button:hover { opacity: 1; }
+.photo-viewer-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+@media (max-width: 720px) {
+  .photo-viewer-stage { gap: 8px; padding: 10px 10px 12px; }
+  .photo-viewer-arrow { width: 36px; height: 36px; }
+  .photo-viewer-arrow.prev { inset-inline-start: 2px; }
+  .photo-viewer-arrow.next { inset-inline-end: 2px; }
+  .photo-viewer-strip button { width: 62px; height: 44px; }
+  .photo-viewer-img { border-radius: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-viewer { animation: none; }
+  .photo-viewer-img { transition: none; }
+}
