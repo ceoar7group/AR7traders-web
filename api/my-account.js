@@ -1,9 +1,10 @@
 import {authClient,adminClient,send} from './_supabase.js';
-import {loadPublicStock,loadPublicMachines,evaluateSearch,nextSeenRefs,runAlertSweep} from './_stock-alerts.js';
+import {loadPublicStock,loadPublicMachines,loadPublicLhdCars,evaluateSearch,nextSeenRefs,runAlertSweep,laneOf} from './_stock-alerts.js';
 // A machinery search is stored with its lane marker inside the criteria JSON;
 // normalizeCriteria() drops unknown keys, so the marker is re-attached here
 // rather than trusted to survive it (2026-12-12).
 import {MACHINERY_LANE,isMachinerySearch} from '../src/machinery-search.js';
+import {LHD_LANE,isLhdSearch} from '../src/lhd-search.js';
 import {normalizeCriteria,criteriaIsEmpty,defaultSearchName} from '../src/saved-search.js';
 import {phoneError} from '../src/lead-validation.js';
 
@@ -43,7 +44,7 @@ export default async function handler(req,res,injected={}){
    // 2026-12-12: machinery searches carry `criteria.lane`, so the same sweep
    // now covers both catalogues (see api/_stock-alerts.js). `machines`/`settings`
    // are test seams only — production reads them from the database.
-   const result=await runAlertSweep(db,{stock:injected.stock,machines:injected.machines,
+   const result=await runAlertSweep(db,{stock:injected.stock,machines:injected.machines,lhd:injected.lhd,
      emailFn:injected.emailFn,now:injected.now,settings:injected.settings,env:process.env});
    return send(res,200,result);
   }
@@ -118,23 +119,29 @@ export default async function handler(req,res,injected={}){
     // alert must never be reported as having "no matches" because the car table
     // has none of that machine.
     const wantsMachines=(rows||[]).some(isMachinerySearch);
+    const wantsChina=(rows||[]).some(isLhdSearch);
     const stock=injected.stock||await loadPublicStock(db);
     const machines=wantsMachines?(injected.machines||await loadPublicMachines(db)):[];
+    const china=wantsChina?(injected.lhd||await loadPublicLhdCars(db)):[];
     return send(res,200,{searches:(rows||[]).map(r=>{
-      const {matchRefs,newRefs}=evaluateSearch(r,isMachinerySearch(r)?machines:stock);
+      const lane=laneOf(r);
+      const {matchRefs,newRefs}=evaluateSearch(r,lane==='machinery'?machines:lane==='lhd'?china:stock);
       return {id:r.id,name:r.name,criteria:r.criteria,email_alerts:r.email_alerts,
         created_at:r.created_at,last_notified_at:r.last_notified_at,
         matches:matchRefs.length,new_matches:newRefs.length,new_refs:newRefs.slice(0,12)};
     })});
    }
    if(req.method==='POST'){
-    const lane=String(req.body?.criteria?.lane||'').toLowerCase()===MACHINERY_LANE?MACHINERY_LANE:'';
+    const sentLane=String(req.body?.criteria?.lane||'').toLowerCase();
+    const lane=sentLane===MACHINERY_LANE?MACHINERY_LANE:sentLane===LHD_LANE?LHD_LANE:'';
     const clean=normalizeCriteria(req.body?.criteria);
     const criteria=lane?{...clean,lane}:clean;
     if(criteriaIsEmpty(clean))
-      return send(res,400,{error:lane
+      return send(res,400,{error:lane==='machinery'
         ? 'Pick at least one filter before saving — an alert for every machine would ping on all new stock.'
-        : 'Pick at least one filter before saving — an alert for every car would ping on all new stock.'});
+        : lane==='lhd'
+          ? 'Pick at least one filter before saving — an alert for every China car would ping on all new stock.'
+          : 'Pick at least one filter before saving — an alert for every car would ping on all new stock.'});
     const {count}=await db.from('saved_searches').select('id',{count:'exact',head:true})
       .eq('auth_user_id',user.id);
     if((count||0)>=10)return send(res,400,{error:'You already have 10 saved searches — delete one first.'});
@@ -142,7 +149,9 @@ export default async function handler(req,res,injected={}){
     // stock that arrives after you saved, not the cars already on screen.
     const catalogue=lane===MACHINERY_LANE
       ? (injected.machines||await loadPublicMachines(db))
-      : (injected.stock||await loadPublicStock(db));
+      : lane===LHD_LANE
+        ? (injected.lhd||await loadPublicLhdCars(db))
+        : (injected.stock||await loadPublicStock(db));
     const seed=evaluateSearch({criteria,seen_refs:[]},catalogue).matchRefs;
     const name=String(req.body?.name||'').trim().slice(0,60)||defaultSearchName(clean);
     const {data:made,error}=await db.from('saved_searches').insert({

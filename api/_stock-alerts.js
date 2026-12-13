@@ -18,6 +18,10 @@
 import { mapDealerRows } from '../src/japan-stock-map.js';
 import { normalizeCriteria, matchesCriteria, describeCriteria } from '../src/saved-search.js';
 import { machineSearchRow, isMachinerySearch } from '../src/machinery-search.js';
+// 2026-12-12: China cars was the last lane without alerts. Same shared matcher,
+// its own reader and its own URL shape (src/lhd-search.js).
+import { lhdSearchRow, isLhdSearch } from '../src/lhd-search.js';
+import { readLhdRows, lhdPublicList } from './_lhd.js';
 import { leadRecipients } from './leads.js';
 
 const SITE = 'https://ar7traders.com';
@@ -72,6 +76,29 @@ export async function loadPublicMachines(db) {
     .filter(row => row.stock_no);
 }
 
+/**
+ * Current public CHINA CARS stock, in the shape the shared matcher reads.
+ *
+ * Read through the same functions the public page uses (readLhdRows +
+ * lhdPublicList), so an alert is only ever about a car the catalogue is serving
+ * — published, watermark-free, with a photograph. An unreadable table throws,
+ * for the same reason the machinery lane does: a lane that cannot be read must
+ * not look like a lane with no stock.
+ */
+export async function loadPublicLhdCars(db) {
+  const rows = await readLhdRows(db, { publishedOnly: true });
+  return lhdPublicList(rows)
+    .map(car => lhdSearchRow(car))
+    .filter(row => row.stock_no);
+}
+
+/** Which catalogue a saved search belongs to. Anything unmarked is a car search. */
+export function laneOf(search) {
+  if (isLhdSearch(search)) return 'lhd';
+  if (isMachinerySearch(search)) return 'machinery';
+  return 'cars';
+}
+
 /** One search against the stock → { matchRefs, newRefs, newCars }. */
 export function evaluateSearch(search, stock) {
   const criteria = normalizeCriteria(search?.criteria);
@@ -100,6 +127,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g,
 /** The digest e-mail for one search. Exported for tests. */
 export function alertEmail(search, newCars, { lane = 'cars', deskName = '' } = {}) {
   const machines = lane === 'machinery';
+  const china = lane === 'lhd';
   const chips = describeCriteria(search?.criteria).join(' · ');
   const name = String(search?.name || '').trim() || chips;
   const shown = newCars.slice(0, MAX_EMAIL_CARS);
@@ -118,21 +146,26 @@ export function alertEmail(search, newCars, { lane = 'cars', deskName = '' } = {
     return {
       title,
       bits,
+      // China cars and machines carry their own public URL off the row; only the
+      // Japan/inventory lane is addressed as /inventory/<ref>.
       url: c.href ? SITE + c.href : SITE + '/inventory/' + encodeURIComponent(stockRef(c))
     };
   };
   const rows = shown.map(line);
   const baseSubject = newCars.length === 1
-    ? (machines ? 'New machine we can quote: ' : 'New in stock: ') + rows[0].title
-    : newCars.length + (machines ? ' new machines match your search “' : ' new cars match your search “') + name + '”';
+    ? (machines ? 'New machine we can quote: ' : china ? 'New China car, FOB: ' : 'New in stock: ') + rows[0].title
+    : newCars.length + (machines ? ' new machines match your search “'
+      : china ? ' new China cars match your search “'
+      : ' new cars match your search “') + name + '”';
   // The desk copy is prefixed so it can be filtered in the inbox the site
   // already uses, without changing where it is delivered.
   const subject = deskName ? deskName + ' · ' + baseSubject : baseSubject;
   const lead = (deskName ? deskName + ' — ' : '') + 'new '
-    + (machines ? 'machinery stock' : 'stock in Japan')
+    + (machines ? 'machinery stock' : china ? 'China-car stock, quoted FOB' : 'stock in Japan')
     + ' matches your saved search “' + name + '” (' + chips + '):';
+  const deskLane = machines ? 'machinery' : china ? 'China-cars' : 'inventory';
   const text = [
-    (deskName ? 'A saved machinery search gained new matches. The buyer has been e-mailed too.' : ''),
+    (deskName ? 'A saved ' + deskLane + ' search gained new matches. The buyer has been e-mailed too.' : ''),
     lead,
     '',
     ...rows.map(r => '• ' + r.title + (r.bits ? ' — ' + r.bits : '') + '\n  ' + r.url),
@@ -145,8 +178,8 @@ export function alertEmail(search, newCars, { lane = 'cars', deskName = '' } = {
   ].filter(v => v !== null).join('\n');
   const html =
     '<div style="font-family:Arial,sans-serif;max-width:560px">' +
-    (deskName ? '<p style="background:#f6f2e6;border-left:3px solid #e09a26;padding:8px 10px">A saved <b>machinery</b> search gained new matches. The buyer has been e-mailed too.</p>' : '') +
-    '<p>' + (deskName ? 'New machinery stock' : 'Good news — new stock in Japan') +
+    (deskName ? '<p style="background:#f6f2e6;border-left:3px solid #e09a26;padding:8px 10px">A saved <b>' + esc(deskLane) + '</b> search gained new matches. The buyer has been e-mailed too.</p>' : '') +
+    '<p>' + (deskName ? 'New ' + esc(deskLane.toLowerCase()) + ' stock' : china ? 'Good news — new China-car stock' : 'Good news — new stock in Japan') +
       ' matches your saved search <b>“' + esc(name) + '”</b> <span style="color:#777">(' + esc(chips) + ')</span>:</p>' +
     rows.map(r =>
       '<p style="margin:10px 0"><a href="' + esc(r.url) + '" style="font-weight:bold;color:#0b5c3e">' + esc(r.title) + '</a>' +
@@ -185,25 +218,27 @@ export async function sendAlertEmail(to, { subject, text, html }) {
  * searches gained new matches, and persist the updated seen_refs so each car
  * alerts once. Hooks (`stock`, `emailFn`, `now`) are test seams.
  */
-export async function runAlertSweep(db, { stock, machines, emailFn, now, env = process.env, settings = null } = {}) {
+export async function runAlertSweep(db, { stock, machines, lhd, emailFn, now, env = process.env, settings = null } = {}) {
   const at = (now || new Date()).toISOString();
   const { data: searches, error } = await db.from('saved_searches').select('*');
   if (error) throw new Error('saved_searches read failed: ' + error.message);
   const rows = Array.isArray(searches) ? searches : [];
 
-  // Cars are loaded only when a car search needs them, and machinery only when
-  // a machinery one does: the sweep must not depend on a lane nobody uses.
-  const needCars = rows.some(s => !isMachinerySearch(s));
-  const needMachines = rows.some(s => isMachinerySearch(s));
-  const cars = stock || (needCars ? await loadPublicStock(db) : []);
-  const machineRows = machines || (needMachines ? await loadPublicMachines(db) : []);
+  // Each catalogue is loaded only when a search of that lane needs it: the
+  // sweep must not depend on a lane nobody uses, and must not fail because a
+  // table it did not need was missing.
+  const lanes = new Set(rows.map(laneOf));
+  const cars = stock || (lanes.has('cars') ? await loadPublicStock(db) : []);
+  const machineRows = machines || (lanes.has('machinery') ? await loadPublicMachines(db) : []);
+  const chinaRows = lhd || (lanes.has('lhd') ? await loadPublicLhdCars(db) : []);
+  const catalogueFor = lane => (lane === 'machinery' ? machineRows : lane === 'lhd' ? chinaRows : cars);
 
   const sendFn = emailFn || sendAlertEmail;
   // The desk copy goes to the addresses the site ALREADY uses for machinery
   // enquiries (settings.enquiry_inbox + settings.contact_email — see
   // leadRecipients), never to a new mailbox invented for alerts.
   let deskToList = [];
-  if (needMachines) {
+  if (lanes.has('machinery') || lanes.has('lhd')) {
     try {
       let flat = settings;
       if (!flat) {
@@ -216,8 +251,8 @@ export async function runAlertSweep(db, { stock, machines, emailFn, now, env = p
 
   let emailed = 0, matchedSearches = 0, deskCopies = 0;
   for (const row of rows) {
-    const lane = isMachinerySearch(row) ? 'machinery' : 'cars';
-    const { matchRefs, newRefs, newCars } = evaluateSearch(row, lane === 'machinery' ? machineRows : cars);
+    const lane = laneOf(row);
+    const { matchRefs, newRefs, newCars } = evaluateSearch(row, catalogueFor(lane));
     const patch = { last_checked_at: at, updated_at: at };
     if (newRefs.length) {
       matchedSearches++;
@@ -226,13 +261,15 @@ export async function runAlertSweep(db, { stock, machines, emailFn, now, env = p
         const outcome = await sendFn(row.email, alertEmail(row, newCars, { lane }));
         if (outcome === 'sent') { emailed++; patch.last_notified_at = at; }
       }
-      // Machinery searches also tell the desk: a buyer hunting a Komatsu PC200
-      // that is not in the catalogue is the best sales signal this catalogue
-      // produces, and it was previously invisible.
-      if (lane === 'machinery' && deskToList.length) {
+      // The Chinese lanes also tell the desk: a buyer hunting a unit that is not
+      // in the catalogue is the best sales signal these catalogues produce, and
+      // it used to be invisible. Both go to the addresses the site already
+      // publishes (leadRecipients), with the lane named in the subject.
+      if ((lane === 'machinery' || lane === 'lhd') && deskToList.length) {
+        const deskName = lane === 'machinery' ? 'Machinery desk' : 'China cars desk';
         let sent = false;
         for (const address of deskToList) {
-          const outcome = await sendFn(address, alertEmail(row, newCars, { lane, deskName: 'Machinery desk' }));
+          const outcome = await sendFn(address, alertEmail(row, newCars, { lane, deskName }));
           if (outcome === 'sent') sent = true;
         }
         if (sent) deskCopies++;
@@ -245,6 +282,7 @@ export async function runAlertSweep(db, { stock, machines, emailFn, now, env = p
     checked: rows.length,
     stock: cars.length,
     machines: machineRows.length,
+    china: chinaRows.length,
     matched: matchedSearches,
     emailed,
     deskCopies

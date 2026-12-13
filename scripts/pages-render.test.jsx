@@ -830,6 +830,13 @@ function checkFounderStat(html, variant, where) {
   const catalogue = await renderPage('/machinery');
   ok(/class="stock-alert-bar"/.test(catalogue) && /Machinery stock alerts/.test(catalogue),
     'the machinery catalogue offers a stock-alert bar');
+// 2026-12-12: and so does the China cars catalogue — the last lane that could
+  // not be watched.
+  const chinaCatalogue = await renderPage('/left-hand-drive');
+  ok(/class="stock-alert-bar"/.test(chinaCatalogue) && /China car stock alerts/.test(chinaCatalogue),
+    'the China cars catalogue offers a stock-alert bar');
+  ok(/China car|FOB/.test(chinaCatalogue) && !/landed in Japan/.test(chinaCatalogue),
+    'and it speaks FOB China stock, not "landed in Japan"');
   ok(/new machines/.test(catalogue) && /machinery desk/.test(catalogue),
     'and it speaks machinery, not "vehicles land in Japan"');
   // 2026-12-12: the machinery catalogue got the car catalogues' per-page

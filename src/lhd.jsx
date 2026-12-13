@@ -53,6 +53,13 @@ import { PhotoViewer } from './photo-viewer.jsx';
 // "newest listed" means the same thing on every catalogue.
 import { compareNewestListed, compareOldestListed, hasListingDates } from './listing-order.js';
 import { Pager, PER_PAGE_CHOICES, readPerPage, writePerPage, pageSlice } from './pager.jsx';
+// 2026-12-12: China cars was the last catalogue with no way to be watched. The
+// bar is the same component the inventory and machinery mount; only the wording
+// and the lane marker differ (src/lhd-search.js carries the marker into the
+// criteria, and api/_stock-alerts.js reads the LHD catalogue for it).
+import { SaveSearchBar } from './save-search-bar.jsx';
+import { lhdCriteria } from './lhd-search.js';
+import { useCustomerSession } from './customer-session.jsx';
 
 /** Fetch the published LHD catalogue. Empty on failure — never a broken page. */
 async function loadLhdCars() {
@@ -728,6 +735,7 @@ export function LhdPage({ navigate, openAuction, openChat }) {
   const [faqOpen, setFaqOpen] = useState(0);
   const detailRef = useRef(null);
   const settings = useSettings() || {};
+  const customer = useCustomerSession();
   // 2026-12-12 (owner screenshot: JPY selected, "$1,294,250" shown): the
   // currency context exposes the chosen code as `display`, never `currency`.
   // Destructuring a missing key left Intl defaulting to USD, so a figure
@@ -1119,6 +1127,30 @@ export function LhdPage({ navigate, openAuction, openChat }) {
         {!state.loading && cars.length > 0 && (
           <Pager page={paged.page} total={paged.total} onGo={goPage} label="China cars pages" />
         )}
+        {/* 2026-12-12 (owner: the machinery and China lanes should offer what the
+            inventory does): filters that cannot be remembered are a dead end once
+            the buyer leaves the page. The criteria carry `lane: 'lhd'`, so the
+            nightly sweep matches them against the China catalogue and links each
+            hit to its own car page; the desk copy goes to the address the site
+            already publishes. */}
+        {/* Rendered while the catalogue is still loading as well as after: the
+            machinery bar does, and an alert affordance that appears only once
+            stock has arrived is one a slow connection never sees. */}
+        <SaveSearchBar
+          lane="lhd"
+          signedIn={!!customer.session}
+          session={customer.session}
+          criteria={lhdCriteria({
+            body, fuel,
+            priceMin: (budgets.find(b => b.key === budget) || {}).lo ?? null,
+            priceMax: (budgets.find(b => b.key === budget) || {}).hi ?? null,
+            yearMin: yearFrom === 'all' ? null : Number(yearFrom)
+          })}
+          matches={cars.length}
+          navigate={navigate}
+          openAuction={openAuction}
+          fallbackInterest={[query.trim(), body !== 'all' ? body : '', fuel !== 'all' ? fuel : ''].filter(Boolean).join(' ') + ' — left-hand-drive stock alert'}
+        />
       </section>
 
       <section className="lhd-steps">
