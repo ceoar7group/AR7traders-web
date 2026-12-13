@@ -41,7 +41,7 @@ import { hasRetried } from './image-fallback.js';
 import { compareNewestListed, compareOldestListed, hasListingDates } from './listing-order.js';
 // Pagination moved to its own module so the China cars page can share it
 // rather than growing a second pager (2026-12-12).
-import { Pager, PER_PAGE_CHOICES, readPerPage, writePerPage } from './pager.jsx';
+import { Pager, PER_PAGE_CHOICES, readPerPage, writePerPage, pageSlice } from './pager.jsx';
 import { useStockDiscounts } from './offers.js';
 import {
   carRef, findCar, hashFor, hrefFor, hrefFromTarget, inventoryHref,
@@ -629,8 +629,10 @@ export function InnerPage({page, navigate, openAuction, openChat, favs, setFavs,
   const showroomList = list.filter(isShowroom), japanList = list.filter(c => !isShowroom(c));
   const groupedView = body === 'All' && sortF === 'Featured';
   const pagedSource = groupedView ? japanList : list;
-  const totalPages = Math.max(1, Math.ceil(pagedSource.length / perPage)), pageSafe = Math.min(pageNo, totalPages);
-  const pageItems = pagedSource.slice((pageSafe - 1) * perPage, pageSafe * perPage);
+  // The shared pager does the arithmetic (src/pager.jsx), so this page, China
+  // cars and machinery cannot disagree about what "page 3" means.
+  const paged = pageSlice(pagedSource, pageNo, perPage);
+  const totalPages = paged.total, pageSafe = paged.page, pageItems = paged.items;
   const pageShowroom = groupedView ? (pageSafe === 1 ? showroomList.slice(0, showroomLimit) : []) : pageItems.filter(isShowroom);
   const pageJapan = groupedView ? pageItems : pageItems.filter(c => !isShowroom(c));
   const goPage = v => { setPageNo(v); try { document.querySelector('.results-line').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} };

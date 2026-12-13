@@ -13,13 +13,13 @@
 ## Key pages
 
 - [Home](https://ar7traders.com/) — overview of the service
-- [Live vehicle inventory](https://ar7traders.com/inventory) — verified Japanese vehicles ready for export
+- [Live vehicle inventory](https://ar7traders.com/inventory) — every car for sale, Japanese auction stock and dealer imports, ready for export
 - [China cars (left-hand drive)](https://ar7traders.com/left-hand-drive) — left-hand-drive stock sourced from China, quoted FOB at a Chinese port
 - [Construction machinery](https://ar7traders.com/machinery) — excavators, loaders, tipper trucks and cranes sourced to order from China
 - [Auction access](https://ar7traders.com/auction) — how bidding at Japanese auctions works with AR7
 - [Export services](https://ar7traders.com/services) — inspection, documents, shipping
 - [Shipping & logistics](https://ar7traders.com/shipping) — RoRo vs container, documents, insurance
-- [Japan dealer stock](https://ar7traders.com/inventory) — fresh Japan dealer arrivals in the main inventory
+- [Japan cars](https://ar7traders.com/japan-cars) — the Japan desk's imported dealer stock as its own catalogue; every car's detail page is /inventory/<ref>
 - [Brands](https://ar7traders.com/brands) — Toyota, Nissan, Honda, Lexus and more
 - [Destinations](https://ar7traders.com/destinations) — ports, transit times, duty guidance
 - [Import cost calculator](https://ar7traders.com/tools) — landed-cost estimates
@@ -61,6 +61,15 @@ Full guide: https://ar7traders.com/howbuy
 - Used Land Rover cars for export: https://ar7traders.com/cars/land-rover
 - Model pages follow the same pattern, e.g. https://ar7traders.com/cars/toyota/land-cruiser
 - Complete, live list: https://ar7traders.com/api/sitemap-vehicles.xml
+
+## Japan cars (`/inventory` and `/japan-cars`)
+
+- All stock: https://ar7traders.com/inventory — the single all-cars catalogue
+- Japan dealer stock: https://ar7traders.com/japan-cars — the same cars scoped to imported dealer stock; the detail page of a Japan car is https://ar7traders.com/inventory/<ref>, so one car never has two URLs
+- Steering: right-hand drive (Japan). The China catalogue is left-hand drive
+- Order: newest listed first, with the same sort and per-page controls the other catalogues use
+- Every car page carries a buyer guide, an inspection note and a landed-cost estimate to the buyer's port
+- Model and make landing pages: https://ar7traders.com/cars/<make>/<model>
 
 ## China cars (left-hand drive)
 

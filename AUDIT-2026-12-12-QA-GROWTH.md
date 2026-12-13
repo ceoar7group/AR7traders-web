@@ -444,10 +444,71 @@ broken: an empty catalogue is one page and not zero, a page number past the end
 clamps, a filter that empties the shelf does not strand the visitor on page four,
 and a browser that refuses `localStorage` still works.
 
-### 8.6 Still on the list
+### 8.6 The sitemap, the catalogue and `llms.txt` now have to agree
 
-- **CSS split by route** (§4.1) — one 137 kB stylesheet before first paint.
-- **Per-country, per-model landing pages** (§4.3) — the highest-ceiling SEO work
-  left, gated on ≥3 cars in stock.
+The bug in §1.1 was not a rendering fault: the China cars catalogue existed and
+nothing that advertises pages had been told about it. Three files advertise this
+site — `public/sitemap.xml` (crawlers), `public/llms.txt` (answer engines) and
+`src/routing.js` (what the app can render) — and nothing asserted they agreed.
+`scripts/sitemap-parity.test.mjs` (35 assertions) does, in both directions:
+
+- every URL in the sitemap resolves to a real route (a sitemap advertising a
+  dead path is worse than none), is canonical `https://`, never `www.`, carries
+  no query string or fragment, and is listed once;
+- **every public catalogue is in both files** — the three lanes plus all four
+  machinery type pages;
+- every non-private page the router knows is advertised; every staff or noindex
+  route is in neither file;
+- every destination page and every article is advertised;
+- everything `llms.txt` names as a catalogue is also in the sitemap.
+
+It found a live instance of its own bug class on the first run: **`/japan-cars`
+was in the sitemap and in neither `llms.txt` list** — the file still described
+"fresh Japan dealer arrivals" as a filter inside `/inventory`, which is what the
+page was before it became a catalogue of its own. `llms.txt` now names the page,
+explains that a Japan car's detail URL is still `/inventory/<ref>`, and carries a
+Japan-cars lane section the way China cars and machinery do.
+
+`scripts/catalogue-parity.test.mjs` grew from 67 to **122** assertions on the
+same principle, one lane over: the three detail pages must share one gallery
+grammar (`.detail-gallery`, toolbar, `n / m`, arrows, Enlarge, one strip — with
+the car lanes' 3D walkaround and machinery's walkaround *video* in that slot),
+one ordering rule (newest listed via the shared `compareNewestListed`), one
+per-page mechanism (the shared `pager.jsx`, no copies) and one way to be watched
+(the shared alert bar). Writing it caught a real inconsistency: the inventory
+page still did its own page arithmetic, so it now calls `pageSlice()` like the
+other two.
+
+### 8.7 Measured: the first-paint stylesheet
+
+§4.1 listed "CSS split by route" as open on the strength of a 137 kB figure.
+Measured on the built output, that number is the *uncompressed* size of the one
+stylesheet `index.html` loads, and the split has already happened where it
+matters — Vite emits a CSS file per lazy route:
+
+| asset | raw | gzip |
+|---|---|---|
+| `index-*.css` (first paint: shell, hero, cards) | 140 kB | **28.6 kB** |
+| `crm-*.css` (loaded only inside the CRM) | 211 kB | 32.7 kB |
+| `inner-page-*.css` | — | 6.9 kB |
+| `machinery-*.css` | — | 5.6 kB |
+| `lhd-*.css` | — | 4.8 kB |
+
+So a visitor's first paint carries 28.6 kB of CSS, and the heaviest file in the
+project never reaches them. No further work is needed here; the open item is
+closed by measurement rather than by code.
+
+### 8.8 Still on the list
+
+- **Per-country, per-model landing pages** (§4.3 item 9) — the highest-ceiling
+  SEO work left, gated on ≥3 cars in stock.
+- **Swahili, French and Portuguese before Russian** (§4.3 item 10) — the i18n
+  framework carries 15 languages; which get genuinely translated copy is an
+  editorial decision, not a code one.
 - **LHD (China cars) comparison tray** — it has an inline table rather than the
   tray + modal machinery and inventory now share; aligning it is cosmetic.
+- **Stock alerts for China cars** — the machinery lane has them, China cars does
+  not. The bar would be one line; the sweep needs an LHD lane in
+  `_stock-alerts.js` (a second table, a second link shape). Deliberately not
+  shipped half-done: a bar that saves a search nothing will ever match is worse
+  than no bar.
