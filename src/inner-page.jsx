@@ -14,6 +14,10 @@ import SpinView from './spin-view.jsx';
 // One full-screen photo viewer for every catalogue (2026-12-12: Japan cars now
 // zoom the way China cars and machinery do).
 import { PhotoViewer } from './photo-viewer.jsx';
+// 2026-12-12: the buyer guide is shared by all three catalogues now
+// (src/buyer-guide.jsx). The Japan lane is the default, which is what this page
+// renders — its copy is unchanged.
+import { BuyerGuide } from './buyer-guide.jsx';
 import { publicModelFor, publicInteriorFor } from './vehicle-model.js';
 import WhatsAppNudge from './whatsapp-nudge.jsx';
 import './pages.css';
@@ -240,49 +244,6 @@ function SaveSearchBar({signedIn, session, criteria, matches, navigate, openAuct
           </>}
     </div>}
   </div>;
-}
-
-function BuyerGuide({car, navigate}) {
-  const sheet = hasAuctionSheet(car);
-  const steps = [
-    ['01', 'Enquire & confirm availability', 'Share your destination port and preferred currency. Our Japan desk confirms this vehicle is available and prepares a written quotation.'],
-    ['02', 'Review condition records', sheet ? 'This listing includes a Japanese auction inspection sheet — we translate the grade, panel marks and inspector notes into plain English before you commit.' : 'Condition for this vehicle is reviewed from its photographs and dealer or export-yard inspection notes — ask our Japan team for the full condition summary before you commit.'],
-    ['03', 'Receive your proforma invoice & pay', 'Your invoice itemizes the vehicle price, export preparation, ocean freight and marine insurance, settled by bank transfer (T/T) in USD or JPY.'],
-    ['04', 'Export de-registration & vessel loading', 'We complete Japanese de-registration (Export Certificate), arrange any mandatory pre-shipment inspection for your market, and book RoRo or container space.'],
-    ['05', 'Documents by courier & port clearance', 'Original Bill of Lading, Export Certificate and commercial invoice are sent by courier ahead of arrival so your local clearing agent can release the vehicle at port.']
-  ];
-  return <section className="buyer-guide" aria-label="How buying this vehicle works">
-    <div className="buyer-guide-head">
-      <div className="kicker">HOW BUYING THIS VEHICLE WORKS</div>
-      <h2>From enquiry in Japan to clearance at your port.</h2>
-      <p>Five clear stages from reservation to port release, with itemized paperwork at every step.</p>
-    </div>
-    <ol className="buyer-guide-steps">
-      {steps.map(([num, title, desc]) => <li key={num} className="buyer-guide-step"><span>{num}</span><div><b>{title}</b><p>{desc}</p></div></li>)}
-    </ol>
-    <div className="buyer-guide-notes">
-      <article className="buyer-guide-card">
-        <div className="kicker">FOB VS CIF EXPLAINED</div>
-        <h3>What the CIF estimate covers</h3>
-        <p><b>FOB (Free on Board)</b> is the vehicle price in Japan. <b>CIF (Cost, Insurance &amp; Freight)</b> adds estimated sea freight to your destination port, export documentation and 1.6% marine transit insurance. The CIF box above is a planning estimate — our export desk issues a firm written quote for your sailing.</p>
-      </article>
-      <article className="buyer-guide-card">
-        <div className="kicker">CONDITION TRANSPARENCY</div>
-        <h3>{sheet ? 'Translated auction inspection sheet' : 'Inspection photos & condition records'}</h3>
-        <p>{sheet ? 'Because this vehicle carries a Japanese auction sheet, our team provides an English translation of the inspector’s grade, panel diagram and handwritten notes alongside yard photos.' : 'Not every vehicle in Japan comes from an auction lane — dealer and showroom cars are documented through multi-angle photographs, chassis verification and export-yard inspection notes.'}</p>
-      </article>
-      <article className="buyer-guide-card">
-        <div className="kicker">DESTINATION CUSTOMS</div>
-        <h3>Import duty &amp; local clearance</h3>
-        <p>Import duty, local taxes and registration fees are your own customs authority’s decision at the destination port and are never bundled into a Japan CIF invoice. Your licensed clearing agent calculates the exact payable duty against the original documents we courier to you.</p>
-      </article>
-    </div>
-    <div className="buyer-guide-links">
-      <PageLink className="outline-btn" to="howbuy" navigate={navigate}>Full step-by-step buying guide <ArrowRight/></PageLink>
-      <PageLink className="outline-btn" to="shipping" navigate={navigate}>RoRo &amp; container shipping <ArrowRight/></PageLink>
-      <PageLink className="outline-btn" to="faq" navigate={navigate}>Read the import FAQ <ArrowRight/></PageLink>
-    </div>
-  </section>;
 }
 
 const INVENTORY_SCROLL_KEY = 'ar7-inventory-scroll';

@@ -1263,6 +1263,21 @@ export default function CrmApp() {
   const [galleryView, setGalleryView] = useState(null);
   const [notice, setNotice] = useState('');
   const [mobile, setMobile] = useState(false);
+  // 2026-12-12: on a phone the sidebar is an off-canvas drawer. Escape has to
+  // close it, the page behind it must not scroll while it is open (a drag on
+  // the shade scrolled the dashboard under the menu), and the button that opens
+  // it has to say so to a screen reader.
+  useEffect(() => {
+    if (!mobile) return;
+    const onKey = e => { if (e.key === 'Escape') setMobile(false); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [mobile]);
   const [perms, setPerms] = useState([]);
   const [syncing, setSyncing] = useState(false);
   const [openCustomer, setOpenCustomer] = useState(null);
@@ -1879,7 +1894,7 @@ export default function CrmApp() {
   return (
     <CurrencyProvider displayKey="ar7-crm-currency">
     <div className="crm-shell" data-crm-theme={theme}>
-      <aside className={'crm-side ' + (mobile ? 'open' : '')}>
+      <aside id="crm-sidebar" className={'crm-side ' + (mobile ? 'open' : '')} aria-label="Desk sections">
         <div className="crm-brand">
           <img width="46" height="29" src="/assets/ar7-mark-128.webp" alt="AR7"  loading="lazy" decoding="async"/>
           <div>
@@ -1929,7 +1944,14 @@ export default function CrmApp() {
 
       <main className="crm-main">
         <header className="crm-top">
-          <button className="crm-menu" onClick={() => setMobile(true)} aria-label="Open menu" type="button"><Menu /></button>
+          <button
+            className="crm-menu"
+            onClick={() => setMobile(true)}
+            aria-label="Open the desk menu"
+            aria-expanded={mobile}
+            aria-controls="crm-sidebar"
+            type="button"
+          ><Menu /></button>
           <div className="crm-top-title">
             <small>AR7 TRADERS / {tab.toUpperCase()}</small>
             <h1>{heading}</h1>

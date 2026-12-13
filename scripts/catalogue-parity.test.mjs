@@ -100,7 +100,23 @@ console.log('\n3) every detail page carries the same options');
   }
 }
 
-console.log('\n4) the price on every catalogue is labelled the same way');
+console.log('\n4) every catalogue explains how buying works, in its own lane');
+{
+  ok(/export function BuyerGuide/.test(read('../src/buyer-guide.jsx')),
+    'one guide component, shared (no third copy of the five stages)');
+  ok(/<BuyerGuide car=\{selected\} navigate=\{navigate\}\/>|<BuyerGuide car=\{selected\} navigate=\{navigate\} \/>/.test(inner),
+    'japan/inventory renders the guide (the default lane)');
+  ok(/<BuyerGuide lane="china"/.test(lhd), 'china cars renders the guide in the China lane');
+  ok(/<BuyerGuide lane="machinery"/.test(mch), 'machinery renders the guide in its own lane');
+  for (const cat of CATALOGUES) {
+    ok(/import \{ ?BuyerGuide ?\} from '\.\/buyer-guide\.jsx'/.test(cat.source),
+      `${cat.name}: imports the shared guide`);
+  }
+  ok(read('../src/buyer-guide.css').includes('.buyer-guide-steps'),
+    'and its styles travel with it, so all three lanes are styled the same');
+}
+
+console.log('\n5) the price on every catalogue is labelled the same way');
 {
   ok(/FOB/.test(lhd) && /FOB/.test(mch) && /FOB/.test(inner),
     'China cars, machinery and inventory all describe the price as FOB');

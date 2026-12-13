@@ -135,6 +135,14 @@ const click = async el => {
   ok((host.querySelector('.lhd-detail')?.textContent || '').includes('Chery'),
     'the second card opens its own car page too');
 
+  // 2026-12-12: the China car page carries the same buyer guide the Japan page
+  // does, written for the China lane (FOB at a Chinese port, not a Japan CIF).
+  const guide = host.querySelector('.buyer-guide');
+  ok(!!guide, 'the China car page shows a buyer guide');
+  ok((guide?.textContent || '').includes('HOW BUYING A CHINA CAR WORKS'),
+    'and it is the China lane of the shared guide, not the Japan copy');
+  ok(/FOB/.test(guide?.textContent || ''), 'the guide names FOB where the Japan one names CIF');
+
   const price = host.querySelector('.lhd-price-strong') || host.querySelector('.lhd-detail');
   ok(/\$14,300|\$5,550/.test(host.innerHTML), 'USD prices stay in dollars on the dollar display');
   ok(price !== null, 'the price is rendered');

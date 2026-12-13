@@ -33,6 +33,9 @@ import { telHref, useSettings, waLink } from './site-settings.js';
 // available in Japan car details page").
 import { VehicleActions } from './vehicle-actions.jsx';
 import { useShareAction } from './share-action.js';
+// The Japan page's buyer guide, in the China lane (2026-12-12: the two newer
+// catalogues were missing the options the Japan page has).
+import { BuyerGuide } from './buyer-guide.jsx';
 import './pages.css';
 import './inner-page.css';
 import './detail-v2.css';
@@ -411,7 +414,7 @@ function FreightPanel({ car, currency, convert }) {
 // ---------------------------------------------------------------------------
 // Car page — the inventory detail page's exact grammar
 // ---------------------------------------------------------------------------
-function LhdDetail({ car, cars, onBack, onOpen, onEnquire, onChat, settings, onOffer, waNumber, currency, convert, saved, onSave, onCompare, compare }) {
+function LhdDetail({ car, cars, onBack, onOpen, onNavigate, onEnquire, onChat, settings, onOffer, waNumber, currency, convert, saved, onSave, onCompare, compare }) {
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState(false);
   const photos = car ? photosOf(car) : [];
@@ -566,6 +569,8 @@ function LhdDetail({ car, cars, onBack, onOpen, onEnquire, onChat, settings, onO
         </div>
 
         <FreightPanel car={car} currency={currency} convert={convert} />
+
+        <BuyerGuide lane="china" car={car} navigate={onNavigate} />
 
         {/* Sticky phone bar, the car pages' own element. */}
         <div className="detail-mobile-cta" role="group" aria-label={`Enquire about the ${nameOf(car)}`}>
@@ -813,6 +818,7 @@ export function LhdPage({ navigate, openAuction, openChat }) {
           saved={saved}
           onSave={toggleSave}
           onBack={() => go(null)}
+          onNavigate={navigate}
           onEnquire={enquire}
           onOpen={c => c && go(c.ref)}
           onCompare={toggleCompare}
