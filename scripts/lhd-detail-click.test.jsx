@@ -52,7 +52,7 @@ setGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} 
 // The catalogue the page reads. Two cars, both priced in USD FOB — the same
 // payload shape api/_lhd.js hands the site.
 const CARS = [
-  { ref: 'AR7-LHD-0001', name: 'Wuling Hongguang mini EV', brand: 'Wuling', model: 'Hongguang mini EV', year: 2024, km: 27000, fuel: 'Electric', body: 'Hatchback', transmission: 'Automatic', price_usd: 5550,
+  { ref: 'AR7-LHD-0001', name: 'Wuling Hongguang mini EV', brand: 'Wuling', model: 'Hongguang mini EV', year: 2024, km: 27000, fuel: 'Electric', body: 'Hatchback', transmission: 'Automatic', price_usd: 5550, listed_at: '2026-11-02T09:00:00Z',
     // Five photographs, the shape the desk publishes (lhd-photos/lhd-N-MM.webp):
     // the gallery is about "extra pictures to be seen and arranged", so a
     // one-photo fixture would prove nothing.
@@ -60,7 +60,7 @@ const CARS = [
              'https://cdn.example.com/lhd-photos/lhd-1-03.webp', 'https://cdn.example.com/lhd-photos/lhd-1-04.webp',
              'https://cdn.example.com/lhd-photos/lhd-1-05.webp'],
     image: 'https://cdn.example.com/lhd-photos/lhd-1-01.webp' },
-  { ref: 'AR7-LHD-0002', name: 'Chery Tiggo 9', brand: 'Chery', model: 'Tiggo 9', year: 2024, km: 22000, fuel: 'Petrol', body: 'SUV', price_usd: 14300, images: ['https://cdn.example.com/lhd/b.webp'], image: 'https://cdn.example.com/lhd/b.webp' }
+  { ref: 'AR7-LHD-0002', name: 'Chery Tiggo 9', brand: 'Chery', model: 'Tiggo 9', year: 2024, km: 22000, fuel: 'Petrol', body: 'SUV', price_usd: 14300, listed_at: '2026-12-10T09:00:00Z', images: ['https://cdn.example.com/lhd/b.webp'], image: 'https://cdn.example.com/lhd/b.webp' }
 ];
 
 setGlobal('fetch', url => {
@@ -124,8 +124,17 @@ const click = async el => {
   ok(host.querySelectorAll('.card-offer').length === 2, 'every card carries the Make offer action');
   ok((host.querySelector('.card-offer')?.textContent || '').includes('Make offer'), 'and it is labelled "Make offer"');
 
+  // 2026-12-12 (owner: "it needs the same rules as of all inventory to show
+  // newly listed cars first"): the catalogue opens on the newest *listing*, so
+  // the Chery (listed 2026-12-10) leads the Wuling (listed 2026-11-02) even
+  // though the Wuling is the larger reference. This is a date order, not a
+  // reference order and not a model-year order.
+  ok((cards[0]?.textContent || '').includes('Chery'),
+    `the newest listed car leads the grid (${(cards[0]?.textContent || '').slice(0, 40)})`);
+
   ok(!host.querySelector('.lhd-detail'), 'the car page is not open before anyone clicks');
-  await click(cards[0]);
+  const wuling = [...host.querySelectorAll('a.lhd-card')].find(a => (a.textContent || '').includes('Wuling'));
+  await click(wuling || cards[0]);
   const detail = host.querySelector('.lhd-detail');
   ok(!!detail, 'clicking the card opens the car page (this is the bug the owner hit)');
   ok((detail?.textContent || '').includes('Wuling'), 'the opened page is the car that was clicked');
@@ -162,9 +171,11 @@ const click = async el => {
   if (back) await click(back);
   const cards2 = host.querySelectorAll('a.lhd-card');
   ok(cards2.length === 2, 'closing the car page returns to the catalogue');
-  // The second card's own affordance (Make offer) opens the enquiry dialog, so
-  // the page-opening path is the card body itself — photo, title, whole card.
-  await click(cards2[1]);
+  // The card's own affordance (Make offer) opens the enquiry dialog, so the
+  // page-opening path is the card body itself — photo, title, whole card. The
+  // other card is the Chery now that newest-listed leads with it (2026-12-12).
+  const chery = [...cards2].find(a => (a.textContent || '').includes('Chery'));
+  await click(chery || cards2[0]);
   ok((host.querySelector('.lhd-detail')?.textContent || '').includes('Chery'),
     'the second card opens its own car page too');
 

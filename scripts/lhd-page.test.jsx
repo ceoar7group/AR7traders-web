@@ -43,8 +43,12 @@ eq(parseNavTarget('/machinery').page, 'machinery', 'the machinery route is untou
 const html = await renderRoute('/left-hand-drive');
 has(html, 'Left-hand-drive cars', 'the hero headline renders');
 has(html, 'lhd-page', 'the page is the LHD page');
-has(html, 'Price: low → high', 'the price order defaults to low → high');
-ok(/value="price_asc"\s+selected|Price: low → high/.test(html), 'cheapest-first is the selected order');
+// 2026-12-12 (owner: "it needs the same rules as of all inventory to show
+// newly listed cars first"): the catalogue opens on the inventory's default
+// order, not on cheapest-first. Both orders stay offered.
+has(html, 'Newest listed first', 'the catalogue offers the inventory order list');
+ok(/value="Newest listed"\s+selected/.test(html), 'newest listed is the selected order');
+has(html, 'Price: low to high', 'cheapest-first is still one of the choices');
 has(html, 'lhd-toolbar', 'the filter toolbar renders');
 has(html, 'indicative FOB', 'the price basis is stated');
 ok(!/made-in-china|bymotorcar|alibaba|supplier/i.test(html), 'the rendered page names no source');

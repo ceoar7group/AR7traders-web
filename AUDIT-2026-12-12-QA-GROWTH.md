@@ -387,7 +387,51 @@ criteria, the digest, the desk copy, the lane separation and the save route;
 `pages-render` and `client-mount` cover the bar on the catalogue and its
 "Or message us" machinery path.
 
-### 8.4 Still on the list
+### 8.4 China cars — the inventory's stage, and the inventory's rules
+
+> "the slides of cars in china cars header are not as smooth as in inventory,
+> also it needs the same rules as of all inventory to show newly listed cars
+> first and also the pages once there are many cars so also the option of number
+> of cars per page"
+
+Two different complaints, one cause each.
+
+**Smoothness.** The two stages looked alike but did not animate alike. The
+inventory slide (`.hero-slide`) is promoted (`will-change: transform, opacity`),
+transitions only transform and opacity, and keeps its photograph still. The China
+slide transitioned `border-color` as well — a paint on a 430 px card carrying a
+70 px shadow, every frame — varied its box-shadow on activation, kept no
+compositor layer at all, ran a seven-second Ken Burns zoom on three mounted
+photographs, and loaded only the first photograph eagerly, so a neighbour could
+arrive as an empty card mid-transition. All five are fixed: one static shadow
+with the active ring on a pseudo-element that fades in, `will-change` while a
+slide can move (and off when it cannot), eager neighbours, no zoom, and the
+stage is now draggable and keyboard-driven like the inventory's.
+
+**Catalogue rules.** Sorting was price-ascending by default, there was no pager,
+and the grid printed every car it had. Now:
+
+- **Newest listed first** is the default and it is the inventory's own
+  `compareNewestListed` — a listing *date*, never a model year and never a
+  reference number. The payload gained `listed_at` (the row's `created_at`,
+  ISO, no source metadata) because a date order is impossible without a date.
+- The sort list is the inventory's: newest/oldest listed, price both ways,
+  mileage both ways, model year both ways.
+- **Pagination** with a **25 / 50 / 100 per page** chooser that is remembered in
+  `localStorage` (`ar7-lhd-pp`), a page counter beside the result count, and a
+  return to page one whenever a filter or the sort changes — the inventory's
+  behaviour exactly. The pager itself moved to `src/pager.jsx` so both lanes
+  share one implementation rather than growing a second.
+- The header stage leads with the same cars in the same order, whatever the
+  grid below is filtered to.
+
+`scripts/lhd-catalogue.test.jsx` (34 assertions) mounts the page with thirty
+cars whose newest listing is deliberately the *oldest* model year and the
+*cheapest* price, so no other order can pass for "newest listed", then walks the
+pages, the chooser, the sort list, the remembered choice, and the header's
+order — plus CSS assertions on the compositing contract.
+
+### 8.5 Still on the list
 
 - **CSS split by route** (§4.1) — one 137 kB stylesheet before first paint.
 - **Per-country, per-model landing pages** (§4.3) — the highest-ceiling SEO work

@@ -163,6 +163,15 @@
    the stacked inventory stage — the active car in front, its neighbours
    peeking either side, dimmed by the ::after overlay rather than a filter
    (filters cannot be composited, see the inventory stage's note). */
+/* Pointer affordance for the drag the stage now supports (2026-12-12). Only
+   on devices with a pointer: a touch screen shows no cursor, and the slides
+   themselves keep the button cursor so "this opens the car" stays legible. */
+@media (hover: hover) {
+  .lhd-stage.is-draggable { cursor: grab; }
+  .lhd-stage.is-draggable:active { cursor: grabbing; }
+  .lhd-stage.is-draggable .lhd-slide { cursor: pointer; }
+}
+
 .lhd-slide {
   position: absolute;
   left: 50%;
@@ -178,10 +187,36 @@
   overflow: hidden;
   background: #06251a;
   cursor: pointer;
+  /* One shadow for every slide — the active ring is a pseudo-element (below).
+     A shadow that changes with the active state has to be repainted on every
+     frame of the slide transition; this one never changes. */
   box-shadow: 0 30px 70px rgba(0, 0, 0, 0.42);
-  transition: transform 0.72s cubic-bezier(0.22, 0.8, 0.26, 1), opacity 0.72s, border-color 0.3s;
+  /* 2026-12-12 (owner: "the slides of cars in china cars header are not as
+     smooth as in inventory"): the inventory stage promotes its slides
+     (.hero-slide has will-change, site-layout.css:2024) and transitions ONLY
+     transform and opacity, so the whole movement is a compositor job. This
+     stage transitioned border-color as well — a paint on a 430px card with a
+     70px shadow, every frame — and left the browser to decide whether to
+     promote. Same contract now. */
+  will-change: transform, opacity;
+  contain: paint;
+  transition: transform 0.72s cubic-bezier(0.22, 0.8, 0.26, 1), opacity 0.72s;
   -webkit-user-drag: none;
   user-select: none;
+}
+
+/* The active ring, faded in rather than switched on: opacity composites, so it
+   cannot reintroduce a paint into the slide transition. */
+.lhd-slide::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(240, 171, 66, 0.42), 0 0 0 1px rgba(240, 171, 66, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
 }
 
 .lhd-slide::after {
@@ -196,8 +231,9 @@
 
 .lhd-slide.active {
   border-color: rgba(240, 171, 66, 0.42);
-  box-shadow: 0 34px 80px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(240, 171, 66, 0.18);
 }
+
+.lhd-slide.active::before { opacity: 1; }
 
 .lhd-slide img {
   position: absolute;
@@ -208,11 +244,14 @@
   display: block;
   -webkit-user-drag: none;
   pointer-events: none;
-  transform: scale(1.02);
-  transition: transform 7s ease-out;
+  /* 2026-12-12: the 7-second Ken Burns zoom is gone. It was a large bitmap
+     continuously changing scale on three mounted slides, and it re-started on
+     every activation — the inventory stage has never done that (its slide img
+     is `transform: none`, site-layout.css:2044), which is a large part of why
+     that one reads as smoother. The photograph itself does not move now; only
+     the cards do, and only with transform/opacity. */
+  transform: none;
 }
-
-.lhd-slide.active img { transform: scale(1.09); }
 
 .lhd-slide-cap {
   position: absolute;
@@ -368,8 +407,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .lhd-slide,
-  .lhd-slide img { transition: none; }
-  .lhd-slide.active img { transform: none; }
+  .lhd-slide::before,
+  .lhd-slide::after { transition: none; }
   .lhd-stage-progress { display: none; }
 }
 
@@ -451,7 +490,13 @@
 .lhd-saved-toggle.on { background: var(--lhd-gold); border-style: solid; color: #24190a; }
 
 .lhd-results { flex-wrap: wrap; gap: 10px; }
-.lhd-results-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.lhd-results-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+/* The per-page chooser reuses the inventory's .pp-select, dressed in LHD's own
+   control sizing so the two selects in that row match (2026-12-12). */
+.lhd-sort.pp-select { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); }
+.lhd-sort.pp-select select { height: 32px; }
+.lhd-sort .pp-tail { white-space: nowrap; color: var(--ink); font-weight: 600; }
 
 .lhd-sort { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); }
 .lhd-sort select {

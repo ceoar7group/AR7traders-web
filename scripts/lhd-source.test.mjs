@@ -251,6 +251,16 @@ for (const key of LHD_FORBIDDEN_PUBLIC_KEYS) {
 eq(toPublicLhd({ ...dbRow, published: false }), null, 'an unpublished car is not public');
 eq(toPublicLhd({ ...dbRow, images: [] }), null, 'a car with no clean photo is not public');
 eq(toPublicLhd({ ...dbRow, images: ['https://image.made-in-china.com/x.jpg'] }), null, 'a watermarked car is not public');
+// 2026-12-12 (owner: the China cars catalogue should show newly listed cars
+// first): the site can only order by listing date if the payload carries it.
+eq(toPublicLhd({ ...dbRow, created_at: '2026-11-02T09:00:00Z' }).listed_at, '2026-11-02T09:00:00.000Z',
+  'the payload carries the listing date, as an ISO stamp');
+eq(toPublicLhd({ ...dbRow, created_at: null }).listed_at, null,
+  'a row with no date says null rather than inventing one');
+eq(toPublicLhd({ ...dbRow, created_at: 'not a date' }).listed_at, null, 'garbage dates are dropped');
+// …and it says nothing about where the car came from.
+ok(!/source_last_seen_at|supplier/i.test(JSON.stringify(toPublicLhd({ ...dbRow, created_at: '2026-11-02T09:00:00Z' }))),
+  'the listing date exposes no source metadata');
 eq(lhdRef({ id: 7 }), 'AR7-LHD-0007', 'reference falls back to the row id');
 const list = lhdPublicList([
   { ...dbRow, id: 2, images: ['https://bymotorcar.com/b1.webp'], price_usd: 9000, brand: 'Chery', model: 'Tiggo 9', year: 2024 },
