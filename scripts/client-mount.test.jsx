@@ -556,6 +556,36 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
   ok(!!document.querySelector('.mch-detail-page') && dom.window.location.pathname === path,
     'browser Forward returns to the same machine, not to the catalogue');
 
+  // 2026-12-12: Save on a machine page used to write to the browser and
+  // nothing could read it back — a dead-end action. The catalogue now carries a
+  // "Saved" filter, and it follows a Save made on the machine's own page.
+  {
+    try { dom.window.localStorage.removeItem('ar7-saved-machines'); } catch { /* empty */ }
+    await goto('/machinery');
+    ok(!document.querySelector('.mch-saved-toggle'),
+      'with nothing saved the catalogue shows no Saved filter');
+    await goto(path);
+    const saveBtn = [...document.querySelectorAll('.detail-actions button')]
+      .find(b => (b.getAttribute('aria-label') || '').startsWith('Save the '));
+    ok(!!saveBtn, 'the machine page offers Save');
+    await act(async () => { saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    ok(saveBtn.getAttribute('aria-pressed') === 'true', 'and it reports the saved state');
+    await goto('/machinery');
+    const toggle = document.querySelector('.mch-saved-toggle');
+    ok(!!toggle && toggle.textContent.includes('1'),
+      'the catalogue then shows the Saved filter with that machine counted');
+    await act(async () => { toggle.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    const refs = [...document.querySelectorAll('.mch-card .mch-view, .mch-card .mch-title-link')].map(a => a.getAttribute('href'));
+    ok(refs.length > 0 && refs.every(h => h && h.endsWith('AR7-MC-001')),
+      `saved-only shows just the saved machine (${refs.length} card(s))`);
+    // Switching it off brings the catalogue back — the filter must not become
+    // a trap the next navigation inherits.
+    await act(async () => { document.querySelector('.mch-saved-toggle').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    ok(document.querySelectorAll('.mch-card').length > 1,
+      'turning the Saved filter off shows the whole catalogue again');
+    try { dom.window.localStorage.removeItem('ar7-saved-machines'); } catch { /* empty */ }
+  }
+
   // A type link followed in-app must move the filter, not just the address bar.
   await goto('/machinery');
   await goto('/machinery/loaders');

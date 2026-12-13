@@ -113,7 +113,16 @@ export function VehicleActions({ car, stockRef, settings, saved, shareNote, onOf
         </button>
       </div>
       <div className="detail-actions-row">
-        <button className={saved ? 'ghost-btn fav-on' : 'ghost-btn'} onClick={onToggleSave} type="button">
+        {/* A toggle has to say it toggles: aria-pressed carries the state and
+            the accessible name carries the verb, so "Save" is not a mystery
+            button to a screen reader on any of the three catalogues. */}
+        <button
+          className={saved ? 'ghost-btn fav-on' : 'ghost-btn'}
+          onClick={onToggleSave}
+          type="button"
+          aria-pressed={!!saved}
+          aria-label={saved ? `Remove ${subject} from saved` : `Save ${subject}`}
+        >
           <Heart fill={saved ? 'currentColor' : 'none'}/> {saved ? 'Saved' : 'Save'}
         </button>
         <button
