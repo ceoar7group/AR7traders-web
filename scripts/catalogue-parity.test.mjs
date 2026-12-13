@@ -69,6 +69,12 @@ console.log('\n2) every card offers the same two actions, in the same place');
     ok(/className="card-offer"/.test(cat.card), `${cat.name}: card carries the Make offer action`);
     ok(/className="card-actions"/.test(cat.card), `${cat.name}: both sit in the shared .card-actions row`);
   }
+  // One photograph per card, on all three: the machinery card used to carry an
+  // in-card thumbnail strip, which made a machine card taller than a car card in
+  // the same grid. The strip lives on the machine's own page.
+  ok(!/className="mch-thumbs"/.test(mch),
+    'machine cards show one photograph, like the car cards (no in-card strip)');
+
   // The inventory and Japan cards are the reference; they must not drift either.
   ok(/className="card-wa"/.test(main) && /className="card-offer"/.test(main),
     'the inventory/Japan card is still the reference grammar');
