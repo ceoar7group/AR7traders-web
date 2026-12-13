@@ -129,4 +129,77 @@ console.log('\n5) the price on every catalogue is labelled the same way');
   ok(/indicative/i.test(mch), 'machinery still marks its figure as indicative');
 }
 
+console.log('\n6) every detail page shows its photographs the same way');
+{
+  // 2026-12-12 (owner, picture 3: "machinery doesnt have that"): the machine page
+  // had a bare photograph over a wrapping grid of thumbnails while the car pages
+  // had one main shot, a toolbar and a single strip. Same three rows now, and the
+  // same class names, so one stylesheet draws all three.
+  for (const cat of CATALOGUES) {
+    ok(/className="[^"]*\bdetail-gallery\b/.test(cat.source), `${cat.name}: renders .detail-gallery`);
+    ok(/className="[^"]*\bdetail-main-image\b/.test(cat.source), `${cat.name}: with one main photograph`);
+    ok(/className="[^"]*\bdetail-gallery-toolbar\b/.test(cat.source), `${cat.name}: a toolbar under it`);
+    ok(/className="gallery-count"/.test(cat.source), `${cat.name}: showing "n / m"`);
+    ok(/className="gallery-arrow prev"/.test(cat.source) && /className="gallery-arrow next"/.test(cat.source),
+      `${cat.name}: with previous and next arrows`);
+    ok(/className="gallery-expand"/.test(cat.source) && /Enlarge/.test(cat.source),
+      `${cat.name}: and an Enlarge control`);
+    ok(/className="[^"]*\bdetail-thumbs\b/.test(cat.source), `${cat.name}: the extra photographs sit in one strip`);
+    ok(!/mch-detail-strip/.test(cat.source), `${cat.name}: no wrapping thumbnail grid of its own`);
+  }
+  // The 3D walkaround is the car lanes' extra; machinery offers a walkaround
+  // VIDEO in the same slot, because machines have no model to spin.
+  ok(/gallery-spin/.test(inner) && /3D walkaround/.test(inner), 'the car detail page offers the 3D walkaround');
+  ok(/gallery-spin/.test(mch) && /walkaround video/.test(mch), 'the machine page offers a walkaround video in that slot');
+}
+
+console.log('\n7) every catalogue opens on the same order, with the same controls');
+{
+  // "it needs the same rules as of all inventory to show newly listed cars first
+  //  and also the pages once there are many cars so also the option of number of
+  //  cars per page" (owner, 2026-12-12).
+  const lanes = [
+    { name: 'inventory/Japan', source: inner, storage: 'ar7-inv-pp' },
+    { name: 'china cars', source: lhd, storage: 'ar7-lhd-pp' },
+    { name: 'machinery', source: mch, storage: 'ar7-mch-pp' }
+  ];
+  for (const lane of lanes) {
+    ok(new RegExp(`useState\\('Newest listed'\\)`).test(lane.source),
+      `${lane.name}: opens on newest listed`);
+    ok(/compareNewestListed/.test(lane.source),
+      `${lane.name}: uses the shared listing-date order, not a second one`);
+    ok(new RegExp(`readPerPage\\('${lane.storage}'\\)`).test(lane.source),
+      `${lane.name}: remembers its per-page choice under ${lane.storage}`);
+    ok(new RegExp(`writePerPage\\('${lane.storage}'`).test(lane.source),
+      `${lane.name}: and writes it back`);
+    ok(/PER_PAGE_CHOICES/.test(lane.source), `${lane.name}: offers the shared 25 / 50 / 100`);
+    ok(/<Pager /.test(lane.source), `${lane.name}: mounts the shared pager`);
+    ok(/pageSlice\(/.test(lane.source), `${lane.name}: and slices its own list with it`);
+  }
+  const pager = read('../src/pager.jsx');
+  ok(/export function Pager/.test(pager) && /export function pageSlice/.test(pager),
+    'there is exactly one pager implementation in the app');
+  ok((main.match(/function Pager|const Pager/g) || []).length === 0
+    && (lhd.match(/function Pager|const Pager/g) || []).length === 0
+    && (mch.match(/function Pager|const Pager/g) || []).length === 0,
+    'and no catalogue keeps a copy of its own');
+}
+
+console.log('\n8) every catalogue can be watched, not just browsed');
+{
+  // The stock-alert bar is the inventory's component, mounted in each lane with
+  // its own wording; the machinery lane was the last to get one (2026-12-12).
+  ok(/import \{ SaveSearchBar \} from '\.\/save-search-bar\.jsx'/.test(inner)
+    || /import \{SaveSearchBar\} from '\.\/save-search-bar\.jsx'/.test(inner),
+    'inventory mounts the shared alert bar');
+  ok(/import \{SaveSearchBar\} from '\.\/save-search-bar\.jsx'/.test(mch),
+    'machinery mounts the same component');
+  ok(/lane="machinery"/.test(mch), 'in the machinery lane');
+  ok(/machineryCriteria\(/.test(mch), 'with criteria the machinery sweep can match');
+  ok(/lane: 'machinery'|MACHINERY_LANE/.test(read('../src/machinery-search.js')),
+    'and the lane travels with the saved search');
+  ok(!/SaveSearchBar/.test(lhd),
+    'china cars do not mount one yet — it has no alert lane of its own, and a bar that silently never fires would be worse than none');
+}
+
 console.log(`\ncatalogue-parity: ${passed} passed, ${process.exitCode ? 1 : 0} failed`);
