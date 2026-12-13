@@ -98,22 +98,48 @@
   outline-offset: 2px;
 }
 
+/* THE PHOTOGRAPH CANNOT LEAVE THE FRAME
+   2026-12-12 (owner): "the machinery and china cars zoom view is going out of
+   frame." The first version of this file sized the photo with
+   `max-height: 100%` inside a fractional grid track. A percentage max-height on
+   a replaced element only resolves against a *definite* box, and in practice
+   the browser fell back to the intrinsic aspect ratio: at 1128 px wide a 4:3
+   photograph wanted 775 px of height in a 725 px track, so it ran ~50 px past
+   the frame and under the filmstrip. Both retired lightboxes had avoided this
+   by never asking a percentage to resolve — the China cars viewer capped the
+   photo at `88vh`, the machinery modal gave it `aspect-ratio: 3/2`.
+
+   This version removes the question entirely: the frame owns the box, and the
+   photograph is absolutely inset to it with `object-fit: contain`. The image's
+   own width/height can no longer influence layout, so it is always shown whole
+   and always inside the frame — on a 360 px phone, a short laptop viewport or a
+   desktop with the filmstrip open. */
 .photo-viewer-frame {
   position: relative;
   display: grid;
   place-items: center;
   min-height: 0;
+  min-width: 0;
+  /* Belt and braces: if a future rule gives the photo a size of its own, this
+     crops it to the frame instead of letting it cover the filmstrip. */
+  overflow: hidden;
+  border-radius: clamp(10px, 1.2vw, 16px);
+  background: rgba(4, 21, 13, 0.55);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 
 .photo-viewer-img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* No percentage max-* and no auto sizing: the frame sets the box. */
+  max-width: none;
+  max-height: none;
   object-fit: contain;
-  border-radius: 14px;
-  background: #04150d;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  object-position: center;
+  border-radius: inherit;
+  background: transparent;
   opacity: 0;
   transition: opacity 0.22s ease;
   cursor: default;
@@ -171,7 +197,7 @@
   .photo-viewer-arrow.prev { inset-inline-start: 2px; }
   .photo-viewer-arrow.next { inset-inline-end: 2px; }
   .photo-viewer-strip button { width: 62px; height: 44px; }
-  .photo-viewer-img { border-radius: 10px; }
+  .photo-viewer-frame { border-radius: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -515,6 +515,56 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     ok(!document.querySelector('.modal-backdrop'), 'and closes cleanly');
   }
 
+  // 2026-12-12 (owner: "proceed further with what's deliberately not done about
+  // machines"): machinery had no comparison at all. Pick two units, open the
+  // table, check it says the right things about them, then clear it.
+  {
+    await goto('/machinery');
+    const chips = [...document.querySelectorAll('.mch-card .cmp-chip')]
+      .filter(b => b.tagName === 'BUTTON');
+    ok(chips.length >= 2, `every machine card carries a Compare toggle (${chips.length} found)`);
+    ok(chips.every(b => b.getAttribute('aria-pressed') === 'false'),
+      'and it starts unpressed, so a screen reader announces the real state');
+    const firstRef = () => document.querySelector('.cmp-tray b')?.textContent || '';
+    await act(async () => { chips[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    ok(!!document.querySelector('.cmp-tray'), 'adding a machine raises the comparison tray');
+    ok(/1 selected/.test(firstRef()), 'the tray counts what is in it');
+    ok(document.querySelectorAll('.mch-card .cmp-chip[aria-pressed="true"]').length === 1,
+      'the chosen card says it is added');
+
+    await act(async () => {
+      const now = [...document.querySelectorAll('.mch-card .cmp-chip')]
+        .filter(b => b.tagName === 'BUTTON' && b.getAttribute('aria-pressed') === 'false');
+      now[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    });
+    ok(/2 selected/.test(firstRef()), 'a second machine joins the comparison');
+
+    const openBtn = document.querySelector('.cmp-tray-open');
+    await act(async () => { openBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    const modal = document.querySelector('.cmp-modal');
+    ok(!!modal, 'the tray opens the comparison table');
+    ok(modal.getAttribute('role') === 'dialog' && modal.getAttribute('aria-modal') === 'true',
+      'and it is a real dialog, not a styled div');
+    const heads = [...modal.querySelectorAll('thead th b')].map(b => b.textContent.trim()).filter(Boolean);
+    ok(heads.length === 2, `both machines are column headings (${heads.join(' / ')})`);
+    const rows = [...modal.querySelectorAll('tbody th')].map(th => th.textContent.trim());
+    ok(rows.includes('Price (indicative FOB)') && rows.includes('Usage') && rows.includes('Reference'),
+      'the table compares the numbers that decide the purchase');
+    ok(!document.querySelector('.cmp-tray'), 'the tray steps out of the way while the table is open');
+
+    // The quote button opens the enquiry dialog with both references in it.
+    const quote = [...modal.querySelectorAll('button')].find(b => /^Request a quote/.test((b.textContent || '').trim()));
+    ok(!!quote, 'the table offers one quotation for the selection');
+    await act(async () => { quote.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 250)); });
+    const interest = document.querySelector('.modal-backdrop input[name="vehicle_interest"]')?.value || '';
+    ok(/AR7-MC-/.test(interest), `the quotation request names the machines (${interest.slice(0, 90)})`);
+    const modalX = document.querySelector('.modal-x');
+    if (modalX) await act(async () => { modalX.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 150)); });
+    ok(!document.querySelector('.modal-backdrop'), 'and the enquiry dialog closes cleanly');
+  }
+
   // Share works on machines too, and shares the machine — not a car, not a
   // bare URL. The link draws the machinery card (/api/og/m/<ref>), so a
   // forwarded machine arrives looking like the listing.
