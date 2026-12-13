@@ -15,11 +15,12 @@
 // A stock-specific discount (the CRM's "Price offers" panel or `npm run
 // offer`) is applied here from src/offers.js: the card and detail page show
 // the list price, reduced price and saving for this reference alone.
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, BadgePercent, Bookmark, Camera, Check, ClipboardCheck, Container, Gauge,
+  ArrowLeft, ArrowLeftRight, ArrowRight, BadgeCheck, BadgePercent, Bookmark, Camera, Check, ClipboardCheck, Container, Gauge,
   Images, LayoutGrid, LayoutList, MapPin, MessageCircle, PackageCheck, Search, Settings2, Share2, Ship,
-  ShieldCheck, Sparkles, Truck, Wrench, X
+  ShieldCheck, Sparkles, Trash2, Truck, Wrench, X
 } from 'lucide-react';
 import {WhatsAppIcon} from './brand-icons.jsx';
 import {useCurrency} from './currency.jsx';
@@ -97,6 +98,125 @@ const usageOf = m => {
   if (h == null) return m.type === 'Trucks' ? 'km on request' : 'hours on request';
   return m.type === 'Trucks' ? `${h.toLocaleString('en-US')} km` : `${h.toLocaleString('en-US')} h`;
 };
+
+/* --------------------------------------------------------------------------
+   Compare
+   Two or three machines, the numbers that decide the purchase, side by side.
+   The base rows are the same on every unit; the specification rows are the
+   union of the selected machines' own specs, in first-seen order, with an em
+   dash where a unit does not state one. A blank is never invented: a machine
+   with "hours on request" says exactly that.
+   -------------------------------------------------------------------------- */
+export function machineCompareRows(machines = [], fmt = v => String(v)) {
+  const base = [
+    ['Price (indicative FOB)', m => fmt(listPriceUSD(m))],
+    ['Model year', m => (machineYear(m) == null ? 'Not stated' : String(machineYear(m)))],
+    ['Usage', m => usageOf(m)],
+    ['Type', m => m.type || '—'],
+    ['Make', m => m.brand || '—'],
+    ['Location', m => machineLoc(m)],
+    ['Reference', m => m.ref]
+  ];
+  const labels = [];
+  for (const m of machines) {
+    for (const [label] of m.specs || []) {
+      if (label && !labels.includes(label)) labels.push(label);
+    }
+  }
+  const specRows = labels.map(label => [label, m => {
+    const hit = (m.specs || []).find(([k]) => k === label);
+    return hit ? hit[1] : '—';
+  }]);
+  return base.concat(specRows);
+}
+
+function MachineCompare({ machines, onRemove, onClear, onClose, onQuote, fmt }) {
+  const rows = machineCompareRows(machines, fmt);
+  const n = machines.length;
+  const closeRef = useRef(null);
+  // The reference implementation on the inventory page is a click-only modal.
+  // For machinery it is a real dialog: Escape closes it, the page behind cannot
+  // scroll while it is open, focus lands on Close and returns to whatever opened
+  // it. A comparison a keyboard user cannot leave is a trap, not at tool.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const restore = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus?.({ preventScroll: true });
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+      if (restore && typeof restore.focus === 'function') restore.focus({ preventScroll: true });
+    };
+  }, [onClose]);
+  if (typeof document === 'undefined') return null;
+  // Portalled from here, not from the page: `.inner-page` carries
+  // content-visibility, which makes it the containing block for a fixed
+  // descendant — the modal would be clipped inside the page instead of covering
+  // the screen (scripts/overlay-portal.test.mjs exists for exactly this).
+  return createPortal(
+    <div className="cmp-backdrop" onClick={onClose}>
+      <div className="cmp-modal mch-cmp-modal" onClick={e => e.stopPropagation()}
+        role="dialog" aria-modal="true" aria-label={`Compare ${n} machine${n === 1 ? '' : 's'}`}>
+        <div className="cmp-head">
+          <div>
+            <div className="kicker">COMPARE</div>
+            <h2>{n} machine{n === 1 ? '' : 's'} side by side</h2>
+          </div>
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close the comparison"><X/></button>
+        </div>
+        <div className="mch-cmp-scroll">
+          <table className="mch-cmp-table">
+            <thead>
+              <tr>
+                <th scope="col"><span className="sr-only">Specification</span></th>
+                {machines.map(m => (
+                  <th key={m.ref} scope="col">
+                    {machineImages(m)[0]
+                      ? <img loading="lazy" decoding="async" width="820" height="560" src={machineImages(m)[0]} alt={`${m.name} — ${m.ref}`}/>
+                      : <span className="mch-cmp-nophoto">Photos on request</span>}
+                    <b>{m.name}</b>
+                    <button type="button" onClick={() => onRemove(m.ref)} aria-label={`Remove the ${m.name} from the comparison`}>
+                      <Trash2 size={12}/> Remove
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, get]) => (
+                <tr key={label}>
+                  <th scope="row">{label}</th>
+                  {machines.map(m => <td key={m.ref + label}>{get(m)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mch-cmp-note">
+          Indicative FOB, China port. Freight and CIF depend on the machine's dimensions and the sailing,
+          so they are quoted per unit for your port — never guessed on a table.
+        </p>
+        <div className="cmp-cta">
+          <button className="primary" type="button" onClick={() => {
+            onQuote({
+              kind: 'machinery',
+              stock_ref: machines.map(m => m.ref).join(', '),
+              vehicle_interest: `Quotation for ${n} machine${n === 1 ? '' : 's'}: ${machines.map(m => `${m.name} (${m.ref})`).join(', ')}`,
+              message: `I would like a quotation for these ${n} machine${n === 1 ? '' : 's'}, including freight and CIF to my port: ${machines.map(m => `${m.name} (${m.ref})`).join(', ')}. `
+            });
+            onClose();
+          }}>Request a quote for {n === 1 ? 'this machine' : `these ${n}`} <ArrowRight/></button>
+          <button className="text-btn" type="button" onClick={onClear}><Trash2 size={13}/> Clear the comparison</button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
 
 /* --------------------------------------------------------------------------
    Machine detail view — the whole walkaround, the full spec table and the
@@ -396,7 +516,7 @@ function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
   </section>;
 }
 
-function MachineCard({machine, onQuote, navigate, discounts, waNumber}) {
+function MachineCard({machine, onQuote, navigate, discounts, waNumber, onCompare, comp}) {
   const {fmt} = useCurrency();
   const {t} = useLang();
   const lockup = machineBrandLockup(machine);
@@ -469,6 +589,18 @@ function MachineCard({machine, onQuote, navigate, discounts, waNumber}) {
       <div className="card-actions">
         <button type="button" className="card-wa" aria-label={`WhatsApp us about the ${machine.name}`} onClick={openWa}><WhatsAppIcon size={14}/> WhatsApp</button>
         <button type="button" className="card-offer" aria-label={`Make offer on the ${machine.name}`} onClick={() => onQuote({kind: 'machinery-offer', vehicle_interest: `${machine.name} (${machine.ref})`, stock_ref: machine.ref})}><BadgePercent/> Make offer</button>
+        {/* 2026-12-12 (owner: "proceed further with what's deliberately not done
+            about machines"): machinery was the one catalogue with no comparison.
+            A buyer choosing between three 20-tonne excavators had to hold the
+            numbers in their head or open three tabs. Same chip, same tray and
+            same table as the inventory cards — the reference format — so the
+            gesture is identical on every catalogue. WCAG 2.5.3: the aria-label
+            starts with the visible word. */}
+        {onCompare && <button type="button" className={'cmp-chip' + (comp ? ' on' : '')} aria-pressed={!!comp}
+          aria-label={comp ? `Added — remove the ${machine.name} from the comparison` : `Compare the ${machine.name}`}
+          onClick={e => { e.preventDefault(); e.stopPropagation(); onCompare(machine.ref); }}>
+          <ArrowLeftRight size={13}/>{comp ? <><Check size={12}/> Added</> : 'Compare'}
+        </button>}
         <a className="cmp-chip mch-view" href={href} onClick={openClick} aria-label={`View machine ${machine.name} — ${machine.ref}`}>View machine <ArrowRight/></a>
       </div>
       <div className="loc"><MapPin/> {machineLoc(machine)} · {t('machinery.ref')} {machine.ref}</div>
@@ -489,6 +621,7 @@ const PRICE_BANDS = [
 export function MachineryPage({navigate, openAuction, openChat, initialType, machineRef}) {
   const s = useSettings();
   const {t} = useLang();
+  const {fmt} = useCurrency();
   const discounts = useStockDiscounts();
   // /machinery/excavators pre-selects the filter; "all" (plural, lower case)
   // and any unknown slug fall back to the full catalogue.
@@ -516,6 +649,14 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   // A machine can be saved from its own page; without this the action was a
   // dead end (the cars have a saved list, machinery had nothing to look at).
   const savedRefs = useSavedMachineRefs();
+  // Compare (2026-12-12). Refs, not objects, so a CRM refresh of the machines
+  // cannot leave a stale copy in the table; four is the most that fits a table
+  // a phone can scroll without losing the first column.
+  const [comp, setComp] = useState([]);
+  const [showCmp, setShowCmp] = useState(false);
+  const toggleCompare = useCallback(ref => {
+    setComp(prev => (prev.includes(ref) ? prev.filter(r => r !== ref) : [...prev, ref].slice(-4)));
+  }, []);
   const [savedOnly, setSavedOnly] = useState(false);
   // Un-saving the last machine (or another tab clearing the list) must not
   // leave the catalogue filtered to nothing with a pressed pill to explain it.
@@ -664,6 +805,11 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
             </button>
           )}
           {filtersOn && <button className="mch-clear" type="button" onClick={() => { setMake('All'); setBand('Any'); setYearFrom('Any'); }}>Clear filters</button>}
+          {comp.length > 0 && (
+            <button className="mch-cmp-open" type="button" onClick={() => setShowCmp(true)}>
+              <ArrowLeftRight size={13}/> Compare <i>{comp.length}</i>
+            </button>
+          )}
           <span className="mch-count-group">
             <span className="mch-count"><b>{list.length}</b> {list.length === 1 ? 'machine' : 'machines'} match</span>
             <div className="view-toggle" role="group" aria-label="Layout">
@@ -676,7 +822,8 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
       </div>
 
       <div className={`mch-grid${mchView === 'list' ? ' list-view' : ''}`}>
-        {list.map(m => <MachineCard key={m.id} machine={m} onQuote={openAuction} navigate={navigate} discounts={discounts} waNumber={s.whatsapp_number}/>)}
+        {list.map(m => <MachineCard key={m.id} machine={m} onQuote={openAuction} navigate={navigate} discounts={discounts} waNumber={s.whatsapp_number}
+          onCompare={toggleCompare} comp={comp.includes(m.ref)}/>)}
       </div>
       {list.length === 0 && (
         <div className="mch-empty">
@@ -759,5 +906,30 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
 
       <MachineryFaq start={start}/>
     </div>
+
+    {comp.length > 0 && !showCmp && createPortal(
+      <div className="cmp-tray" role="region" aria-label="Machine comparison tray">
+        <span className="cmp-tray-cars">
+          {comp.map(ref => machineByRef(ref)).filter(Boolean).map(m => machineImages(m)[0]
+            ? <img key={m.ref} src={machineImages(m)[0]} alt={m.name} width="54" height="36" loading="lazy" decoding="async"/>
+            : null)}
+        </span>
+        <b>{comp.length} selected</b>
+        <button className="cmp-tray-open" type="button" onClick={() => setShowCmp(true)}><ArrowLeftRight size={13}/> Compare</button>
+        <button className="cmp-tray-clear" type="button" onClick={() => setComp([])} aria-label="Clear comparison"><X size={14}/></button>
+      </div>,
+      document.body
+    )}
+
+    {showCmp && (
+      <MachineCompare
+        machines={comp.map(ref => machineByRef(ref)).filter(Boolean)}
+        onRemove={ref => setComp(v => v.filter(r => r !== ref))}
+        onClear={() => { setComp([]); setShowCmp(false); }}
+        onClose={() => setShowCmp(false)}
+        onQuote={openAuction}
+        fmt={fmt}
+      />
+    )}
   </section>;
 }

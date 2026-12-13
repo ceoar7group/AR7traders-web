@@ -238,3 +238,76 @@ npm run test:seo-automation # idea provenance incl. the LHD-market rule
 npm run test:contrast test:image-fallback test:car-alt test:crm-theme
 npm run build               # then read dist/ for the real bundle sizes
 ```
+
+---
+
+## 7. Addendum — the zoom-view regression and the machinery comparison
+
+Two things came back from the owner after this round shipped.
+
+### 7.1 The full-screen viewer ran out of frame
+
+> "the machinery and china cars zoom view is going out of frame, the china cars
+> zoom view of car pics was good before."
+
+Correct, and the history says why. The unified viewer sized the photograph with
+`max-height: 100%` inside a fractional grid track. A percentage `max-height` on
+a replaced element only resolves against a definite box; in the browser it fell
+back to the intrinsic aspect ratio — at 1128 px wide a 4:3 photograph wanted
+775 px of height in a 725 px track, so it ran ~50 px past its frame and under
+the filmstrip. Both lightboxes it replaced had avoided the problem by never
+asking a percentage to resolve (China cars: `max-height: 88vh`; machinery:
+`aspect-ratio: 3/2` inside a `92vh` scroller). That is exactly what "it was good
+before" noticed.
+
+The frame now owns the box and the photograph is `position: absolute; inset: 0;
+width: 100%; height: 100%; object-fit: contain` inside it, so the image's own
+size can no longer influence layout at all. Also fixed while in there: a
+horizontal swipe that starts on the filmstrip now scrolls the filmstrip instead
+of changing the photograph (on a phone the ninth thumbnail was unreachable), and
+the next/previous photographs are warmed so stepping through twelve machine
+photos does not blank the stage each time.
+
+`scripts/responsive-layout.test.mjs` pins all of it — including that the fragile
+percentage returns to no rule.
+
+### 7.2 Machinery had no comparison — now it has the reference one
+
+From §4.2 item 7 ("compare tray across all three lanes"), and the only
+catalogue missing it: Japan cars had chip + tray + table, China cars had an
+inline table, machinery had nothing. A buyer choosing between three 20-tonne
+excavators had to hold the numbers in their head.
+
+Machinery now uses the inventory's own components — same chip on the card, same
+sticky tray, same table — with machinery rows: indicative FOB, model year, usage
+(hours or km, and "hours on request" where the meter is unstated), type, make,
+location, reference, then the union of the selected units' specifications with
+an em dash where a unit does not state one. The quotation button files one
+enquiry naming every selected machine. A note under the table says freight and
+CIF are quoted per unit rather than guessed.
+
+Two defects fixed in the shared pattern along the way:
+
+- `.cmp-backdrop` was `z-index: 60`, **under the fixed site header** (`z-index:
+  80`), so the comparison opened behind the navigation — on the inventory page
+  too. Now 220: above the header, below the enquiry dialog (250) and the photo
+  viewer.
+- The inventory's comparison is click-only. Machinery's is a real dialog:
+  Escape closes it, the page behind cannot scroll, focus lands on Close and
+  returns where it came from.
+
+`scripts/client-mount.test.jsx` walks the whole flow — two chips, the tray
+count, the table headings and rows, the quotation request carrying both
+references — and `scripts/overlay-portal.test.mjs` keeps the modal portalled to
+`<body>` so content-visibility cannot trap it inside the page.
+
+### 7.3 Still deliberately not done (machines)
+
+**Stock alerts for machinery.** `api/_stock-alerts.js` reads `site_listings` and
+`japan_dealer_stock` only, and `SaveSearchBar` lives on the inventory page with
+the customer session. Wiring machinery alerts properly means three things at
+once: a machine→search-row mapping the shared matcher can read, an e-mail that
+links `/machinery/<type>/<ref>` instead of `/inventory/<ref>`, and threading the
+signed-in session into the machinery page. Doing two of the three produces a
+promise that silently never fires, which is worse than the honest "tell us the
+model" path the page already offers. It is the next piece of machinery work.

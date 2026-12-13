@@ -699,3 +699,80 @@ html[data-theme=dark] .mch-empty p{color:var(--muted)}
   .mch-freight-card { padding: 14px; }
   .mch-freight-actions .outline-btn { flex: 1 1 100%; justify-content: center; }
 }
+
+/* ---------- COMPARE (machinery) ------------------------------------------
+   2026-12-12 (owner: "proceed further with what's deliberately not done about
+   machines"). Machinery was the one catalogue with no comparison tool. The
+   chip, the tray and the modal are the inventory's own components — same
+   class names, same geometry — so the gesture is identical across catalogues.
+   Only the table needs machinery rules: seven base rows, then the union of the
+   selected units' specs, and a wide scroll on a phone so the first column
+   (the spec name) never leaves the screen. */
+.mch-cmp-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 13px;
+  border: 1px dashed color-mix(in srgb, var(--gold) 60%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--ink);
+  font: 800 11px/1 Manrope, sans-serif;
+  cursor: pointer;
+}
+.mch-cmp-open i {
+  font-style: normal;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--gold);
+  color: #0a1b12;
+  font-size: 10px;
+}
+.mch-cmp-open:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.mch-cmp-modal { width: min(1040px, 96vw); }
+.mch-cmp-scroll { overflow-x: auto; }
+.mch-cmp-table { min-width: 620px; }
+.mch-cmp-table thead th { vertical-align: top; }
+.mch-cmp-nophoto {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 62px;
+  margin: 0 auto 8px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  font: 700 9px/1.3 Manrope, sans-serif;
+  color: var(--muted);
+  background: var(--bg);
+}
+.mch-cmp-table thead th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  color: var(--muted);
+  text-decoration: underline;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.mch-cmp-table tbody td { font-variant-numeric: tabular-nums; }
+.mch-cmp-note {
+  margin: 14px 0 0;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.mch-cmp-modal .cmp-cta { gap: 14px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .mch-cmp-modal { padding: 14px; max-height: 94dvh; }
+  .mch-cmp-table { min-width: 540px; }
+  .mch-cmp-modal .cmp-cta { justify-content: stretch; }
+  .mch-cmp-modal .cmp-cta .primary { width: 100%; justify-content: center; }
+}
