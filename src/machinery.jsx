@@ -18,7 +18,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, BadgeCheck, BadgePercent, Bookmark, Camera, Check, ClipboardCheck, Container, Gauge,
+  ArrowLeft, ArrowLeftRight, ArrowRight, BadgeCheck, BadgePercent, Bookmark, Camera, Check, ChevronLeft, ChevronRight, ClipboardCheck, Container, Gauge, Maximize2,
   Images, LayoutGrid, LayoutList, MapPin, MessageCircle, PackageCheck, Search, Settings2, Share2, Ship,
   ShieldCheck, Sparkles, Trash2, Truck, Wrench, X
 } from 'lucide-react';
@@ -39,6 +39,12 @@ import { useMachineryVersion } from './machinery-hydrate.jsx';
 import {useStockDiscounts, stockDiscountFor, priceWithOffer, formatDate} from './offers.js';
 import {compareNewestListed, compareOldestListed} from './listing-order.js';
 import {useShareAction} from './share-action.js';
+// Machinery stock alerts (2026-12-12). The bar is the inventory's own component;
+// the session hook is in the always-loaded bundle, so the machinery chunk does
+// not have to be handed one by <App>.
+import {SaveSearchBar} from './save-search-bar.jsx';
+import {useCustomerSession} from './customer-session.jsx';
+import {machineryCriteria} from './machinery-search.js';
 // The action stack and the shared photo viewer are the car detail page's own
 // components (2026-12-12: "machinery detail pages also dont have all the
 // function and options which are available in Japan car details page").
@@ -326,26 +332,66 @@ function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
       </a>
 
       <div className="mch-detail">
-        <div className="mch-detail-gallery">
+        {/* 2026-12-12 (owner, third time of asking): "check the first 2 pictures
+            they are correct way for the pictures and extra pictures to be seen
+            and arranged ... machinery doesnt have that as you see in 3rd pic."
+            The machine page had a bare photograph above a wrapping grid of
+            fifteen tiny thumbnails — no arrows, no counter, no Enlarge — while
+            the Japan and China car pages had the studio plate, a control row
+            (back / 3 of 12 / forward, then Enlarge) and a single filmstrip that
+            scrolls sideways once a listing has more than five photographs.
+            Machinery now renders the same three rows with the same class names,
+            so the arrangement, the styling and the keyboard behaviour are the
+            car pages' own rather than a second implementation of them. */}
+        <div className="mch-detail-gallery detail-gallery">
           {photos.length
-            ? <button className="mch-detail-shot" type="button" onClick={() => setZoom(true)}
-                aria-label={`Enlarge the ${machine.name} photograph`}>
-                <img width="900" height="600" src={photos[shot]} srcSet={photoSrcSet(photos[shot])} loading="eager" decoding="async" fetchPriority="high"
-                  sizes="(max-width:650px) 100vw, (max-width:900px) 100vw, 46vw"
-                  alt={`${machine.name} ${label.toLowerCase()} offered for export from China — ${machine.ref}, photo ${shot + 1} of ${photos.length}`}/>
-              </button>
+            ? <div className="detail-main-image">
+                <button className="mch-detail-shot" type="button" onClick={() => setZoom(true)}
+                  aria-label={`Enlarge the ${machine.name} photograph`}>
+                  <img width="900" height="600" src={photos[shot]} srcSet={photoSrcSet(photos[shot])} loading="eager" decoding="async" fetchPriority="high"
+                    sizes="(max-width:650px) 100vw, (max-width:900px) 100vw, 46vw"
+                    alt={`${machine.name} ${label.toLowerCase()} offered for export from China — ${machine.ref}, photo ${shot + 1} of ${photos.length}`}/>
+                </button>
+              </div>
             : <div className="mch-nophoto large">
                 <Camera/>
                 <b>Photos on request</b>
                 <span>Photos and a walkaround video of this unit are sent by the desk before any payment. This is the one part of a listing we will not improvise.</span>
               </div>}
           {price.hasOffer && <span className="mch-offer-flag"><Sparkles size={13}/> {price.percent}% off{offer?.until ? ` · ends ${offer.until.slice(8, 10)}/${offer.until.slice(5, 7)}` : ''}</span>}
+          <div className="detail-gallery-toolbar">
+            {photos.length > 1 && (
+              <>
+                <button className="gallery-arrow prev" type="button" aria-label="Previous photograph"
+                  onClick={() => setShot(i => (i - 1 + photos.length) % photos.length)}><ChevronLeft/></button>
+                <span className="gallery-count" aria-live="polite"><b>{shot + 1}</b><i>/</i>{photos.length}</span>
+                <button className="gallery-arrow next" type="button" aria-label="Next photograph"
+                  onClick={() => setShot(i => (i + 1) % photos.length)}><ChevronRight/></button>
+              </>
+            )}
+            {/* The car pages offer a 3D walkaround here. A machine has no 3D
+                model, but the same slot is where a machinery buyer wants the one
+                thing we promise and cannot pre-render: the video of this unit
+                starting and working. It files the enquiry that asks for it. */}
+            <button className="gallery-spin" type="button"
+              onClick={() => onQuote({ kind: 'machinery', stock_ref: machine.ref,
+                vehicle_interest: `${machine.name} (${machine.ref}) — walkaround video`,
+                message: `Please send me the walkaround and cold-start video of the ${machine.name} (${machine.ref}). ` })}>
+              <Camera/> Request walkaround video
+            </button>
+            <button className="gallery-expand" type="button" disabled={!photos.length}
+              onClick={() => setZoom(true)}><Maximize2/> Enlarge</button>
+          </div>
           {photos.length > 1 && (
-            <div className="mch-detail-strip" role="group" aria-label={`${machine.name} photos`}>
-              {photos.map((src, i) => <button key={src} type="button" className={i === shot ? 'active' : ''}
-                onClick={() => setShot(i)} aria-label={`Show photo ${i + 1} of ${photos.length}`}>
-                <img loading="lazy" decoding="async" width="150" height="100" src={photoThumb(src)} alt=""/>
-              </button>)}
+            <div className="detail-thumbs">
+              {photos.map((src, i) => (
+                <button key={src + i} type="button" className={i === shot ? 'active' : ''}
+                  aria-current={i === shot ? 'true' : undefined}
+                  onClick={() => setShot(i)} aria-label={`Show photograph ${i + 1} of ${photos.length}`}>
+                  <img loading="lazy" decoding="async" width="150" height="100" src={photoThumb(src)} alt=""/>
+                  <small>{i === 0 ? 'Main' : 'View ' + (i + 1)}</small>
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -367,12 +413,12 @@ function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
           </div>
           <div className="mch-detail-meta">
             <span><Gauge/> {machineYearText(machine)} · {usageOf(machine)}</span>
-            <span><MapPin/> {machine.location}, {machine.origin}</span>
+            <span><MapPin/> {machineLoc(machine)}</span>
             <span><PackageCheck/> Sourced to order</span>
           </div>
           <table className="mch-detail-specs">
             <tbody>
-              {[[t('machinery.year'), machineYearText(machine)], [t('machinery.usage'), usageOf(machine)], [t('machinery.location'), `${machine.location}, ${machine.origin}`]]
+              {[[t('machinery.year'), machineYearText(machine)], [t('machinery.usage'), usageOf(machine)], [t('machinery.location'), machineLoc(machine)]]
                 .concat(machine.specs)
                 .map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}
             </tbody>
@@ -649,6 +695,10 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   // A machine can be saved from its own page; without this the action was a
   // dead end (the cars have a saved list, machinery had nothing to look at).
   const savedRefs = useSavedMachineRefs();
+  // Stock alerts need to know whether the visitor already has an account: the
+  // bar says "Sign in for e-mail alerts" to a stranger and "Save this search" to
+  // a buyer, and only a signed-in one can actually save.
+  const customer = useCustomerSession();
   // Compare (2026-12-12). Refs, not objects, so a CRM refresh of the machines
   // cannot leave a stale copy in the table; four is the most that fits a table
   // a phone can scroll without losing the first column.
@@ -836,6 +886,25 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
             : <button className="primary" type="button" onClick={openAuction}>Request a machine</button>}
         </div>
       )}
+
+      {/* 2026-12-12 (owner: "proceed further with what's deliberately not done
+          about machines"): the machinery desk had no stock alerts at all — the
+          filters were a dead end once the buyer left the page. Criteria travel
+          with the `lane: 'machinery'` marker, so the nightly sweep matches them
+          against the machinery catalogue (src/machinery-search.js) and links
+          each hit to its own machine page. The e-mail copy is the car lane's
+          component with the machinery wording; the desk copy goes to the
+          address the site already publishes for machinery enquiries. */}
+      <SaveSearchBar
+        lane="machinery"
+        signedIn={!!customer.session}
+        session={customer.session}
+        criteria={machineryCriteria({ make, type, priceMin: lo, priceMax: hi, yearMin: yearFrom === 'Any' ? null : Number(yearFrom) })}
+        matches={list.length}
+        navigate={navigate}
+        openAuction={openAuction}
+        fallbackInterest="Machinery stock alert — tell me when a matching machine arrives"
+      />
 
       <div className="mch-band">
         <div>

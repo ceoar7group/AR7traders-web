@@ -470,12 +470,14 @@
 .mch-detail-shot{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--card);cursor:zoom-in}
 .mch-detail-shot img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;transition:transform .35s ease}
 .mch-detail-shot:hover img{transform:scale(1.02)}
-.mch-detail-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
-.mch-detail-strip button{padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:none;cursor:pointer;line-height:0}
-.mch-detail-strip button.active{border-color:var(--gold)}
-.mch-detail-strip button:hover img{opacity:.8}
-.mch-detail-strip button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
-.mch-detail-strip img{width:100%;height:60px;object-fit:cover;border-radius:8px;transition:opacity .18s ease}
+/* The wrapping thumbnail grid is gone (2026-12-12): the machine page wears the
+   car pages' `.detail-gallery-toolbar` + `.detail-thumbs` now, which are styled
+   in detail-v2.css and turn into a sideways filmstrip past five photographs.
+   Only the button-in-a-matte geometry is machinery-specific. */
+.mch-detail-gallery .detail-main-image .mch-detail-shot{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;line-height:0}
+.mch-detail-gallery .detail-main-image .mch-detail-shot img{border-radius:inherit}
+.mch-detail-gallery .detail-gallery-toolbar .gallery-spin svg,
+.mch-detail-gallery .detail-gallery-toolbar .gallery-expand svg{width:15px;height:15px}
 .mch-detail-info h1{font:800 clamp(26px,3.4vw,40px)/1.08 Manrope;letter-spacing:-1.4px;margin:10px 0 12px}
 .mch-detail-summary{color:var(--muted);font-size:14px;line-height:1.7;margin:0 0 20px}
 .mch-detail-price{border:1px solid var(--line);border-radius:16px;padding:16px 18px;background:var(--card);display:grid;gap:6px}

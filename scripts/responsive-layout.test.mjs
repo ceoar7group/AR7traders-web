@@ -367,24 +367,30 @@ assert.match(viewerCss, /env\(safe-area-inset-bottom/);
 assert.match(viewerCss, /@media \(max-width: 720px\)/);
 assert.ok(/inset-inline-(start|end)/.test(viewerCss), 'the viewer places its arrows logically, for RTL');
 
-// 2026-12-12 (owner): "the machinery and china cars zoom view is going out of
-// frame." The photo used to be sized with `max-height: 100%` inside the
-// fractional grid track; at 1128 px wide a 4:3 photograph wanted 775 px of
-// height in a 725 px track and ran past its frame, under the filmstrip. The
-// frame now owns the box and the photograph is absolutely inset to it, so its
-// intrinsic aspect ratio can never influence layout again.
+// 2026-12-12 (owner, twice): "the machinery and china cars zoom view is going
+// out of frame" ... then "the china cars zoom pic area still not fixed". Two
+// wrong answers before the right one:
+//   v1  max-height: 100% inside a fractional grid track — the browser fell back
+//       to the intrinsic ratio and the photo ran past its frame, under the strip
+//   v2  absolute + inset + contain — never overflowed, but painted a fixed 16:10
+//       plate, so a portrait China-car photograph floated in a wide dark box
+// v3 is the shape the two retired lightboxes used, corrected: the photo sizes
+// itself again, capped against the viewport minus a declared chrome budget.
 const viewerFrame = viewerCss.slice(viewerCss.indexOf('.photo-viewer-frame {'));
 const frameRule = viewerFrame.slice(0, viewerFrame.indexOf('}'));
 assert.match(frameRule, /overflow: hidden/,
-  'the viewer frame crops rather than letting a photograph cover the filmstrip');
+  'the viewer frame still crops as a safety net rather than covering the filmstrip');
 const imgBlock = viewerCss.slice(viewerCss.indexOf('.photo-viewer-img {'));
 const imgRule = imgBlock.slice(0, imgBlock.indexOf('}'));
-assert.match(imgRule, /position: absolute/, 'the photograph is positioned by the frame, not by its own size');
-assert.match(imgRule, /inset: 0/, 'and inset to every edge of it');
-assert.match(imgRule, /object-fit: contain/, 'shown whole, never cropped');
-assert.match(imgRule, /width: 100%[\s\S]*height: 100%/, 'the frame sets the box');
+assert.match(imgRule, /width: auto/, 'the photograph sizes itself, so its own aspect ratio shows');
 assert.ok(!/max-height: 100%/.test(imgRule),
-  'the fragile percentage max-height (the out-of-frame bug) is gone');
+  'no percentage max-height (the v1 out-of-frame bug)');
+assert.match(imgRule, /max-height: calc\(100dvh - var\(--pv-chrome\)\)/,
+  'it is capped against the viewport, which is always a definite length');
+assert.match(imgRule, /object-fit: contain/, 'and shown whole, never cropped by the fit');
+assert.match(viewerCss, /--pv-chrome: 176px/, 'the desktop chrome budget is declared in one place');
+assert.match(viewerCss, /@media \(max-width: 720px\)[\s\S]{0,400}--pv-chrome: 148px/,
+  'and a phone re-budgets it, so the photo is not sized for a desktop filmstrip');
 // The filmstrip keeps its own grid row, so the photograph has no way to reach it.
 assert.match(viewerCss, /grid-template-rows: auto minmax\(0, 1fr\) auto/,
   'bar / photograph / filmstrip stay three separate rows');

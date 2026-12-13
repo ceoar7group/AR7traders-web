@@ -811,9 +811,27 @@ function checkFounderStat(html, variant, where) {
   ok(/srcset="\/assets\/machinery\/doosan-dx300lc-1-400\.webp 400w, \/assets\/machinery\/doosan-dx300lc-1\.webp 900w"/i.test(machineDetail),
     'the machine\'s main photograph offers a 400w rung before the original, with real widths');
   ok(/sizes="\(max-width:650px\) 100vw/.test(machineDetail), 'and declares how wide it is drawn, so the browser can choose');
-  const thumbs = machineDetail.match(/class="mch-detail-strip"[\s\S]{0,900}/) || [];
+  // 2026-12-12 (owner: "check the first 2 pictures ... machinery doesnt have
+  // that"): the machine page now renders the car pages' gallery — a control row
+  // (back / n of m / forward, then Enlarge) over a single `.detail-thumbs`
+  // filmstrip instead of a wrapping grid of its own.
+  const thumbs = machineDetail.match(/class="detail-thumbs"[\s\S]{0,900}/) || [];
   ok(thumbs.length > 0 && /src="\/assets\/machinery\/[a-z0-9-]+-400\.webp"/.test(thumbs[0]),
-    'the 150 px thumbnail strip loads the 400w file, not the full photograph');
+    'the thumbnail filmstrip loads the 400w file, not the full photograph');
+  ok(/class="detail-gallery-toolbar"/.test(machineDetail) && /class="gallery-count"/.test(machineDetail),
+    'the gallery has the car pages\' control row, with the "3 / 12" counter in it');
+  ok(/class="gallery-expand"[\s\S]{0,600}Enlarge/.test(machineDetail),
+    'and an Enlarge button that opens the shared full-screen viewer');
+  ok(!/class="mch-detail-strip"/.test(machineDetail),
+    'the wrapping thumbnail grid it replaced stays deleted');
+  // 2026-12-12: the desk offers stock alerts like the car lanes do, in its own
+  // words ("new machines"), because a buyer hunting a PC200 that is not in the
+  // catalogue otherwise had to come back and re-check by hand.
+  const catalogue = await renderPage('/machinery');
+  ok(/class="stock-alert-bar"/.test(catalogue) && /Machinery stock alerts/.test(catalogue),
+    'the machinery catalogue offers a stock-alert bar');
+  ok(/new machines/.test(catalogue) && /machinery desk/.test(catalogue),
+    'and it speaks machinery, not "vehicles land in Japan"');
   const missingMachine = await renderPage('/machinery/excavators/AR7-MC-999');
   ok(/not on the site any more/.test(missingMachine), 'an unknown machine reference says so instead of rendering a blank page');
 }

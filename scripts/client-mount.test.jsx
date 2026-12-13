@@ -515,6 +515,27 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     ok(!document.querySelector('.modal-backdrop'), 'and closes cleanly');
   }
 
+  // 2026-12-12: the machine catalogue offers the stock alert the car lanes have,
+  // in machinery words, and its "Or message us" path files a machinery enquiry.
+  {
+    await goto('/machinery');
+    const bar = document.querySelector('.stock-alert-bar');
+    ok(!!bar, 'the machinery catalogue renders the stock-alert bar');
+    ok(/new machines/i.test(bar?.textContent || ''), 'and it says machines, not vehicles');
+    const messageBtn = [...(bar?.querySelectorAll('button') || [])]
+      .find(b => (b.textContent || '').trim() === 'Or message us');
+    ok(!!messageBtn, 'a visitor without an account is offered the message path');
+    if (messageBtn) {
+      await act(async () => { messageBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+      await act(async () => { await new Promise(r => setTimeout(r, 250)); });
+      const dialog = document.querySelector('.modal-backdrop');
+      ok(!!dialog, 'it opens the enquiry dialog');
+      ok(/machinery/i.test(dialog?.textContent || ''), 'as a machinery enquiry, not the generic contact form');
+      const modalX = document.querySelector('.modal-x');
+      if (modalX) await act(async () => { modalX.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    }
+  }
+
   // 2026-12-12 (owner: "proceed further with what's deliberately not done about
   // machines"): machinery had no comparison at all. Pick two units, open the
   // table, check it says the right things about them, then clear it.
