@@ -1,5 +1,9 @@
 import {authClient,adminClient,send} from './_supabase.js';
-import {loadPublicStock,evaluateSearch,nextSeenRefs,runAlertSweep} from './_stock-alerts.js';
+import {loadPublicStock,loadPublicMachines,evaluateSearch,nextSeenRefs,runAlertSweep} from './_stock-alerts.js';
+// A machinery search is stored with its lane marker inside the criteria JSON;
+// normalizeCriteria() drops unknown keys, so the marker is re-attached here
+// rather than trusted to survive it (2026-12-12).
+import {MACHINERY_LANE,isMachinerySearch} from '../src/machinery-search.js';
 import {normalizeCriteria,criteriaIsEmpty,defaultSearchName} from '../src/saved-search.js';
 import {phoneError} from '../src/lead-validation.js';
 
@@ -36,7 +40,11 @@ export default async function handler(req,res,injected={}){
    const key=String(query.key||'');
    if(!(expected&&key&&key===expected))return send(res,401,{error:'Missing or wrong sweep key'});
    const db=injected.db||adminClient();
-   const result=await runAlertSweep(db,{stock:injected.stock,emailFn:injected.emailFn,now:injected.now});
+   // 2026-12-12: machinery searches carry `criteria.lane`, so the same sweep
+   // now covers both catalogues (see api/_stock-alerts.js). `machines`/`settings`
+   // are test seams only — production reads them from the database.
+   const result=await runAlertSweep(db,{stock:injected.stock,machines:injected.machines,
+     emailFn:injected.emailFn,now:injected.now,settings:injected.settings,env:process.env});
    return send(res,200,result);
   }
 
@@ -106,26 +114,37 @@ export default async function handler(req,res,injected={}){
     const {data:rows,error}=await db.from('saved_searches').select('*')
       .eq('auth_user_id',user.id).order('created_at',{ascending:false});
     if(error)return send(res,400,{error:error.message});
+    // Each search is read against the catalogue it was saved from: a machinery
+    // alert must never be reported as having "no matches" because the car table
+    // has none of that machine.
+    const wantsMachines=(rows||[]).some(isMachinerySearch);
     const stock=injected.stock||await loadPublicStock(db);
+    const machines=wantsMachines?(injected.machines||await loadPublicMachines(db)):[];
     return send(res,200,{searches:(rows||[]).map(r=>{
-      const {matchRefs,newRefs}=evaluateSearch(r,stock);
+      const {matchRefs,newRefs}=evaluateSearch(r,isMachinerySearch(r)?machines:stock);
       return {id:r.id,name:r.name,criteria:r.criteria,email_alerts:r.email_alerts,
         created_at:r.created_at,last_notified_at:r.last_notified_at,
         matches:matchRefs.length,new_matches:newRefs.length,new_refs:newRefs.slice(0,12)};
     })});
    }
    if(req.method==='POST'){
-    const criteria=normalizeCriteria(req.body?.criteria);
-    if(criteriaIsEmpty(criteria))
-      return send(res,400,{error:'Pick at least one filter before saving — an alert for every car would ping on all new stock.'});
+    const lane=String(req.body?.criteria?.lane||'').toLowerCase()===MACHINERY_LANE?MACHINERY_LANE:'';
+    const clean=normalizeCriteria(req.body?.criteria);
+    const criteria=lane?{...clean,lane}:clean;
+    if(criteriaIsEmpty(clean))
+      return send(res,400,{error:lane
+        ? 'Pick at least one filter before saving — an alert for every machine would ping on all new stock.'
+        : 'Pick at least one filter before saving — an alert for every car would ping on all new stock.'});
     const {count}=await db.from('saved_searches').select('id',{count:'exact',head:true})
       .eq('auth_user_id',user.id);
     if((count||0)>=10)return send(res,400,{error:'You already have 10 saved searches — delete one first.'});
     // Seed seen_refs with everything that matches TODAY: an alert is about
     // stock that arrives after you saved, not the cars already on screen.
-    const stock=injected.stock||await loadPublicStock(db);
-    const seed=evaluateSearch({criteria,seen_refs:[]},stock).matchRefs;
-    const name=String(req.body?.name||'').trim().slice(0,60)||defaultSearchName(criteria);
+    const catalogue=lane===MACHINERY_LANE
+      ? (injected.machines||await loadPublicMachines(db))
+      : (injected.stock||await loadPublicStock(db));
+    const seed=evaluateSearch({criteria,seen_refs:[]},catalogue).matchRefs;
+    const name=String(req.body?.name||'').trim().slice(0,60)||defaultSearchName(clean);
     const {data:made,error}=await db.from('saved_searches').insert({
       auth_user_id:user.id,email:user.email||null,name,criteria,
       email_alerts:req.body?.email_alerts!==false,

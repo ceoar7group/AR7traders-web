@@ -98,48 +98,48 @@
   outline-offset: 2px;
 }
 
-/* THE PHOTOGRAPH CANNOT LEAVE THE FRAME
-   2026-12-12 (owner): "the machinery and china cars zoom view is going out of
-   frame." The first version of this file sized the photo with
-   `max-height: 100%` inside a fractional grid track. A percentage max-height on
-   a replaced element only resolves against a *definite* box, and in practice
-   the browser fell back to the intrinsic aspect ratio: at 1128 px wide a 4:3
-   photograph wanted 775 px of height in a 725 px track, so it ran ~50 px past
-   the frame and under the filmstrip. Both retired lightboxes had avoided this
-   by never asking a percentage to resolve — the China cars viewer capped the
-   photo at `88vh`, the machinery modal gave it `aspect-ratio: 3/2`.
+/* THE PHOTOGRAPH SIZES ITSELF — AGAINST THE VIEWPORT, NOT A PERCENTAGE
+   2026-12-12 v1: `max-height: 100%` inside a fractional grid track. A
+   percentage on a replaced element only resolves against a definite box; the
+   browser fell back to the intrinsic ratio and a 4:3 photo ran ~50 px past its
+   frame, under the filmstrip.
+   v2 (absolute + inset + contain): never overflowed, but it painted a fixed
+   16:10 plate and letterboxed everything else inside it. On the China cars
+   catalogue — whose photographs are portrait — that is a tall, narrow picture
+   floating in a wide dark rectangle, which reads as "the zoom area is still
+   wrong".
+   v3 (this): the photograph is auto-sized again, exactly like the two
+   lightboxes this replaced (China cars capped at 88vh, machinery at 3:2 in a
+   92vh scroller), but capped against the *viewport* — a length that is always
+   definite — minus the chrome it must leave room for (bar + filmstrip +
+   padding). Store the chrome in one variable per breakpoint so the budget is
+   visible instead of scattered. The frame keeps `overflow: hidden` purely as a
+   safety net: if a future rule under-budgets the chrome, the photograph is
+   cropped by a few pixels rather than covering the filmstrip. */
+.photo-viewer {
+  --pv-chrome: 176px;   /* bar 40 + gaps 20 + filmstrip 60 + stage padding 40, +12 spare */
+}
 
-   This version removes the question entirely: the frame owns the box, and the
-   photograph is absolutely inset to it with `object-fit: contain`. The image's
-   own width/height can no longer influence layout, so it is always shown whole
-   and always inside the frame — on a 360 px phone, a short laptop viewport or a
-   desktop with the filmstrip open. */
 .photo-viewer-frame {
   position: relative;
   display: grid;
   place-items: center;
   min-height: 0;
   min-width: 0;
-  /* Belt and braces: if a future rule gives the photo a size of its own, this
-     crops it to the frame instead of letting it cover the filmstrip. */
   overflow: hidden;
   border-radius: clamp(10px, 1.2vw, 16px);
-  background: rgba(4, 21, 13, 0.55);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 
 .photo-viewer-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  /* No percentage max-* and no auto sizing: the frame sets the box. */
-  max-width: none;
-  max-height: none;
+  width: auto;
+  height: auto;
+  max-width: min(1440px, 100%);
+  max-height: calc(100dvh - var(--pv-chrome));
   object-fit: contain;
   object-position: center;
-  border-radius: inherit;
-  background: transparent;
+  border-radius: clamp(10px, 1.2vw, 16px);
+  background: #04150d;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.5);
   opacity: 0;
   transition: opacity 0.22s ease;
   cursor: default;
@@ -192,6 +192,7 @@
 @media (max-width: 720px) {
   /* The filmstrip sits on the home-bar line on a phone: add the safe-area
      inset so the last thumbnail is never under the OS gesture area. */
+  .photo-viewer { --pv-chrome: 148px; }
   .photo-viewer-stage { gap: 8px; padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px)); }
   .photo-viewer-arrow { width: 36px; height: 36px; }
   .photo-viewer-arrow.prev { inset-inline-start: 2px; }

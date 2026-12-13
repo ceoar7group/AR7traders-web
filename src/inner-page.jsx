@@ -14,6 +14,10 @@ import SpinView from './spin-view.jsx';
 // One full-screen photo viewer for every catalogue (2026-12-12: Japan cars now
 // zoom the way China cars and machinery do).
 import { PhotoViewer } from './photo-viewer.jsx';
+// The stock-alert bar moved to its own module (2026-12-12) so the machinery desk
+// can mount the same component with its own wording, instead of the car lane
+// owning the only copy of it.
+import { SaveSearchBar } from './save-search-bar.jsx';
 // 2026-12-12: the buyer guide is shared by all three catalogues now
 // (src/buyer-guide.jsx). The Japan lane is the default, which is what this page
 // renders — its copy is unchanged.
@@ -40,7 +44,6 @@ import {
   carRef, findCar, hashFor, hrefFor, hrefFromTarget, inventoryHref,
   linkClick, rememberVehicle
 } from './routing.js';
-import { criteriaIsEmpty, defaultSearchName, describeCriteria } from './saved-search.js';
 import { slugify, topVehicleModels } from './sitemap-helpers.js';
 import { logoOnError } from './site-header.jsx';
 import { telHref, useSettings, waLink } from './site-settings.js';
@@ -191,58 +194,6 @@ function InvShowcase({picks, onOpen}) {
     <button type="button" className="inv-stage-arrow prev" aria-label="Previous car" onClick={() => go(-1)}><ChevronLeft/></button>
     <button type="button" className="inv-stage-arrow next" aria-label="Next car" onClick={() => go(1)}><ChevronRight/></button>
     <div className="inv-stage-dots">{picks.map((c, i) => <i key={c.id} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} role="button" tabIndex={-1} aria-label={'Slide ' + (i + 1)}/>)}</div>
-  </div>;
-}
-
-function SaveSearchBar({signedIn, session, criteria, matches, navigate, openAuction, fallbackInterest}) {
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [done, setDone] = useState(false), [err, setErr] = useState('');
-  const [name, setName] = useState(''), [emailOn, setEmailOn] = useState(true);
-  const empty = criteriaIsEmpty(criteria);
-  async function save() {
-    setBusy(true); setErr('');
-    try {
-      const r = await fetch('/api/my-account?searches=1', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-        body: JSON.stringify({ name: name.trim(), criteria, email_alerts: emailOn })
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Could not save this search');
-      setDone(true); setOpen(false);
-    } catch (e) { setErr(e.message); }
-    setBusy(false);
-  }
-  return <div className="stock-alert-wrap">
-    <div className="stock-alert-bar" role="region" aria-label="Stock alerts">
-      <div className="stock-alert-copy"><b>Be first on new stock.</b><span>{done
-        ? 'Saved — we will e-mail you the moment new matching stock lands in Japan.'
-        : signedIn ? 'Save this search as a stock alert — we\u2019ll e-mail you the moment matching vehicles land in Japan.'
-        : 'Tell us the car you\u2019re hunting — we\u2019ll alert you when matching vehicles land in Japan.'}</span></div>
-      {done
-        ? <a className="primary" href="/account" onClick={linkClick('account', navigate)}>Manage my alerts <ArrowRight/></a>
-        : signedIn
-        ? <button className="primary" type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}>{open ? 'Close' : 'Save this search'} <ArrowRight/></button>
-        : <div className="stock-alert-cta">
-            <a className="primary" href="/account" onClick={linkClick('account', navigate)}>Sign in for e-mail alerts <ArrowRight/></a>
-            <button className="outline-btn" type="button" onClick={() => openAuction({ kind: 'contact', vehicle_interest: fallbackInterest, message: 'Please alert me when matching stock arrives in Japan.' })}>Or message us</button>
-          </div>}
-    </div>
-    {open && !done && <div className="save-search-panel">
-      <div className="save-search-chips">{describeCriteria(criteria).map(c => <span key={c}>{c}</span>)}<em>{matches} matching now</em></div>
-      {empty
-        ? <p className="save-search-hint">Pick at least one filter above — a make, budget, year or mileage — so we know exactly what to watch for you.</p>
-        : <>
-            <div className="save-search-row">
-              <label>ALERT NAME<input value={name} onChange={e => setName(e.target.value)} placeholder={defaultSearchName(criteria)} maxLength={60}/></label>
-              <label className="save-search-check"><input type="checkbox" checked={emailOn} onChange={e => setEmailOn(e.target.checked)}/> E-mail me when new matching stock arrives</label>
-            </div>
-            {err && <p className="save-search-err">{err}</p>}
-            <div className="save-search-actions">
-              <button className="primary" disabled={busy} onClick={save} type="button">{busy ? 'Saving…' : 'Save alert'} <Check/></button>
-              <button className="outline-btn" type="button" onClick={() => setOpen(false)}>Cancel</button>
-            </div>
-          </>}
-    </div>}
   </div>;
 }
 
