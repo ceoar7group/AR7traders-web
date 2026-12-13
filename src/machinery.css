@@ -401,6 +401,12 @@
 .mch-facets select:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .mch-clear{border:1px solid #d9e2dc;background:#fff;border-radius:11px;padding:9px 13px;font:700 12px Manrope;color:#254b38;cursor:pointer}
 .mch-clear:hover{border-color:var(--gold);color:#123c28}
+/* 2026-12-12: per-page chooser, dressed in the facets' control sizing so the
+   toolbar reads as one set of controls. */
+.mch-pp{display:flex;align-items:center;gap:7px;font:700 10.5px Manrope;letter-spacing:.09em;text-transform:uppercase;color:#5d6b63}
+.mch-pp select{border:1px solid #d9e2dc;background:#fff;border-radius:11px;padding:8px 10px;font:600 13px Manrope;color:#16241d;cursor:pointer}
+.mch-pp select:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.mch-pp .pp-tail{text-transform:none;letter-spacing:0;font:600 12px Manrope;color:#123c28;white-space:nowrap}
 .mch-count{margin-inline-start:auto;font:600 12.5px Manrope;color:#5d6d66}
 .mch-count b{color:#123c28;font-size:15px;margin-inline-end:3px}
 .mch-empty{text-align:center;padding:40px 20px;border:1px dashed #cfdad4;border-radius:18px;background:#fbfdfc}

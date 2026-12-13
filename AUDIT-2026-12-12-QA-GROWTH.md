@@ -431,7 +431,20 @@ cars whose newest listing is deliberately the *oldest* model year and the
 pages, the chooser, the sort list, the remembered choice, and the header's
 order — plus CSS assertions on the compositing contract.
 
-### 8.5 Still on the list
+### 8.5 Machinery gets the pager too
+
+The per-page chooser and pager are not China-cars-specific: the machinery
+catalogue printed every matching machine as well, and the machinery desk is the
+lane most likely to grow. It now shares the same `src/pager.jsx` (25 / 50 / 100,
+remembered per catalogue as `ar7-mch-pp`, back to page one on any filter or sort
+change) with its own control styling in the toolbar.
+
+`scripts/pager.test.mjs` (20 assertions) covers the edges that make a pager look
+broken: an empty catalogue is one page and not zero, a page number past the end
+clamps, a filter that empties the shelf does not strand the visitor on page four,
+and a browser that refuses `localStorage` still works.
+
+### 8.6 Still on the list
 
 - **CSS split by route** (§4.1) — one 137 kB stylesheet before first paint.
 - **Per-country, per-model landing pages** (§4.3) — the highest-ceiling SEO work

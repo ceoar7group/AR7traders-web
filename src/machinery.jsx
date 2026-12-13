@@ -45,6 +45,11 @@ import {useShareAction} from './share-action.js';
 import {SaveSearchBar} from './save-search-bar.jsx';
 import {useCustomerSession} from './customer-session.jsx';
 import {machineryCriteria} from './machinery-search.js';
+// 2026-12-12: the same pager and per-page choice the car catalogues use. Twelve
+// machines fit on one page today; the machinery desk is the lane most likely to
+// grow, and a catalogue that prints everything until it is unwieldy is how the
+// China cars page got into trouble in the first place.
+import {Pager, PER_PAGE_CHOICES, readPerPage, writePerPage, pageSlice} from './pager.jsx';
 // The action stack and the shared photo viewer are the car detail page's own
 // components (2026-12-12: "machinery detail pages also dont have all the
 // function and options which are available in Japan car details page").
@@ -692,6 +697,8 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   // the one a buyer has not seen yet, so it leads the catalogue; "Featured"
   // (the hand-set order) is still in the dropdown.
   const [sort, setSort] = useState('Newest listed');
+  const [perPage, setPerPage] = useState(() => readPerPage('ar7-mch-pp'));
+  const [pageNo, setPageNo] = useState(1);
   // A machine can be saved from its own page; without this the action was a
   // dead end (the cars have a saved list, machinery had nothing to look at).
   const savedRefs = useSavedMachineRefs();
@@ -749,6 +756,17 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
     }[sort];
     return by ? [...out].sort(by) : out;
   }, [type, make, band, yearFrom, sort, lo, hi, savedOnly, savedRefs]);
+  // One page at a time, the car catalogues' rules: the choice persists, a
+  // filter or sort change returns to page one, and the pager disappears when a
+  // single page covers the stock.
+  const paged = useMemo(() => pageSlice(list, pageNo, perPage), [list, pageNo, perPage]);
+  const setPp = v => { setPerPage(v); writePerPage('ar7-mch-pp', v); };
+  const goPage = v => {
+    setPageNo(v);
+    try { document.querySelector('.mch-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* no DOM */ }
+  };
+  useEffect(() => { setPageNo(1); }, [type, make, band, yearFrom, sort, savedOnly, perPage]);
+
   const counts = MACHINE_TYPES.map(t => [t, MACHINES.filter(m => m.type === t).length]);
   const filtersOn = make !== 'All' || band !== 'Any' || yearFrom !== 'Any';
   const typeHref = slug => '/machinery/' + String(slug).toLowerCase();
@@ -860,6 +878,13 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
               <ArrowLeftRight size={13}/> Compare <i>{comp.length}</i>
             </button>
           )}
+          <label className="mch-pp">
+            <span>Show</span>
+            <select value={perPage} onChange={e => setPp(Number(e.target.value))} aria-label="Machines per page">
+              {PER_PAGE_CHOICES.map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <span className="pp-tail">per page{paged.total > 1 ? ` · page ${paged.page} of ${paged.total}` : ''}</span>
+          </label>
           <span className="mch-count-group">
             <span className="mch-count"><b>{list.length}</b> {list.length === 1 ? 'machine' : 'machines'} match</span>
             <div className="view-toggle" role="group" aria-label="Layout">
@@ -872,9 +897,12 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
       </div>
 
       <div className={`mch-grid${mchView === 'list' ? ' list-view' : ''}`}>
-        {list.map(m => <MachineCard key={m.id} machine={m} onQuote={openAuction} navigate={navigate} discounts={discounts} waNumber={s.whatsapp_number}
+        {paged.items.map(m => <MachineCard key={m.id} machine={m} onQuote={openAuction} navigate={navigate} discounts={discounts} waNumber={s.whatsapp_number}
           onCompare={toggleCompare} comp={comp.includes(m.ref)}/>)}
       </div>
+      {list.length > 0 && (
+        <Pager page={paged.page} total={paged.total} onGo={goPage} label="Machinery pages" />
+      )}
       {list.length === 0 && (
         <div className="mch-empty">
           <b>{savedOnly ? 'No saved machines yet.' : 'No machine matches those filters.'}</b>
