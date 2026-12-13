@@ -311,3 +311,86 @@ links `/machinery/<type>/<ref>` instead of `/inventory/<ref>`, and threading the
 signed-in session into the machinery page. Doing two of the three produces a
 promise that silently never fires, which is worse than the honest "tell us the
 model" path the page already offers. It is the next piece of machinery work.
+
+---
+
+## 8. Addendum 2 — the zoom, corrected properly; machinery gallery and alerts
+
+Third report from the owner:
+
+> "check the first 2 pictures they are correct way for the pictures and extra
+> pictures to be seen and arranged, machinery doesnt have that as you see in 3rd
+> pic. also the china cars zoom pic area still not fixed … and proceed with the
+> remaining work and for the email use the already attached email on web for
+> machinery as well."
+
+### 8.1 The viewer — two wrong answers before the right one
+
+| version | sizing | what it did |
+|---|---|---|
+| v1 | `max-height: 100%` in a fractional grid track | resolved to the intrinsic ratio: a 4:3 photo ran ~50 px past its frame, under the filmstrip |
+| v2 | `position: absolute; inset: 0; object-fit: contain` | never overflowed — but painted a fixed 16:10 plate and letterboxed everything else. On the **China cars** catalogue, whose photographs are portrait, that is a tall narrow picture floating in a wide dark rectangle. Which is exactly what "the zoom pic area is still not fixed" described. |
+| v3 | auto-sized, capped `calc(100dvh - var(--pv-chrome))` | the photograph is the plate again — as it was in the two lightboxes this replaced (China cars `88vh`, machinery `3:2` in a `92vh` scroller), but with the chrome budget declared in one variable per breakpoint |
+
+`--pv-chrome` is 176 px on a desktop (bar 40 + gaps 20 + filmstrip 60 + stage
+padding 40, plus 12 spare) and 148 px on a phone. Checked against every viewport
+shape that matters: 1568×885 → photo cap 709 in a 725 frame; 1280×700 → 524 in
+540; 1600×600 → 424 in 440; 390×844 → 696 in 716; 844×390 → 242 in 262. The
+frame keeps `overflow:hidden` purely as a safety net, and the test asserts no
+percentage max-height comes back.
+
+### 8.2 Machinery's gallery now *is* the car gallery
+
+The machine page had a bare photograph above a wrapping grid of fifteen 84 px
+thumbnails — no arrows, no counter, no Enlarge. It now renders the same three
+rows with the same class names as the Japan and China car pages
+(`.detail-gallery` → `.detail-main-image`, `.detail-gallery-toolbar` with
+back / n of m / forward + Enlarge, `.detail-thumbs` which becomes a snap
+filmstrip past five photographs), so the arrangement and styling are the car
+pages' own rather than a second implementation. The 3D-walkaround slot on a car
+page is, on a machine, "Request walkaround video" — the one piece of evidence a
+machinery buyer actually asks for, filed as a machinery enquiry.
+
+Also fixed in the same pass: the machine page printed **"China, China"** in both
+the meta chips and the spec table (location and origin concatenated
+unconditionally). It uses the shared `machineLoc()`, which knows when the two are
+the same place.
+
+### 8.3 Machinery stock alerts — the last "deliberately not done" item
+
+The sweep was car-only: `site_listings` + `japan_dealer_stock`, matched through
+the car criteria language, mailing `/inventory/<ref>`. A machinery search would
+have matched nothing, silently, forever.
+
+- **One matcher, two lanes.** `src/machinery-search.js` hands a machine to
+  `src/saved-search.js` in the car row shape (brand → make, type → body), so
+  "Excavators · Sany · under $80k · 2018+" means one thing in the browser and in
+  the sweep. The lane marker travels inside the criteria JSONB — no migration,
+  and an older database keeps treating every search as a car search.
+- **`normalizeCriteria` drops unknown keys**, so `api/my-account.js` re-attaches
+  the marker on save; without that the alert would quietly become a car search.
+  The seed (`seen_refs`) is drawn from the same catalogue, so saving does not
+  immediately alert about stock already on the desk.
+- **The digest speaks machinery**: "New machine we can quote: Sany SY215C",
+  hours not kilometres, and the link is `/machinery/<type>/<REF>`.
+- **The desk gets a copy** — at the addresses the site *already* publishes for
+  machinery enquiries (`settings.enquiry_inbox` + `settings.contact_email`, via
+  the same `leadRecipients()` the enquiry form uses), prefixed
+  "Machinery desk · " so it filters in that inbox. No new mailbox was invented
+  for alerts.
+- **A sold or unpublished machine is never alerted**, and an unreadable
+  `machinery` table **throws** rather than looking like "no stock" — a silent
+  lane is worse than a visible failure.
+
+`scripts/machinery-alerts.test.mjs` (30 assertions) covers the mapping, the
+criteria, the digest, the desk copy, the lane separation and the save route;
+`pages-render` and `client-mount` cover the bar on the catalogue and its
+"Or message us" machinery path.
+
+### 8.4 Still on the list
+
+- **CSS split by route** (§4.1) — one 137 kB stylesheet before first paint.
+- **Per-country, per-model landing pages** (§4.3) — the highest-ceiling SEO work
+  left, gated on ≥3 cars in stock.
+- **LHD (China cars) comparison tray** — it has an inline table rather than the
+  tray + modal machinery and inventory now share; aligning it is cosmetic.
