@@ -367,7 +367,6 @@ function MachineCard({machine, onQuote, navigate, discounts, waNumber}) {
   const lockup = machineBrandLockup(machine);
   const label = lockup.label;
   const photos = machineImages(machine);
-  const [shot, setShot] = useState(0);
   const offer = stockDiscountFor(discounts, 'machine', machine.ref);
   const percent = offer?.percent || 0;
   const price = priceWithOffer(listPriceUSD(machine), percent);
@@ -392,9 +391,9 @@ function MachineCard({machine, onQuote, navigate, discounts, waNumber}) {
       {photos.length
         ? <a className="mch-photo-link" href={href} onClick={openClick}
             aria-label={`Open the ${machine.name} page — ${machine.ref}`}>
-            <img loading="lazy" decoding="async" width="820" height="560" src={photos[shot]}
-              srcSet={photoSrcSet(photos[shot])} sizes="(max-width:650px) 100vw, 50vw"
-              alt={`${machine.name} ${label.toLowerCase()} ${shot ? `photo ${shot + 1} of ${photos.length}` : 'available for export'} — ${machine.ref}`}/>
+            <img loading="lazy" decoding="async" width="820" height="560" src={photos[0]}
+              srcSet={photoSrcSet(photos[0])} sizes="(max-width:650px) 100vw, 50vw"
+              alt={`${machine.name} ${label.toLowerCase()} available for export — ${machine.ref}`}/>
           </a>
         : <button className="mch-nophoto" type="button" onClick={open}>
             <Camera/>
@@ -403,17 +402,12 @@ function MachineCard({machine, onQuote, navigate, discounts, waNumber}) {
           </button>}
       <span className="mch-type">{label}</span>
       {price.hasOffer && <span className="mch-offer-flag"><Sparkles size={12}/> {price.percent}% off</span>}
-      {/* The strip previews the walkaround here; the card's own page shows the
-          same set large. */}
-      {photos.length > 1 && <div className="mch-thumbs" role="group" aria-label={`${machine.name} photos`}>
-        {photos.map((src, i) => <button key={src} type="button"
-          className={i === shot ? 'active' : ''}
-          onClick={() => setShot(i)}
-          aria-label={`Show photo ${i + 1} of ${photos.length}`}>
-          <img loading="lazy" decoding="async" width="120" height="82" src={photoThumb(src)} alt=""/>
-        </button>)}
-      </div>}
-      {photos.length > 0 && <button className="mch-expand" type="button" onClick={open}>
+      {/* 2026-12-12 (owner: the three catalogues must share one card format):
+          the in-card thumbnail strip is gone — a car card shows one photograph
+          and a count badge, and a machine card now does the same. The strip
+          still exists on the machine's own page, and the badge opens it. */}
+      {photos.length > 0 && <button className="mch-expand" type="button" onClick={open}
+        aria-label={`View the ${machine.name} page — ${photos.length} photo${photos.length === 1 ? '' : 's'}`}>
         <Images size={13}/> {photos.length} {t('machinery.photos')}
       </button>}
     </div>
