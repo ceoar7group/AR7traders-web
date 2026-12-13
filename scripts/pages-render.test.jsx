@@ -832,6 +832,10 @@ function checkFounderStat(html, variant, where) {
     'the machinery catalogue offers a stock-alert bar');
   ok(/new machines/.test(catalogue) && /machinery desk/.test(catalogue),
     'and it speaks machinery, not "vehicles land in Japan"');
+  // 2026-12-12: the machinery catalogue got the car catalogues' per-page
+  // chooser and pager in the same pass as China cars.
+  ok(/aria-label="Machines per page"/.test(catalogue) && /per page/.test(catalogue),
+    'and offers a 25 / 50 / 100 per-page chooser');
   const missingMachine = await renderPage('/machinery/excavators/AR7-MC-999');
   ok(/not on the site any more/.test(missingMachine), 'an unknown machine reference says so instead of rendering a blank page');
 }
