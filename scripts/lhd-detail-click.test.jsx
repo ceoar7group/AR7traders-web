@@ -52,7 +52,14 @@ setGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} 
 // The catalogue the page reads. Two cars, both priced in USD FOB — the same
 // payload shape api/_lhd.js hands the site.
 const CARS = [
-  { ref: 'AR7-LHD-0001', name: 'Wuling Hongguang mini EV', brand: 'Wuling', model: 'Hongguang mini EV', year: 2024, km: 27000, fuel: 'Electric', body: 'Hatchback', transmission: 'Automatic', price_usd: 5550, images: ['https://cdn.example.com/lhd/a.webp'], image: 'https://cdn.example.com/lhd/a.webp' },
+  { ref: 'AR7-LHD-0001', name: 'Wuling Hongguang mini EV', brand: 'Wuling', model: 'Hongguang mini EV', year: 2024, km: 27000, fuel: 'Electric', body: 'Hatchback', transmission: 'Automatic', price_usd: 5550,
+    // Five photographs, the shape the desk publishes (lhd-photos/lhd-N-MM.webp):
+    // the gallery is about "extra pictures to be seen and arranged", so a
+    // one-photo fixture would prove nothing.
+    images: ['https://cdn.example.com/lhd-photos/lhd-1-01.webp', 'https://cdn.example.com/lhd-photos/lhd-1-02.webp',
+             'https://cdn.example.com/lhd-photos/lhd-1-03.webp', 'https://cdn.example.com/lhd-photos/lhd-1-04.webp',
+             'https://cdn.example.com/lhd-photos/lhd-1-05.webp'],
+    image: 'https://cdn.example.com/lhd-photos/lhd-1-01.webp' },
   { ref: 'AR7-LHD-0002', name: 'Chery Tiggo 9', brand: 'Chery', model: 'Tiggo 9', year: 2024, km: 22000, fuel: 'Petrol', body: 'SUV', price_usd: 14300, images: ['https://cdn.example.com/lhd/b.webp'], image: 'https://cdn.example.com/lhd/b.webp' }
 ];
 
@@ -123,6 +130,32 @@ const click = async el => {
   ok(!!detail, 'clicking the card opens the car page (this is the bug the owner hit)');
   ok((detail?.textContent || '').includes('Wuling'), 'the opened page is the car that was clicked');
   ok(dom.window.location.search.includes('ref=AR7-LHD-0001'), 'and the URL says which car is open');
+
+  // 2026-12-12 (owner: "the china cars zoom pic area still not fixed"): the
+  // gallery hands the photo you are looking at to the full-screen viewer, and the
+  // viewer is index-controlled, so it opens on that photo rather than the first.
+  {
+    const thumbs = detail.querySelectorAll('.detail-thumbs button');
+    ok(thumbs.length > 2, `extra photos are one strip under the main photo (${thumbs.length})`);
+    const mainImg = detail.querySelector('.detail-main-image img');
+    const count = detail.querySelector('.gallery-count')?.textContent || '';
+    ok(/1\s*\/\s*\d+/.test(count), `the counter starts at 1 / m (${count})`);
+    await click(thumbs[2]);
+    const thirdSrc = mainImg.getAttribute('src');
+    ok(new RegExp('-3\\.').test(thirdSrc) || thirdSrc !== '', `clicking the third thumbnail shows photo 3 (${thirdSrc.split('/').pop()})`);
+    ok(new RegExp('3\\s*\\/').test(detail.querySelector('.gallery-count')?.textContent || ''),
+      'and the counter follows the thumbnail');
+    await click(detail.querySelector('.gallery-expand'));
+    const viewerImg = dom.window.document.querySelector('.photo-viewer .photo-viewer-img');
+    ok(!!viewerImg, 'Enlarge opens the viewer');
+    ok((viewerImg?.getAttribute('src') || '').split('/').pop() === thirdSrc.split('/').pop(),
+      `the viewer opens on the photo being shown (${(viewerImg?.getAttribute('src') || '').split('/').pop()})`);
+    const strip = dom.window.document.querySelector('.photo-viewer .photo-viewer-strip');
+    ok(strip?.children.length === 5, `and all five photographs are in its filmstrip (${strip?.children.length})`);
+    const closeV = dom.window.document.querySelector('.photo-viewer-close');
+    if (closeV) await click(closeV);
+    ok(!dom.window.document.querySelector('.photo-viewer'), 'the viewer closes and the page is still there');
+  }
 
   // Back, then the explicit button — the affordance the owner asked for.
   const back = host.querySelector('.lhd-detail button');

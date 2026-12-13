@@ -405,6 +405,17 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     const enlarge = document.querySelector('.detail-gallery .gallery-expand');
     if (enlarge) await act(async () => { enlarge.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, cancelable: true})); });
     ok(!!document.querySelector('.photo-viewer[role="dialog"]'), 'the gallery zoom/lightbox still opens from vehicle details');
+    // 2026-12-12: the viewer is index-controlled, so Enlarge must open on the
+    // photograph the gallery is showing -- not the first one, and not the one the
+    // visitor looked at five seconds ago.
+    {
+      const viewerPhoto = document.querySelector('.photo-viewer .photo-viewer-img');
+      const galleryPhoto = document.querySelector('.detail-gallery .detail-main-image img');
+      const shownSrc = viewerPhoto?.getAttribute('src') || '';
+      const gallerySrc = galleryPhoto?.getAttribute('src') || '';
+      const same = shownSrc && gallerySrc && (shownSrc.split('?')[0].endsWith(gallerySrc.split('?')[0].split('/').pop()));
+      ok(same, `zooming opens on the photo being shown (${shownSrc.split('/').pop()} vs ${gallerySrc.split('/').pop()})`);
+    }
     const closeLightbox = document.querySelector('.photo-viewer-close');
     if (closeLightbox) await act(async () => { closeLightbox.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, cancelable: true})); });
     ok(!document.querySelector('.photo-viewer'), 'the zoom/lightbox still closes normally');
@@ -457,6 +468,36 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     'the machine detail page renders after the click');
   ok(document.body.textContent.includes('AR7-MC-001'),
     'the detail page shows the machine reference, not the catalogue');
+  // 2026-12-12 (owner, picture 3): the machine page had a bare photo over a grid
+  // of 15 thumbnails. It now carries the car pages' gallery: counter, arrows,
+  // Enlarge, and one strip of extra photos.
+  {
+    const machineGallery = document.querySelector('.mch-detail-page .detail-gallery');
+    ok(!!machineGallery, 'the machine page uses the shared gallery, not its old grid');
+    ok(!document.querySelector('.mch-detail-page .mch-detail-strip'), 'the wrapping thumbnail grid is gone');
+    ok(/\d+\s*\/\s*\d+/.test(machineGallery?.querySelector('.gallery-count')?.textContent || ''),
+      `the counter reads "n / m" (${machineGallery?.querySelector('.gallery-count')?.textContent})`);
+    const strip = machineGallery?.querySelector('.detail-thumbs');
+    ok(!!strip && strip.children.length > 1, 'extra photos sit in one strip');
+    const machineNext = machineGallery?.querySelector('.gallery-arrow.next');
+    const machineMain = machineGallery?.querySelector('.detail-main-image img');
+    const beforeShot = machineMain?.getAttribute('src') || '';
+    if (machineNext) await act(async () => { machineNext.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
+    ok(machineMain && (machineMain.getAttribute('src') || '') !== beforeShot,
+      'the machine next arrow changes the photograph');
+    const enlargeMachine = machineGallery?.querySelector('.gallery-expand');
+    if (enlargeMachine) await act(async () => { enlargeMachine.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })); });
+    ok(!!document.querySelector('.photo-viewer[role="dialog"]'), 'and Enlarge opens the viewer on a machine');
+    const machineViewerPhoto = document.querySelector('.photo-viewer .photo-viewer-img');
+    const machineShown = (machineMain?.getAttribute('src') || '').split('/').pop();
+    const machineZoomed = (machineViewerPhoto?.getAttribute('src') || '').split('/').pop();
+    ok(!!machineViewerPhoto && machineZoomed === machineShown,
+      `with the photograph the gallery is showing, not the first one (${machineZoomed} vs ${machineShown})`);
+    const machineClose = document.querySelector('.photo-viewer-close');
+    if (machineClose) await act(async () => { machineClose.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })); });
+    ok(!document.querySelector('.photo-viewer'), 'the machine viewer closes again');
+    ok(!/China, China/.test(document.body.textContent), 'the location is not printed twice as "China, China"');
+  }
 
   // Related machines on that page are links to other machines, and they work
   // in-app without a reload.
