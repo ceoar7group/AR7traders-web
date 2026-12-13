@@ -57,6 +57,20 @@ await assert.rejects(generateEditorialDraft(input,{env:{OPENAI_API_KEY:'test',SE
   assert.equal(gemini.usage.totalTokens,1200);
 }
 assert.ok(keywordIdeas().length>=20);assert.ok(keywordIdeas().every(r=>r.volume===null));
+// 2026-12-12: the idea list must cover all three catalogues, and must never
+// pitch the left-hand-drive China cars to a market that drives on the left.
+{
+  const ideas=keywordIdeas();
+  const targets=new Set(ideas.map(i=>i.target));
+  assert.ok(targets.has('/left-hand-drive'),'the SEO queue has work for the China cars catalogue');
+  assert.ok([...targets].some(t=>t.startsWith('/machinery')),'and for the machinery catalogue');
+  assert.ok([...targets].some(t=>t.startsWith('/destinations/')),'and for the Japan car import guides');
+  const lhdMarkets=ideas.filter(i=>i.target==='/left-hand-drive'&&/^import left-hand-drive cars from China to /.test(i.query))
+    .map(i=>i.query.split(' to ').pop());
+  assert.ok(lhdMarkets.length>=4,`the China cars queue names left-hand-drive markets (${lhdMarkets.join(', ')})`);
+  for(const rhd of ['Kenya','Pakistan','Tanzania','United Kingdom','Australia','Ireland'])
+    assert.ok(!lhdMarkets.includes(rhd),`${rhd} drives on the left, so no LHD pitch targets it`);
+}
 assert.ok(safeDraftSeo({body:facts.repeat(8)}).desc.length<=165);
 const res=()=>({statusCode:0,body:null,status(n){this.statusCode=n;return this},setHeader(){return this},end(v){this.body=JSON.parse(v)}});
 let r=res();await handleSeoWorkflow({method:'POST',body:{}},r,'keywords',{injected:{env:{}}});

@@ -26,7 +26,7 @@ import {
   sanitiseUntrusted, readinessScore, estimateCif, agentSettings, readAgents,
   updateAgent, acquireLease, releaseLease, runsToday, runAgent, AI_GROWTH_MIGRATION_FILE,
   approveDraft, executeDraft, cancelDraft, cancelRun, growthOverview,
-  draftDetail, runScheduledAgents, selectFeaturedStock
+  draftDetail, runScheduledAgents, selectFeaturedStock, matchStock, deterministicReply
 } from '../api/_agents.js';
 import { aiGrowthStorageStatus, AI_GROWTH_TABLES, classifyAiStorageFailure } from '../api/_agents.js';
 import { classifyGeminiFailure, OWNER_ACTION } from '../api/_gemini-errors.js';
@@ -444,7 +444,10 @@ say('\n-- the social agent posts about cars as well as machines --');
   ok(/17,500 km/.test(carPost.meta.captions.linkedin), 'the car caption carries the real mileage');
   ok(carPost.meta.hashtags.includes('#japaneseusedcars'), `car hashtags are about cars (${carPost.meta.hashtags.join(' ')})`);
   const machinePost = run.drafts.find(d => d.meta.selection.kind === 'machine');
-  ok(/China desk/.test(machinePost.meta.captions.facebook), 'the machine post still talks about the China desk');
+  // 2026-12-12: machines now say "machinery desk" (the name the site uses for
+  // that desk); "China desk" is reserved for the left-hand-drive catalogue, so a
+  // reader is never told a machine is a China car.
+  ok(/machinery desk/.test(machinePost.meta.captions.facebook), 'the machine post talks about the machinery desk');
   ok(machinePost.meta.hashtags.includes('#usedmachinery'), 'and keeps its machinery hashtags');
   // Day rotation decides which catalogue opens the feed, so two consecutive
   // days never lead with the same category.
@@ -457,6 +460,88 @@ say('\n-- the social agent posts about cars as well as machines --');
   const machinesOnly = await runAgent(fakeDb({ ...agentSeed({ social: { enabled: true } }), machinery: machines }), 'social', { actor: owner, env: {} });
   ok(machinesOnly.drafts.length === 1 && machinesOnly.drafts[0].meta.selection.kind === 'machine',
     'a machinery-only catalogue still drafts exactly as before');
+}
+
+say('\n-- a lead is matched against all three catalogues, not just machinery --');
+{
+  // 2026-12-12: matchStock used to read the machinery table only, so a Harrier
+  // enquiry was answered "no matching machine" while the inventory was full.
+  const db = fakeDb({
+    machinery: [{ id: 'm1', ref: 'AR7-EX-1', type: 'Excavator', brand: 'Sany', model: 'SY215C', status: 'Available',
+      published: true, price_usd: 88000, year: 2020, hours: 4200, location: 'Shanghai', origin: 'China',
+      specs: [], images: ['/assets/machinery/doosan-dx250lca-1.webp'] }],
+    site_listings: [{ id: 'c1', stock_no: '0203361A20261022W005', make: 'Toyota', model: 'Harrier', year: 2021,
+      km: '40,000', fuel: 'Hybrid', body: 'SUV', price: '$22,000', location: 'Aichi', status: 'In Stock',
+      published: true, image: '/assets/inventory/700054141330260802005.webp' }],
+    lhd_cars: [{ id: 'l1', ref: 'AR7-LHD-0001', brand: 'Wuling', model: 'Hongguang MINI EV', year: 2023, km: 12000,
+      fuel: 'Electric', body: 'Hatchback', price_usd: 5550, published: true, images: ['/assets/machinery/doosan-dx250lca-1.webp'],
+      source: 'supplier-a', source_url: 'https://supplier.example/car/1' }]
+  });
+  const car = await matchStock(db, { vehicle_interest: 'Toyota Harrier hybrid SUV' });
+  ok(car.matches.length === 1 && car.matches[0].kind === 'vehicle',
+    `a Japan car enquiry finds the Japan car (${car.matches.map(m => m.ref).join(', ') || 'none'})`);
+  ok(car.matches[0].label === 'Japan car' && car.matches[0].href === '/inventory/0203361A20261022W005',
+    'and says which catalogue it is, with that car\'s own link');
+  const china = await matchStock(db, { vehicle_interest: 'Wuling Hongguang MINI electric' });
+  ok(china.matches.length === 1 && china.matches[0].kind === 'lhd',
+    'a China car enquiry finds the China car');
+  ok(/China port/.test(china.matches[0].priceBasis), 'and its price is labelled on the right port basis');
+  const machine = await matchStock(db, { vehicle_interest: 'Sany excavator 20 ton' });
+  ok(machine.matches.length === 1 && machine.matches[0].kind === 'machine', 'a machine enquiry still finds the machine');
+  ok(car.searched.join('+') === 'machinery+japan cars+china cars', 'the result names every catalogue it searched');
+  const none = await matchStock(db, { vehicle_interest: 'Ford Ranger Raptor' });
+  ok(none.matches.length === 0 && /No published Available stock matches/.test(none.note),
+    'a genuine miss still says so, honestly');
+  const unreadable = await matchStock(fakeDb({}, { failTable: 'site_listings' }), { vehicle_interest: 'Toyota Harrier' });
+  ok(unreadable.matches.length === 0 && /No published Available stock matches/.test(unreadable.note),
+    'a table that cannot be read is a miss with a note, not a false "no stock" claim');
+  // The deterministic reply (used when no provider is configured) names the catalogue.
+  const reply = deterministicReply({
+    lead: { name: 'Ali', vehicle_interest: 'Toyota Harrier' },
+    score: { missing: [] }, stock: car, cif: { available: false, missing: ['freight'] },
+    enquiry: { flags: [] }
+  });
+  ok(/Toyota Harrier/.test(reply) && /Japan car/.test(reply), 'the deterministic reply names the matching catalogue');
+  ok(!/matching machine in published stock/.test(reply), 'and never claims there is no stock when there is');
+}
+
+say('\n-- China cars are drafted by the agents, like the other two catalogues --');
+{
+  const china = [
+    { id: 'l1', ref: 'AR7-LHD-0001', brand: 'Wuling', model: 'Hongguang MINI EV', title: 'Wuling Hongguang MINI EV',
+      year: 2023, km: 12000, fuel: 'Electric', body: 'Hatchback', transmission: 'AT', engine: '—',
+      price_usd: 5550, published: true, images: ['/assets/machinery/doosan-dx250lca-1.webp'],
+      source: 'supplier-a', source_url: 'https://supplier.example/car/1' }
+  ];
+  const db = fakeDb({ ...agentSeed({ social: { enabled: true } }), lhd_cars: china });
+  const run = await runAgent(db, 'social', { actor: owner, env: {} });
+  ok(run.state === 'completed' && run.drafts.length === 1,
+    `a China-only catalogue drafts a post instead of skipping (${run.drafts.length})`);
+  const post = run.drafts[0];
+  ok(post.meta.selection.kind === 'lhd', 'the draft knows the stock is a China car');
+  ok(post.meta.selection.href === '/left-hand-drive?ref=AR7-LHD-0001',
+    `and links to the car's own China-cars URL (${post.meta.selection.href})`);
+  const fb = post.meta.captions.facebook;
+  ok(/China desk/.test(fb) && /left-hand drive/.test(fb), 'its copy names the China desk and the left-hand drive it is');
+  ok(!/Japan desk/.test(fb), 'a China car is never sold as a Japan car');
+  ok(/at a Chinese port/.test(post.meta.captions.instagram), 'and its FOB figure says which port basis it is on');
+  ok(post.meta.hashtags.includes('#lefthanddrive'), `China-car hashtags are their own (${post.meta.hashtags.join(' ')})`);
+  ok(!/supplier\.example/.test(JSON.stringify(post)), 'the draft never carries the supplier URL it was imported from');
+  const pool = await selectFeaturedStock(fakeDb({ lhd_cars: china }), { limit: 1 });
+  ok(pool.lhdCount === 1 && pool.items[0].kind === 'lhd', 'the selection reports the third catalogue by name');
+  // A run that drafts three posts covers all three catalogues.
+  const three = fakeDb({ ...agentSeed({ social: { enabled: true } }),
+    machinery: [{ id: 'm1', ref: 'AR7-EX-1', type: 'Excavator', brand: 'Sany', model: 'SY215C', status: 'Available',
+      published: true, price_usd: 88000, year: 2020, hours: 4200, location: 'Shanghai', origin: 'China',
+      specs: [], images: ['/assets/machinery/doosan-dx250lca-1.webp'] }],
+    site_listings: [{ id: 'c1', stock_no: 'S1', make: 'Toyota', model: 'Harrier', year: 2021, km: '40,000', fuel: 'Hybrid',
+      body: 'SUV', price: '$22,000', location: 'Aichi', status: 'In Stock', published: true,
+      image: '/assets/inventory/700054141330260802005.webp' }],
+    lhd_cars: china });
+  three.tables.ai_agents.find(a => a.agent === 'social').max_items_per_run = 3;
+  const all = await runAgent(three, 'social', { actor: owner, env: {} });
+  const kinds = all.drafts.map(d => d.meta.selection.kind).sort().join('+');
+  ok(kinds === 'lhd+machine+vehicle', `three drafts cover machine, Japan car and China car (${kinds})`);
 }
 
 say('\n-- social drafts carry per-channel text and never claim to be posted --');

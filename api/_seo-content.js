@@ -39,13 +39,36 @@ export function aiProviderStatus(env = process.env) {
       : 'Gemini free tier. This code never enables billing and never falls back to a paid provider.'
   };
 }
+// Markets in the destination list that drive on the right, i.e. register
+// LEFT-hand-drive cars. The China cars catalogue is LHD, so these are the only
+// destinations where it is an honest recommendation — pitching an LHD Wuling to
+// a Kenyan or Pakistani buyer (both left-hand traffic) would be a wrong answer,
+// not a keyword. Listed explicitly rather than inferred so the claim is auditable.
+const LHD_MARKETS = ['UAE', 'Oman', 'Qatar', 'DR Congo', 'Mongolia', 'USA'];
+
 export function keywordIdeas() {
   return DEST.flatMap(d => [
     {query: `import used cars from Japan to ${d[0]}`, target: destinationHref(d[0]), intent: 'import guide'},
     {query: `Japan to ${d[0]} car shipping documents`, target: destinationHref(d[0]), intent: 'buyer question'}
   ]).concat(['excavators','loaders','trucks','cranes'].map(type => ({
     query: `used ${type} from China for export`, target: `/machinery/${type}`, intent: 'inventory'
-  }))).map(row => ({...row, source: 'catalogue-derived idea', volume: null}));
+  })))
+    // 2026-12-12: the idea list covered the Japan catalogue and the machinery
+    // desk but never the China cars catalogue, so the SEO agent could not file a
+    // single brief for a third of the business. Three standing ideas plus one per
+    // LHD market — bounded, and aimed at the questions this catalogue actually
+    // answers (FOB basis, LHD vs RHD, verifying a car you have not seen).
+    .concat([
+      {query: 'left-hand-drive cars from China for export, FOB price basis', target: '/left-hand-drive', intent: 'inventory'},
+      {query: 'left-hand drive vs right-hand drive which countries import which', target: '/left-hand-drive', intent: 'buyer question'},
+      {query: 'how to verify a China-sourced car before paying for it', target: '/left-hand-drive', intent: 'buyer question'}
+    ])
+    .concat(LHD_MARKETS.map(market => ({
+      query: `import left-hand-drive cars from China to ${market}`,
+      target: '/left-hand-drive',
+      intent: 'import guide'
+    })))
+    .map(row => ({...row, source: 'catalogue-derived idea', volume: null}));
 }
 export function safeDraftSeo(input = {}) {
   const body = text(input.body);

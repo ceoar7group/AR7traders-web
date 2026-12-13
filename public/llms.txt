@@ -1,6 +1,6 @@
 # AR7 Traders
 
-> AR7 Traders is a Japanese vehicle exporter based in Tokyo that sources cars from Japanese auctions and dealer stock, inspects them, translates auction sheets, and ships them worldwide — including to Pakistan, the UAE, Kenya, Tanzania and the UK — at one clear price to the buyer's port.
+> AR7 Traders is a vehicle and machinery exporter with three catalogues: Japanese cars sourced from auctions and dealer stock, left-hand-drive cars from China, and construction machinery sourced to order from vetted Chinese suppliers. Every unit is inspected and photographed before payment, documented for export, and shipped worldwide — including to Pakistan, the UAE, Kenya, Tanzania and the UK — at one clear price to the buyer's port.
 
 ## What AR7 Traders does
 
@@ -14,6 +14,8 @@
 
 - [Home](https://ar7traders.com/) — overview of the service
 - [Live vehicle inventory](https://ar7traders.com/inventory) — verified Japanese vehicles ready for export
+- [China cars (left-hand drive)](https://ar7traders.com/left-hand-drive) — left-hand-drive stock sourced from China, quoted FOB at a Chinese port
+- [Construction machinery](https://ar7traders.com/machinery) — excavators, loaders, tipper trucks and cranes sourced to order from China
 - [Auction access](https://ar7traders.com/auction) — how bidding at Japanese auctions works with AR7
 - [Export services](https://ar7traders.com/services) — inspection, documents, shipping
 - [Shipping & logistics](https://ar7traders.com/shipping) — RoRo vs container, documents, insurance
@@ -60,12 +62,24 @@ Full guide: https://ar7traders.com/howbuy
 - Model pages follow the same pattern, e.g. https://ar7traders.com/cars/toyota/land-cruiser
 - Complete, live list: https://ar7traders.com/api/sitemap-vehicles.xml
 
+## China cars (left-hand drive)
+
+- Catalogue: https://ar7traders.com/left-hand-drive — left-hand-drive cars for export from China
+- Steering: every car on this catalogue is left-hand drive; the Japan catalogue is right-hand drive
+- Price basis: **FOB at a Chinese port**. The landed-cost estimator on each car page adds sea freight to the chosen port, export documents and marine insurance as a planning estimate; the written quotation fixes the number.
+- Process: confirm the car and the port → condition photographs, specification sheet and any inspection notes are sent → written proforma invoice → export licensing, loading RoRo or container → Bill of Lading, commercial invoice, packing list and certificate of origin couriered ahead of arrival.
+- Nothing is payable before the buyer has seen the walkaround; third-party inspection before payment is available on request.
+- Stock moves quickly: the catalogue is what can be quoted today, not a fixed inventory, and a car that sells is unpublished rather than left on the page.
+
 ## Machinery & equipment
 - Construction machinery for export: excavators, wheel loaders, tipper trucks and cranes — https://ar7traders.com/machinery
 - Excavators: https://ar7traders.com/machinery/excavators
 - Wheel loaders: https://ar7traders.com/machinery/loaders
 - Tipper trucks: https://ar7traders.com/machinery/trucks
 - Cranes: https://ar7traders.com/machinery/cranes
+- Machinery is **sourced to order** from vetted Chinese suppliers; the catalogue is what can be quoted this month, not stock held in a yard
+- Price basis: **indicative FOB**, confirmed in the written quotation. Freight and CIF for a machine depend on its dimensions and the sailing, so they are quoted on request per unit rather than printed as an estimate
+- Condition evidence before payment: hour-meter close-up, cold-start video and a full walkaround of the exact unit; third-party inspection (mechanical report or load test) available on request
 - Full machinery catalogue sitemap: https://ar7traders.com/api/sitemap-machinery.xml
 
 ## Key shipping destinations (27 markets)

@@ -489,7 +489,9 @@ function runBrief() {
 // ---------------------------------------------------------------------------
 async function runLive() {
   const base = opt('base') || process.env.AR7_SITE_URL || 'https://ar7traders.com';
-  const targets = [`${base}/`, `${base}/inventory`, `${base}/machinery`, `${base}/machinery/excavators`, `${base}/cars/toyota`, `${base}/sitemap.xml`, `${base}/robots.txt`, `${base}/llms.txt`];
+  // 2026-12-12: the China cars catalogue is a public, indexed page too — the live
+  // audit covers all three catalogues now, not two of them.
+  const targets = [`${base}/`, `${base}/inventory`, `${base}/left-hand-drive`, `${base}/machinery`, `${base}/machinery/excavators`, `${base}/cars/toyota`, `${base}/sitemap.xml`, `${base}/robots.txt`, `${base}/llms.txt`];
   console.log(`Auditing the live site at ${base}\n`);
   for (const url of targets) {
     try {

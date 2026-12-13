@@ -417,7 +417,9 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
   // guides (East/Southern Africa, Caribbean, Pacific, South Asia, Gulf,
   // RHD Europe, Mongolia) — 49 → 68.
   // 2026-12-12: /japan-cars (the Japan car desk's own public page) — 68 → 69.
-  ok(locs.length === 69, `sitemap lists 69 URLs (found ${locs.length})`);
+  // 2026-12-12: /left-hand-drive (the China cars catalogue) was never in the
+  // sitemap at all — 69 → 70. It is one URL: an open car is a ?ref= on it.
+  ok(locs.length === 70, `sitemap lists 70 URLs (found ${locs.length})`);
   ok(locs.includes('https://ar7traders.com/japan-cars'), 'the Japan cars page is in the sitemap');
   ok(locs.filter(u => u === 'https://ar7traders.com/japan-cars').length === 1,
     'and it is listed exactly once');
@@ -445,9 +447,13 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
     ok(!locs.some(l => l.includes(staff)), `sitemap has no staff route ${staff}`);
   }
   const { PAGES } = await import('../src/routing.js');
+  // /left-hand-drive is spelled the way a buyer says it, but its page id is
+  // 'lhd'; map the path back to the id before asking PAGES about it.
+  const PATH_TO_PAGE = { 'left-hand-drive': 'lhd' };
   for (const l of locs) {
-    const p = new URL(l).pathname.replace(/^\//, '').split('/')[0] || 'home';
-    ok(PAGES.has(p), `sitemap path /${p} is a real route`);
+    const segment = new URL(l).pathname.replace(/^\//, '').split('/')[0] || 'home';
+    const p = PATH_TO_PAGE[segment] || segment;
+    ok(PAGES.has(p), `sitemap path /${segment} is a real route`);
   }
   // Every indexable public page in PAGE_SEO that the sitemap can represent is
   // present (vehicle detail URLs are dynamic and intentionally excluded).
