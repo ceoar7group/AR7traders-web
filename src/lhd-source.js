@@ -692,8 +692,24 @@ export function toPublicLhd(row) {
     image: images[0],
     location: 'China',
     availability: 'Available',
-    summary: sanitiseLhdText(row.summary || '', { max: 400 })
+    summary: sanitiseLhdText(row.summary || '', { max: 400 }),
+    // 2026-12-12 (owner: the China cars catalogue should show "newly listed
+    // cars first", as the all-inventory page does): the catalogue can only
+    // order by listing date if it is TOLD the date. `created_at` is the row's
+    // own arrival stamp — it says nothing about the source, and the desk's
+    // scrape timestamps stay out of the public payload.
+    listed_at: listedStampOf(row)
   };
+}
+
+/** The row's own listing date as an ISO string, or null when it has none. */
+function listedStampOf(row) {
+  for (const value of [row.created_at, row.listed_at, row.first_seen_at]) {
+    if (value == null || value === '') continue;
+    const ms = typeof value === 'number' ? value : Date.parse(String(value));
+    if (Number.isFinite(ms) && ms > 0) return new Date(ms).toISOString();
+  }
+  return null;
 }
 
 /** Everything the app must never publish, for the test that proves it cannot. */

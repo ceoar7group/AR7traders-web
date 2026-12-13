@@ -45,6 +45,14 @@ import './lhd-motion.css';
 // The same full-screen viewer Japan cars and machinery use (2026-12-12: one
 // zoom behaviour across the whole site).
 import { PhotoViewer } from './photo-viewer.jsx';
+// 2026-12-12 (owner: "it needs the same rules as of all inventory to show newly
+// listed cars first and also the pages once there are many cars so also the
+// option of number of cars per page"): the China cars catalogue now uses the
+// inventory's own order, pager and per-page choice rather than its own idea of
+// both. `compareNewestListed` is the same function the inventory sorts with, so
+// "newest listed" means the same thing on every catalogue.
+import { compareNewestListed, compareOldestListed, hasListingDates } from './listing-order.js';
+import { Pager, PER_PAGE_CHOICES, readPerPage, writePerPage, pageSlice } from './pager.jsx';
 
 /** Fetch the published LHD catalogue. Empty on failure — never a broken page. */
 async function loadLhdCars() {
@@ -169,8 +177,36 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
   const [at, setAt] = useState(0);
   const [paused, setPaused] = useState(false);
   const count = slides.length;
+  // 2026-12-12: the inventory hero can be dragged and driven by the keyboard
+  // (main.jsx dragDown/dragUp, and the arrows listen on the stage). This stage
+  // only had arrows and dots, so a phone — where the header *is* the first
+  // thing a buyer meets — could not swipe it. Same interaction as inventory.
+  const dragRef = useRef(null);
+  const swipedRef = useRef(false);
   const active = count ? slides[Math.min(at, count - 1)] : null;
   const step = by => setAt(i => (i + by + count) % count);
+  const onPointerDown = e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragRef.current = { x: e.clientX };
+  };
+  const onPointerUp = e => {
+    const start = dragRef.current;
+    dragRef.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    if (Math.abs(dx) > 40) { swipedRef.current = true; step(dx < 0 ? 1 : -1); }
+  };
+  // A real drag must never also open the car underneath it.
+  const onClickCapture = e => {
+    if (!swipedRef.current) return;
+    swipedRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const onKeyDown = e => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  };
 
   useEffect(() => { if (at > count - 1) setAt(0); }, [count, at]);
 
@@ -203,11 +239,20 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
   }
   return (
     <div
-      className="lhd-stage"
+      className={'lhd-stage' + (count > 1 ? ' is-draggable' : '')}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => { dragRef.current = null; }}
+      onClickCapture={onClickCapture}
+      onKeyDown={onKeyDown}
+      role="group"
+      aria-roledescription="carousel"
+      aria-label={`${count} China cars in stock`}
+      style={{ touchAction: 'pan-y' }}
     >
       {slides.map((car, i) => {
         let off = (i - at + count) % count;
@@ -227,7 +272,11 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
               zIndex: 10 - far,
               '--slide-dim': far ? Math.min(far * 0.3, 0.55) : 0,
               pointerEvents: far > 1 ? 'none' : 'auto',
-              transition: far > 1 ? 'none' : undefined
+              transition: far > 1 ? 'none' : undefined,
+              // A slide that cannot be seen must not keep a compositor layer
+              // alive; the ones that can are promoted up front, as inventory's
+              // are (2026-12-12).
+              willChange: far > 1 ? 'auto' : 'transform, opacity'
             }}
             onClick={() => (off === 0 ? onOpen(car) : setAt(i))}
             tabIndex={far > 1 ? -1 : 0}
@@ -238,8 +287,14 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
               src={photosOf(car)[0]}
               alt={off === 0 ? nameOf(car) : ''}
               width="820" height="550"
-              loading={i === 0 ? 'eager' : 'lazy'}
+              /* The neighbours peek during the first transition, so the two
+                 slides either side of the active one load eagerly — a slide
+                 that arrives as an empty card is the other reason the China
+                 header felt less smooth than inventory's (2026-12-12). */
+              loading={far <= 1 ? 'eager' : 'lazy'}
+              fetchPriority={off === 0 ? 'high' : far <= 1 ? 'auto' : 'low'}
               decoding="async"
+              draggable="false"
             />
             <span className="lhd-slide-cap">
               <span className="lhd-stage-ref">{car.ref}</span>
@@ -659,7 +714,12 @@ export function LhdPage({ navigate, openAuction, openChat }) {
   const [fuel, setFuel] = useState('all');
   const [budget, setBudget] = useState('all');
   const [yearFrom, setYearFrom] = useState('all');
-  const [sort, setSort] = useState('price_asc');
+  // Newest listed first, exactly as the all-inventory page opens (owner,
+  // 2026-12-12). Price-ascending used to be the default here, which put a
+  // 2019 unit that had just arrived below a 2024 car listed last year.
+  const [sort, setSort] = useState('Newest listed');
+  const [perPage, setPerPage] = useState(() => readPerPage('ar7-lhd-pp'));
+  const [pageNo, setPageNo] = useState(1);
   const [layout, setLayout] = useState('grid');
   const [openRef, setOpenRef] = useState(refFromLocation);
   const [compare, setCompare] = useState([]);
@@ -751,18 +811,48 @@ export function LhdPage({ navigate, openAuction, openChat }) {
   }, [state.cars, query, body, fuel, budget, yearFrom, onlySaved, saved, budgets]);
 
   const cars = useMemo(() => {
-    const dir = sort === 'price_desc' ? -1 : 1;
     const list = filtered.slice();
-    if (sort === 'year_desc') return list.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
-    if (sort === 'km_asc') return list.sort((a, b) => (Number(a.km) || Infinity) - (Number(b.km) || Infinity));
-    return list.sort((a, b) => {
-      const ap = Number(a.price_usd) || Infinity;
-      const bp = Number(b.price_usd) || Infinity;
-      if (ap !== bp) return (ap - bp) * dir;
-      return (Number(b.year) || 0) - (Number(a.year) || 0);
-    });
+    const price = c => { const n = Number(c.price_usd); return Number.isFinite(n) && n > 0 ? n : Infinity; };
+    const km = c => { const n = Number(c.km); return Number.isFinite(n) && n > 0 ? n : Infinity; };
+    const year = c => Number(c.year) || 0;
+    switch (sort) {
+      // The same nine choices as the all-inventory sort, in the same order and
+      // with the same meaning — "Newest listed" is a listing date, never a
+      // model year (src/listing-order.js explains why that distinction matters).
+      case 'Newest listed':
+      case 'Newest first': return list.sort(compareNewestListed);
+      case 'Oldest listed': return list.sort(compareOldestListed);
+      case 'Price: high to low': return list.sort((a, b) => price(b) - price(a));
+      case 'Mileage: low to high': return list.sort((a, b) => km(a) - km(b));
+      case 'Mileage: high to low': return list.sort((a, b) => km(b) - km(a));
+      case 'Year: newest first':
+      case 'year_desc': return list.sort((a, b) => year(b) - year(a));
+      case 'Year: oldest first': return list.sort((a, b) => year(a) - year(b));
+      case 'Price: low to high':
+      case 'price_asc':
+      default: return list.sort((a, b) => {
+        if (price(a) !== price(b)) return price(a) - price(b);
+        return compareNewestListed(a, b);
+      });
+    }
   }, [filtered, sort]);
 
+  // Pagination, the inventory's own rules: the chooser persists, changing a
+  // filter or the sort returns to page one, and an emptied shelf never leaves
+  // the visitor on page four of one.
+  const paged = useMemo(() => pageSlice(cars, pageNo, perPage), [cars, pageNo, perPage]);
+  const pageCars = paged.items;
+  useEffect(() => { setPageNo(1); }, [query, body, fuel, budget, yearFrom, onlySaved, sort, perPage]);
+  const setPp = v => { setPerPage(v); writePerPage('ar7-lhd-pp', v); };
+  const goPage = v => {
+    setPageNo(v);
+    try { document.getElementById('lhd-stock')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* no DOM */ }
+  };
+
+  // The header stage shows the newest LISTED cars, in listing order, whatever
+  // the catalogue below is currently filtered or sorted to — the same rule the
+  // grid opens with (2026-12-12).
+  const heroCars = useMemo(() => state.cars.slice().sort(compareNewestListed), [state.cars]);
   const openCar = cars.find(c => c.ref === openRef) || state.cars.find(c => c.ref === openRef) || null;
   const compareCars = compare.map(ref => state.cars.find(c => c.ref === ref)).filter(Boolean);
   const cheapest = state.cars.reduce((min, c) => (Number(c.price_usd) > 0 && (!min || Number(c.price_usd) < min) ? Number(c.price_usd) : min), null);
@@ -882,7 +972,7 @@ export function LhdPage({ navigate, openAuction, openChat }) {
             </dl>
           </div>
           <HeroStage
-            cars={state.cars}
+            cars={heroCars}
             currency={currency}
             convert={convert}
             loading={state.loading}
@@ -929,6 +1019,9 @@ export function LhdPage({ navigate, openAuction, openChat }) {
 
         <div className="results-line lhd-results">
           <span><b>{cars.length}</b> of {state.cars.length} car{state.cars.length === 1 ? '' : 's'}{state.loading ? ' · loading…' : ''}</span>
+          {sort === 'Newest listed' && cars.length > 0 && (
+            <em className="sort-hint">{hasListingDates(cars) ? 'Newest listings first' : 'Newest additions first'}</em>
+          )}
           {activeFilters.length > 0 && (
             <div className="lhd-active-filters">
               {activeFilters.map(f => (
@@ -938,14 +1031,29 @@ export function LhdPage({ navigate, openAuction, openChat }) {
             </div>
           )}
           <div className="lhd-results-right">
+            {/* 2026-12-12: the sort list is the all-inventory list. "Newest
+                listed" leads because that is the default, and a hint beside the
+                count says which order it actually produced — listing dates when
+                the records carry them, reference order when they do not. */}
             <label className="lhd-sort">
               <span>Sort</span>
               <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort by">
-                <option value="price_asc">Price: low → high</option>
-                <option value="price_desc">Price: high → low</option>
-                <option value="year_desc">Newest first</option>
-                <option value="km_asc">Lowest mileage</option>
+                <option value="Newest listed">Newest listed first</option>
+                <option value="Oldest listed">Oldest listed first</option>
+                <option value="Price: low to high">Price: low to high</option>
+                <option value="Price: high to low">Price: high to low</option>
+                <option value="Mileage: low to high">Mileage: low to high</option>
+                <option value="Mileage: high to low">Mileage: high to low</option>
+                <option value="Year: newest first">Model year: newest first</option>
+                <option value="Year: oldest first">Model year: oldest first</option>
               </select>
+            </label>
+            <label className="lhd-sort pp-select">
+              <span>Show</span>
+              <select value={perPage} onChange={e => setPp(Number(e.target.value))} aria-label="Cars per page">
+                {PER_PAGE_CHOICES.map(v => <option key={v} value={v}>{v}</option>)}
+              </select>
+              <span className="pp-tail">per page{paged.total > 1 ? ` · page ${paged.page} of ${paged.total}` : ''}</span>
             </label>
             <div className="view-toggle" role="group" aria-label="Layout">
               <button type="button" aria-pressed={layout === 'grid'} aria-label="Grid view" onClick={() => setLayout('grid')}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /></svg></button>
@@ -990,7 +1098,7 @@ export function LhdPage({ navigate, openAuction, openChat }) {
           </div>
         ) : (
           <div className={'car-grid full-grid' + (layout === 'list' ? ' list-view lhd-list' : '')}>
-            {cars.map(car => (
+            {pageCars.map(car => (
               <LhdCard
                 key={car.ref}
                 car={car}
@@ -1007,6 +1115,9 @@ export function LhdPage({ navigate, openAuction, openChat }) {
               />
             ))}
           </div>
+        )}
+        {!state.loading && cars.length > 0 && (
+          <Pager page={paged.page} total={paged.total} onGo={goPage} label="China cars pages" />
         )}
       </section>
 
