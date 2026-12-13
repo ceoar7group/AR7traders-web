@@ -17,7 +17,7 @@
 // the list price, reduced price and saving for this reference alone.
 import React, {useEffect, useMemo, useState} from 'react';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, BadgePercent, Camera, Check, ClipboardCheck, Container, Gauge,
+  ArrowLeft, ArrowRight, BadgeCheck, BadgePercent, Bookmark, Camera, Check, ClipboardCheck, Container, Gauge,
   Images, LayoutGrid, LayoutList, MapPin, MessageCircle, PackageCheck, Search, Settings2, Share2, Ship,
   ShieldCheck, Sparkles, Truck, Wrench, X
 } from 'lucide-react';
@@ -116,6 +116,7 @@ const usageOf = m => {
  * options everywhere.
  */
 const SAVED_MACHINES_KEY = 'ar7-saved-machines';
+const SAVED_MACHINES_EVENT = 'ar7:saved-machines';
 const readSavedMachines = () => {
   try {
     const list = JSON.parse(localStorage.getItem(SAVED_MACHINES_KEY) || '[]');
@@ -127,9 +128,28 @@ function useSavedMachines() {
   const toggle = ref => setSaved(prev => {
     const next = prev.includes(ref) ? prev.filter(x => x !== ref) : [...prev, ref];
     try { localStorage.setItem(SAVED_MACHINES_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    // The catalogue and the machine page mount this hook separately; the event
+    // keeps the "Saved" filter in step with a Save pressed on the detail page.
+    try { window.dispatchEvent(new Event(SAVED_MACHINES_EVENT)); } catch { /* SSR */ }
     return next;
   });
   return [saved, toggle];
+}
+
+/** Read-only view of the saved list, so the catalogue can filter by it. */
+function useSavedMachineRefs() {
+  const [saved, setSaved] = useState(readSavedMachines);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sync = () => setSaved(readSavedMachines());
+    window.addEventListener(SAVED_MACHINES_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(SAVED_MACHINES_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+  return saved;
 }
 
 function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
@@ -461,6 +481,15 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   // the one a buyer has not seen yet, so it leads the catalogue; "Featured"
   // (the hand-set order) is still in the dropdown.
   const [sort, setSort] = useState('Newest listed');
+  // A machine can be saved from its own page; without this the action was a
+  // dead end (the cars have a saved list, machinery had nothing to look at).
+  const savedRefs = useSavedMachineRefs();
+  const [savedOnly, setSavedOnly] = useState(false);
+  // Un-saving the last machine (or another tab clearing the list) must not
+  // leave the catalogue filtered to nothing with a pressed pill to explain it.
+  useEffect(() => {
+    if (savedOnly && savedRefs.length === 0) setSavedOnly(false);
+  }, [savedOnly, savedRefs.length]);
   const [mchView, setMchView] = useState(() => {
     try { return localStorage.getItem('ar7-mch-view') === 'list' ? 'list' : 'grid'; }
     catch { return 'grid'; }
@@ -485,6 +514,7 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
     if (lo != null) out = out.filter(m => listPriceUSD(m) >= lo);
     if (hi != null) out = out.filter(m => listPriceUSD(m) <= hi);
     if (yearFrom !== 'Any') out = out.filter(m => (machineYear(m) || 0) >= Number(yearFrom));
+    if (savedOnly) out = out.filter(m => savedRefs.includes(m.ref));
     const by = {
       'Newest listed': compareNewestListed,
       'Oldest listed': compareOldestListed,
@@ -495,7 +525,7 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
       'Lowest hours': (a, b) => (machineHours(a) || 0) - (machineHours(b) || 0)
     }[sort];
     return by ? [...out].sort(by) : out;
-  }, [type, make, band, yearFrom, sort, lo, hi]);
+  }, [type, make, band, yearFrom, sort, lo, hi, savedOnly, savedRefs]);
   const counts = MACHINE_TYPES.map(t => [t, MACHINES.filter(m => m.type === t).length]);
   const filtersOn = make !== 'All' || band !== 'Any' || yearFrom !== 'Any';
   const typeHref = slug => '/machinery/' + String(slug).toLowerCase();
@@ -591,6 +621,16 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
               {['Newest listed', 'Oldest listed', 'Featured', 'FOB price: low to high', 'FOB price: high to low', 'Model year: newest first', 'Lowest hours'].map(x => <option key={x}>{x}</option>)}
             </select>
           </label>
+          {savedRefs.length > 0 && (
+            <button
+              className={'mch-saved-toggle' + (savedOnly ? ' active' : '')}
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={() => setSavedOnly(v => !v)}
+            >
+              <Bookmark size={13} /> Saved <i>{savedRefs.length}</i>
+            </button>
+          )}
           {filtersOn && <button className="mch-clear" type="button" onClick={() => { setMake('All'); setBand('Any'); setYearFrom('Any'); }}>Clear filters</button>}
           <span className="mch-count-group">
             <span className="mch-count"><b>{list.length}</b> {list.length === 1 ? 'machine' : 'machines'} match</span>
@@ -608,9 +648,13 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
       </div>
       {list.length === 0 && (
         <div className="mch-empty">
-          <b>No machine matches those filters.</b>
-          <p>The catalogue is what we can source this month, not everything we can get. Tell us the model and we will find the unit — used stock moves faster than any listing.</p>
-          <button className="primary" type="button" onClick={openAuction}>Request a machine</button>
+          <b>{savedOnly ? 'No saved machines yet.' : 'No machine matches those filters.'}</b>
+          <p>{savedOnly
+            ? 'Save a machine from its own page and it waits here — on this device, with no account needed.'
+            : 'The catalogue is what we can source this month, not everything we can get. Tell us the model and we will find the unit — used stock moves faster than any listing.'}</p>
+          {savedOnly
+            ? <button className="primary" type="button" onClick={() => setSavedOnly(false)}>Show every machine</button>
+            : <button className="primary" type="button" onClick={openAuction}>Request a machine</button>}
         </div>
       )}
 

@@ -164,7 +164,9 @@
 .photo-viewer-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 @media (max-width: 720px) {
-  .photo-viewer-stage { gap: 8px; padding: 10px 10px 12px; }
+  /* The filmstrip sits on the home-bar line on a phone: add the safe-area
+     inset so the last thumbnail is never under the OS gesture area. */
+  .photo-viewer-stage { gap: 8px; padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px)); }
   .photo-viewer-arrow { width: 36px; height: 36px; }
   .photo-viewer-arrow.prev { inset-inline-start: 2px; }
   .photo-viewer-arrow.next { inset-inline-end: 2px; }

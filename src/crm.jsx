@@ -5209,12 +5209,38 @@ export function VehicleGalleryModal({ row, onClose, onManagePhotos }) {
   // URL, so the modal can never receive an object where an <img src> belongs.
   const photos = useMemo(() => galleryPhotos(row), [row]);
   const [activeIdx, setActiveIdx] = useState(0);
+  const panelRef = useRef(null);
+  const closeRef = useRef(null);
+  const restoreRef = useRef(null);
+
+  // 2026-12-12: the gallery is a dialog, not a decorated div — focus moves into
+  // it, Tab stays inside it, Escape closes it and focus returns to the row
+  // action that opened it. The public viewer follows the same contract, so a
+  // keyboard operator's muscle memory works in both places.
+  useEffect(() => {
+    restoreRef.current = document.activeElement;
+    closeRef.current?.focus();
+    const root = document.documentElement;
+    root.style.overflow = 'hidden';
+    return () => {
+      root.style.overflow = '';
+      const back = restoreRef.current;
+      if (back && document.contains(back)) { try { back.focus(); } catch { /* element gone */ } }
+    };
+  }, []);
 
   useEffect(() => {
     const handleKey = e => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') { onClose(); return; }
       if (e.key === 'ArrowLeft') setActiveIdx(i => (i - 1 + photos.length) % photos.length);
       if (e.key === 'ArrowRight') setActiveIdx(i => (i + 1) % photos.length);
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusables = panelRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
@@ -5224,11 +5250,18 @@ export function VehicleGalleryModal({ row, onClose, onManagePhotos }) {
 
   return (
     <div className="crm-modal-bg crm-lightbox-bg" onClick={onClose}>
-      <div className="crm-lightbox" onClick={e => e.stopPropagation()}>
+      <div
+        className="crm-lightbox"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${row.year || ''} ${row.make || ''} ${row.model || row.stock_no || 'Vehicle'} — photo gallery`}
+        onClick={e => e.stopPropagation()}
+      >
         <header className="lightbox-head">
           <div>
             <b>{row.year || ''} {row.make || ''} {row.model || row.stock_no || 'Vehicle Gallery'}</b>
-            <small>Stock #{row.stock_no || '—'} · Photo {activeIdx + 1} of {photos.length || 1}</small>
+            <small aria-live="polite">Stock #{row.stock_no || '—'} · Photo {activeIdx + 1} of {photos.length || 1}</small>
           </div>
           <div className="lightbox-head-btns">
             {onManagePhotos && (
@@ -5236,7 +5269,7 @@ export function VehicleGalleryModal({ row, onClose, onManagePhotos }) {
                 <Camera size={14} /> Manage Photos
               </button>
             )}
-            <button type="button" className="btn-lightbox-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+            <button type="button" className="btn-lightbox-close" ref={closeRef} onClick={onClose} aria-label="Close the photo gallery"><X size={18} /></button>
           </div>
         </header>
 
@@ -5257,7 +5290,14 @@ export function VehicleGalleryModal({ row, onClose, onManagePhotos }) {
         {photos.length > 1 && (
           <div className="lightbox-thumbs">
             {photos.map((src, i) => (
-              <button key={src + i} className={`lb-thumb ${i === activeIdx ? 'active' : ''}`} onClick={() => setActiveIdx(i)} type="button">
+              <button
+                key={src + i}
+                className={`lb-thumb ${i === activeIdx ? 'active' : ''}`}
+                onClick={() => setActiveIdx(i)}
+                type="button"
+                aria-label={`Show photo ${i + 1} of ${photos.length}${i === 0 ? ' (cover)' : ''}`}
+                aria-current={i === activeIdx ? 'true' : undefined}
+              >
                 <img width="164" height="110" src={src} alt="" onError={imgFallback}  loading="lazy" decoding="async"/>
                 {i === 0 && <span className="lb-cover-star">★</span>}
               </button>

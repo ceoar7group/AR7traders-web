@@ -341,4 +341,48 @@ const demoTags = (main.match(/card-demo/g) || []).length;
 assert.ok(demoTags === 0,
   `the facts cards must not carry the "sample" tag any more (found ${demoTags})`);
 
+// ---------------------------------------------------------------------------
+// 2026-12-12 (owner: "optimisation for all screen sizes, especially mobile,
+// tablet, laptop"). The three catalogues and the new shared surfaces get the
+// same treatment the header and hero already have: the collapse points are
+// pinned here, so a new two-column grid cannot ship without one.
+// ---------------------------------------------------------------------------
+const lhdCss = read('../src/lhd.css');
+const machineryCss = read('../src/machinery.css');
+
+// The hero copy and the slide stack must never share a stacking context: the
+// copy sits above, the stage below, and the stage's own throw is relative (%)
+// so it shrinks with the slide instead of pushing it over the text.
+assert.match(lhdCss, /\.lhd-hero-grid \{[^}]*grid-template-columns: minmax\(0, ?1\.08fr\) minmax\(0, ?0\.92fr\)/);
+assert.match(lhdCss, /\.lhd-hero-copy \{[^}]*z-index: 2/);
+assert.match(lhdCss, /\.lhd-stage \{[^}]*z-index: 1/);
+assert.match(read('../src/lhd.jsx'), /translateX\(\$\{off \* 26\}%\)/);
+
+// The full-screen viewer works from a 360 px phone to a desktop: dynamic
+// viewport units (not vh, which the iOS toolbar lies about), safe-area padding,
+// and a small-screen type/thumbnail step.
+const viewerCss = read('../src/photo-viewer.css');
+assert.match(viewerCss, /max-height: 100dvh/);
+assert.match(viewerCss, /env\(safe-area-inset-bottom/);
+assert.match(viewerCss, /@media \(max-width: 720px\)/);
+assert.ok(/inset-inline-(start|end)/.test(viewerCss), 'the viewer places its arrows logically, for RTL');
+
+// The phone action bar exists ONLY on a phone. If the media query wrapper is
+// lost, a fixed bar covers the desktop footer.
+const detailCssText = read('../src/detail-v2.css');
+const dmcBase = detailCssText.slice(detailCssText.indexOf('.detail-mobile-cta {'));
+assert.match(dmcBase.slice(0, 200), /display: none/,
+  'the phone action bar is display:none until its mobile media query turns it on');
+assert.match(detailCssText, /body:has\(\.detail-mobile-cta\) \{\s*padding-bottom:/,
+  'and the page keeps itself clear of it');
+
+// Both new detail pages collapse to one column on a tablet/phone.
+assert.match(machineryCss, /@media \(max-width:900px\)\{[\s\S]{0,120}\.mch-detail\{grid-template-columns:1fr/);
+assert.match(lhdCss, /@media \(max-width: 1020px\) \{[\s\S]{0,400}?\.lhd-hero-grid \{ grid-template-columns: minmax\(0, 1fr\)/,
+  'the China cars hero drops to one column on a tablet, so the slide stack goes under the copy');
+
+// The CRM machinery/goods table scrolls inside its own wrapper instead of
+// making the whole dashboard wider than the screen.
+assert.match(crmCss, /@media ?\(max-width: ?900px\)[\s\S]{0,200}crm-table-wrap/);
+
 console.log('Responsive layout, hero viewport contracts and first-paint checks passed.');

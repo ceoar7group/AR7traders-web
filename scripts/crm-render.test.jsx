@@ -78,7 +78,7 @@ setGlobal('fetch', (url, options = {}) => {
 const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { default: CrmApp, MachineryImportPanel, uniqueCarCount, WaDeskView } = await import('../src/crm.jsx');
+const { default: CrmApp, MachineryImportPanel, uniqueCarCount, WaDeskView, VehicleGalleryModal } = await import('../src/crm.jsx');
 const { vehicleShareMessage } = await import('../src/vehicle-actions.jsx');
 const { machineShareMessage, machineUsdLabel } = await import('../src/machinery-data.js');
 
@@ -860,6 +860,44 @@ say('\nWhatsApp desk stock link');
 
   await act(async () => { desk.unmount(); });
   host.remove();
+}
+
+// ---- the photo gallery is a dialog, and it survives object-shaped photos -----
+// 2026-12-12: machinery rows store {src, rights}. The gallery used to hand those
+// objects to <img src>, so a machine's photographs came out broken; and the
+// modal was a decorated <div> with no dialog semantics. Both are pinned here.
+{
+  const galleryHost = document.createElement('div');
+  document.body.appendChild(galleryHost);
+  const gRoot = createRoot(galleryHost);
+  let closed = 0;
+  await act(async () => {
+    gRoot.render(React.createElement(VehicleGalleryModal, {
+      row: {
+        stock_no: 'AR7-MC-001', make: 'Doosan', model: 'DX300LC-9C', year: 2019,
+        images: [{ src: '/assets/machinery/doosan-dx300lc-1.webp', rights: 'owned' },
+                 { src: '/assets/machinery/doosan-dx300lc-2.webp', rights: 'owned' }]
+      },
+      onClose: () => { closed++; }
+    }));
+  });
+  const dialog = galleryHost.querySelector('.crm-lightbox');
+  ok(dialog?.getAttribute('role') === 'dialog', 'the CRM photo gallery is a dialog');
+  ok(dialog?.getAttribute('aria-modal') === 'true', 'and modal, so the page behind it is inert to a screen reader');
+  ok(/photo gallery/i.test(dialog?.getAttribute('aria-label') || ''), 'its accessible name says what it is');
+  const srcs = [...galleryHost.querySelectorAll('.lightbox-main img, .lb-thumb img')].map(i => i.getAttribute('src'));
+  ok(srcs.length > 0 && srcs.every(src => src && !/object Object/.test(src)),
+    `machinery photo objects render as URLs, not "[object Object]" (${srcs[0]})`);
+  const thumb = galleryHost.querySelector('.lb-thumb');
+  ok(!!thumb?.getAttribute('aria-label'), 'each thumbnail names the shot it opens');
+  ok(thumb?.getAttribute('aria-current') === 'true', 'and the active one is marked current');
+  await act(async () => {
+    window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  ok(closed === 1, 'Escape closes it, exactly once');
+  await act(async () => { gRoot.unmount(); });
+  galleryHost.remove();
+  ok(document.documentElement.style.overflow === '', 'and the page scroll lock is released');
 }
 
 // ---- React logged nothing ---------------------------------------------------
