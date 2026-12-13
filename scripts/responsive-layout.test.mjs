@@ -367,6 +367,28 @@ assert.match(viewerCss, /env\(safe-area-inset-bottom/);
 assert.match(viewerCss, /@media \(max-width: 720px\)/);
 assert.ok(/inset-inline-(start|end)/.test(viewerCss), 'the viewer places its arrows logically, for RTL');
 
+// 2026-12-12 (owner): "the machinery and china cars zoom view is going out of
+// frame." The photo used to be sized with `max-height: 100%` inside the
+// fractional grid track; at 1128 px wide a 4:3 photograph wanted 775 px of
+// height in a 725 px track and ran past its frame, under the filmstrip. The
+// frame now owns the box and the photograph is absolutely inset to it, so its
+// intrinsic aspect ratio can never influence layout again.
+const viewerFrame = viewerCss.slice(viewerCss.indexOf('.photo-viewer-frame {'));
+const frameRule = viewerFrame.slice(0, viewerFrame.indexOf('}'));
+assert.match(frameRule, /overflow: hidden/,
+  'the viewer frame crops rather than letting a photograph cover the filmstrip');
+const imgBlock = viewerCss.slice(viewerCss.indexOf('.photo-viewer-img {'));
+const imgRule = imgBlock.slice(0, imgBlock.indexOf('}'));
+assert.match(imgRule, /position: absolute/, 'the photograph is positioned by the frame, not by its own size');
+assert.match(imgRule, /inset: 0/, 'and inset to every edge of it');
+assert.match(imgRule, /object-fit: contain/, 'shown whole, never cropped');
+assert.match(imgRule, /width: 100%[\s\S]*height: 100%/, 'the frame sets the box');
+assert.ok(!/max-height: 100%/.test(imgRule),
+  'the fragile percentage max-height (the out-of-frame bug) is gone');
+// The filmstrip keeps its own grid row, so the photograph has no way to reach it.
+assert.match(viewerCss, /grid-template-rows: auto minmax\(0, 1fr\) auto/,
+  'bar / photograph / filmstrip stay three separate rows');
+
 // The phone action bar exists ONLY on a phone. If the media query wrapper is
 // lost, a fixed bar covers the desktop footer.
 const detailCssText = read('../src/detail-v2.css');

@@ -38,6 +38,20 @@ export function PhotoViewer({ photos = [], index = 0, onIndex, onClose, title = 
   // like a blank stage.
   useEffect(() => { setLoaded(false); }, [at, count]);
 
+  // Warm the two neighbours. A buyer on a 4G connection stepping through 12
+  // machine photographs should not watch a blank stage on every arrow; the
+  // next and previous files are fetched while the current one is being looked
+  // at. Cheap (two requests, browser-cached) and only after the viewer opens.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !count) return;
+    for (const i of [clampIndex(at + 1, count), clampIndex(at - 1, count)]) {
+      if (i === at || !photos[i]) continue;
+      const img = new window.Image();
+      img.decoding = 'async';
+      img.src = photos[i];
+    }
+  }, [at, count, photos]);
+
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     restoreRef.current = document.activeElement;
@@ -89,7 +103,13 @@ export function PhotoViewer({ photos = [], index = 0, onIndex, onClose, title = 
       aria-modal="true"
       aria-label={`${title || 'Photograph'} — ${label} ${at + 1} of ${count}`}
       onClick={onClose}
-      onTouchStart={e => { touchRef.current = e.touches[0] ? e.touches[0].clientX : null; }}
+      onTouchStart={e => {
+        // A horizontal drag that starts on the filmstrip is scrolling the
+        // filmstrip — treat it as a photo change and the buyer can never reach
+        // the ninth thumbnail on a phone.
+        const onStrip = e.target && e.target.closest && e.target.closest('.photo-viewer-strip');
+        touchRef.current = (!onStrip && e.touches[0]) ? e.touches[0].clientX : null;
+      }}
       onTouchEnd={e => {
         const start = touchRef.current;
         touchRef.current = null;
