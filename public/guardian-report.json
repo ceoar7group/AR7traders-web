@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T09:00:37.424Z",
+  "generatedAt": "2026-12-13T09:22:46.211Z",
   "summary": {
     "total": 18,
     "pass": 17,
@@ -32,7 +32,7 @@
       "area": "health",
       "name": "Sitemap has no noindex or staff URLs",
       "status": "pass",
-      "detail": "69 URL(s) in the sitemap",
+      "detail": "70 URL(s) in the sitemap",
       "fix": "Remove staff and transactional paths from public/sitemap.xml"
     },
     {
@@ -53,7 +53,7 @@
       "area": "security",
       "name": "No secrets in the client source",
       "status": "pass",
-      "detail": "108 source file(s) scanned",
+      "detail": "109 source file(s) scanned",
       "fix": "Move the value to a serverless env var (Vercel → Settings → Environment Variables)"
     },
     {
