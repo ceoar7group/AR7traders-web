@@ -859,7 +859,7 @@ function UpgradeAdvisor({ token, canWrite, notify, agents, act, busy, goDesk, si
         <div>
           <h3><Lightbulb size={16} /> {suggestions.length ? `${suggestions.length} suggestion(s), highest impact first` : 'Nothing to suggest right now'}</h3>
           <p className="crm-hint">
-            Computed from your live stock, guides, machinery, campaign settings and agent configs — re-checked every time this tab opens.
+            Computed from your live Japan car inventory, China cars and machinery catalogues, guides, campaign settings and agent configs — re-checked every time this tab opens.
             Safe actions apply with one click; desk work jumps to the right desk; code work exports as a brief for the developer agent.
           </p>
         </div>

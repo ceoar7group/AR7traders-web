@@ -56,6 +56,10 @@ const ROUTES = {
   // 2026-12-12: the Japan desk's cars have their own page, built on the
   // inventory surface (same toolbar, same cards, same canonical car page).
   '/japan-cars': ['Japan', 'inv-toolbar'],
+  // 2026-12-12: the China cars catalogue had no render pin and no sitemap entry
+  // (a crawler reachability audit found it reachable only by internal links).
+  // Pin the URL the sitemap now advertises and the surface a buyer lands on.
+  '/left-hand-drive': ['lhd-toolbar', 'left-hand drive'],
   '/auction': ['inner-page'],
   '/services': ['inner-page'],
   '/brands': ['inner-page'],
@@ -788,6 +792,14 @@ function checkFounderStat(html, variant, where) {
     || />\s*Save\s*</.test(machineDetail),
     'and the machine can be saved, like a car');
   ok(/Chat Now/.test(machineDetail), 'the machine page offers the on-site chat, like the car pages');
+  // 2026-12-12 (owner): machinery gets the CIF slot the car pages have, as an
+  // honest "estimate on request" — a real port selector and a real enquiry.
+  ok(machineDetail.includes('Freight &amp; CIF — estimate on request') || machineDetail.includes('Freight & CIF — estimate on request'),
+    'the machine page fills the CIF slot with a freight estimate on request');
+  ok(/Destination port/.test(machineDetail) && /Karachi, Pakistan/.test(machineDetail),
+    'and offers the real list of destination ports');
+  ok(/Request a freight estimate/.test(machineDetail),
+    'with a button that files the freight enquiry instead of printing a guessed number');
   ok(machineDetail.includes('HOW BUYING A MACHINE WORKS'),
     'and it explains how buying works, in the machinery lane of the shared guide');
   // 2026-11-26: the page shipped one 900 px file into every slot, so a phone

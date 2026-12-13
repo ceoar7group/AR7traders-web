@@ -492,6 +492,29 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
     ok(!document.querySelector('.modal-backdrop'), 'the dialog closes cleanly');
   }
 
+  // 2026-12-12 (owner): the freight estimate is a real enquiry, not a link —
+  // pick a port, press the button, get the freight dialog with that port and
+  // that machine already named.
+  {
+    await goto(path);
+    const portSelect = document.querySelector('.mch-freight-port select');
+    ok(!!portSelect, 'the machine page has a destination-port selector for freight');
+    await act(async () => { portSelect.value = 'Mombasa, Kenya'; portSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
+    const freightBtn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim().startsWith('Request a freight estimate'));
+    ok(!!freightBtn, 'and a freight-estimate button');
+    await act(async () => { freightBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 250)); });
+    ok(!!document.querySelector('.modal-backdrop'), 'pressing it opens the enquiry dialog');
+    const dialogText = document.querySelector('.modal-backdrop')?.textContent || '';
+    ok(/FREIGHT & CIF ESTIMATE/i.test(dialogText), 'the dialog is the freight enquiry, not the generic contact form');
+    const interest = document.querySelector('.modal-backdrop input[name="vehicle_interest"]')?.value || '';
+    ok(interest.includes('AR7-MC-001') && interest.includes('Mombasa, Kenya'),
+      `and it carries the machine and the chosen port (${interest})`);
+    const modalX = document.querySelector('.modal-x');
+    if (modalX) await act(async () => { modalX.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    ok(!document.querySelector('.modal-backdrop'), 'and closes cleanly');
+  }
+
   // Share works on machines too, and shares the machine — not a car, not a
   // bare URL. The link draws the machinery card (/api/og/m/<ref>), so a
   // forwarded machine arrives looking like the listing.

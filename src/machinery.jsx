@@ -43,6 +43,7 @@ import {useShareAction} from './share-action.js';
 // function and options which are available in Japan car details page").
 import {VehicleActions} from './vehicle-actions.jsx';
 import {BuyerGuide} from './buyer-guide.jsx';
+import {EXPORT_PORTS} from './export-ports.js';
 import {MACHINERY_FAQS} from './seo.js';
 import './pages.css';
 import './machinery.css';
@@ -168,6 +169,8 @@ function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
   const [zoom, setZoom] = useState(false);
   const [savedMachines, toggleSavedMachine] = useSavedMachines();
   const isSaved = savedMachines.includes(machine.ref);
+  // The freight enquiry remembers the port the buyer picked on this page.
+  const [port, setPort] = useState(EXPORT_PORTS[0]);
   const label = machine.type.endsWith('s') ? machine.type.slice(0, -1) : machine.type;
   const percent = offer?.percent || 0;
   const price = priceWithOffer(listPriceUSD(machine), percent);
@@ -254,6 +257,38 @@ function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
                 .map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}
             </tbody>
           </table>
+          {/* 2026-12-12 (owner): machinery had no CIF slot at all. Car freight is
+              a range we can print; machine freight is not — it depends on the
+              unit's dimensions, whether it needs a flat-rack or a container, and
+              the sailing. So the slot exists and says "estimate on request", and
+              the button files a real freight enquiry for the chosen port. */}
+          <div className="mch-freight-card">
+            <div className="mch-freight-head">
+              <Ship/>
+              <div>
+                <b>Freight &amp; CIF — estimate on request</b>
+                <p>The price above is FOB at the Chinese port. Freight, marine insurance and documents depend on this unit&rsquo;s dimensions and the sailing, so they are quoted in writing for your port — not printed as a guess.</p>
+              </div>
+            </div>
+            <div className="mch-freight-actions">
+              <label className="mch-freight-port">
+                <span>Destination port</span>
+                <select value={port} onChange={e => setPort(e.target.value)} aria-label="Destination port for the freight estimate">
+                  {EXPORT_PORTS.map(p => <option key={p}>{p}</option>)}
+                </select>
+              </label>
+              <button className="outline-btn" type="button" aria-haspopup="dialog"
+                onClick={() => onQuote({
+                  kind: 'machinery-freight',
+                  vehicle_interest: `${machine.name} (${machine.ref}) — freight & CIF estimate to ${port}`,
+                  message: `Please quote freight, insurance and documents for the ${machine.name} (ref ${machine.ref}) to ${port}. FOB is ${machineUsdLabel(machine)}.`,
+                  stock_ref: machine.ref,
+                  destination_port: port
+                })}>
+                Request a freight estimate <ArrowRight/>
+              </button>
+            </div>
+          </div>
           <ul className="mch-detail-assurance">
             <li><ClipboardCheck/> Supplier vetted before the unit is offered — dealer and factory checks on file</li>
             <li><Camera/> Cold-start video, hour-meter close-up and full walkaround before you pay</li>

@@ -50,6 +50,19 @@ ok(!main.includes('function JapanStockPage') && !innerPage.includes('function Ja
 ok(!SOURCE_NAME.test(publicCopy), 'the public app copy never names the source');
 ok(!/Goo-?\s?net/i.test(html), 'index.html copy never names the source');
 ok(!/Goo-?\s?net/i.test(llms), 'public/llms.txt never names the source');
+// 2026-12-12 (owner: "check seo ... better reach"): llms.txt is the file answer
+// engines read first. It described the Japan catalogue and the machinery desk
+// but never mentioned the China cars catalogue at all, so an assistant asked
+// "who exports left-hand-drive cars from China?" had nothing to quote.
+for (const [needle, why] of [
+  ['/left-hand-drive', 'the China cars catalogue'],
+  ['/machinery', 'the machinery catalogue'],
+  ['/inventory', 'the Japan car inventory'],
+  ['FOB at a Chinese port', 'the China price basis'],
+  ['sourced to order', 'that machines are sourced to order, not held in stock']
+]) {
+  ok(llms.includes(needle), `public/llms.txt describes ${why} (${needle})`);
+}
 ok(!/Goo-?\s?net/i.test(robots), 'public/robots.txt never names the source');
 ok(!/Goo-?\s?net/i.test(sitemap), 'the sitemap never names the source');
 ok(!/Goo-?\s?net/i.test(seo), 'meta titles/descriptions never name the source');

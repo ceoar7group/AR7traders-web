@@ -38,6 +38,10 @@
 import { GoogleGeminiError, geminiGenerate, geminiConfigured, geminiModelFor, parseJsonLoose } from './_gemini.js';
 import { resolveSocialEnv } from './_social.js';
 import { playbookDigest } from '../src/social-playbooks.js';
+// The China desk's public shaper. Using it here is deliberate: toPublicLhd()
+// drops unpublished rows, rows with no clean photograph and every supplier
+// field, so an agent can never draft a post that names where the car came from.
+import { toPublicLhd } from '../src/lhd-source.js';
 import { NEWS } from '../src/news-data.js';
 // Undo-capable history: every config change and every executed draft is
 // snapshotted to automation_log so an administrator can review and undo it
@@ -411,39 +415,100 @@ export function estimateCif({ fob = null, freight = null, insuranceRate = null, 
 }
 
 /** Stock matching against published, available rows only. */
-export async function matchStock(db, lead, { limit = 3 } = {}) {
-  const wanted = `${lead?.vehicle || lead?.vehicle_interest || ''} ${lead?.model || ''}`.toLowerCase();
-  const tokens = wanted.split(/[^a-z0-9]+/).filter(t => t.length > 2);
-  let rows = [];
+/**
+ * Stock matches for one enquiry, across ALL THREE catalogues.
+ *
+ * 2026-12-12: this used to read the machinery table only, so an enquiry about a
+ * Toyota Harrier was answered with "we do not have a matching machine" while
+ * hundreds of Japan cars sat in the inventory. A reply draft that says "no
+ * stock" when the stock exists is worse than no draft at all: staff learn to
+ * ignore the queue.
+ *
+ * Published and Available only, each catalogue read in its own tolerant try so
+ * one unreadable table degrades to a note instead of a false "no stock".
+ */
+export async function matchStock(db, lead, { limit = 3, now = new Date() } = {}) {
+  const wanted = [lead?.vehicle, lead?.vehicle_interest, lead?.model, lead?.message]
+    .filter(Boolean).join(' ').toLowerCase();
+  const tokens = [...new Set(wanted.split(/[^a-z0-9]+/).filter(t => t.length > 2))];
+  const problems = [];
+  const rows = [];
+
   try {
     const { data, error } = await db.from('machinery').select('*').eq('published', true).eq('status', 'Available');
     if (error) throw error;
-    rows = Array.isArray(data) ? data : [];
-  } catch (e) {
-    return { matches: [], note: `Stock could not be read (${e.message}); no match is claimed.`, checkedAt: new Date().toISOString() };
-  }
-  const scored = rows.map(row => {
-    const hay = `${row.brand || ''} ${row.model || ''} ${row.type || ''}`.toLowerCase();
-    const hits = tokens.filter(t => hay.includes(t)).length;
-    return { row, hits };
-  }).filter(x => x.hits > 0)
-    .sort((a, b) => b.hits - a.hits)
+    for (const row of Array.isArray(data) ? data : []) {
+      rows.push({
+        ref: row.ref, kind: 'machine', label: 'Machine', type: row.type || null,
+        name: [row.brand, row.model].filter(Boolean).join(' '),
+        hay: `${row.brand || ''} ${row.model || ''} ${row.type || ''} ${row.year || ''} ${row.ref || ''}`.toLowerCase(),
+        year: row.year ?? null, hours: row.hours ?? null, km: null,
+        priceUsd: row.price_usd ?? null,
+        priceBasis: 'Indicative FOB, USD — confirmed by quotation',
+        href: `/machinery/${String(row.type || '').toLowerCase()}/${row.ref}`
+      });
+    }
+  } catch (e) { problems.push(`machinery: ${e.message}`); }
+
+  try {
+    const { data, error } = await db.from('site_listings').select('*').eq('published', true);
+    if (error) throw error;
+    for (const row of Array.isArray(data) ? data : []) {
+      if (String(row.status || '').toLowerCase() === 'sold') continue;
+      const item = vehicleItem(row, now);
+      if (!item.ref) continue;
+      rows.push({
+        ref: item.ref, kind: 'vehicle', label: 'Japan car', type: item.body,
+        name: item.name,
+        hay: `${row.make || ''} ${row.model || ''} ${row.body || ''} ${row.year || ''} ${row.eng || ''} ${row.tr || ''} ${item.ref}`.toLowerCase(),
+        year: item.year, hours: null, km: item.km,
+        priceUsd: item.priceUsd,
+        priceBasis: 'Indicative FOB, USD — confirmed by quotation',
+        href: item.href
+      });
+    }
+  } catch (e) { problems.push(`japan cars: ${e.message}`); }
+
+  try {
+    const { data, error } = await db.from('lhd_cars').select('*').eq('published', true);
+    if (error) throw error;
+    for (const row of Array.isArray(data) ? data : []) {
+      const pub = toPublicLhd(row);
+      if (!pub || !pub.ref) continue;
+      rows.push({
+        ref: pub.ref, kind: 'lhd', label: 'China car', type: pub.body,
+        name: pub.name,
+        hay: `${pub.brand || ''} ${pub.model || ''} ${pub.body || ''} ${pub.year || ''} ${pub.engine || ''} ${pub.ref}`.toLowerCase(),
+        year: pub.year, hours: null, km: pub.km,
+        priceUsd: pub.price_usd ?? null,
+        priceBasis: 'Indicative FOB, China port, USD — confirmed by quotation',
+        href: `/left-hand-drive?ref=${encodeURIComponent(pub.ref)}`
+      });
+    }
+  } catch (e) { problems.push(`china cars: ${e.message}`); }
+
+  const scored = rows.map(row => ({ row, hits: tokens.filter(t => row.hay.includes(t)).length }))
+    .filter(x => x.hits > 0)
+    .sort((a, b) => b.hits - a.hits || String(a.row.ref).localeCompare(String(b.row.ref)))
     .slice(0, limit)
     .map(({ row, hits }) => ({
-      ref: row.ref, type: row.type, name: [row.brand, row.model].filter(Boolean).join(' '),
-      year: row.year ?? null, hours: row.hours ?? null,
-      priceUsd: row.price_usd ?? null,
-      priceBasis: 'Indicative FOB, USD — confirmed by quotation',
-      href: `/machinery/${String(row.type || '').toLowerCase()}/${row.ref}`,
+      ref: row.ref, kind: row.kind, label: row.label, type: row.type, name: row.name,
+      year: row.year, hours: row.hours, km: row.km,
+      priceUsd: row.priceUsd, priceBasis: row.priceBasis, href: row.href,
       reason: `Matches ${hits} term${hits === 1 ? '' : 's'} of the enquiry`,
-      checkedAt: new Date().toISOString()
+      checkedAt: now.toISOString()
     }));
+
+  const searched = ['machinery', 'japan cars', 'china cars'].filter(n => !problems.some(p => p.startsWith(n)));
   return {
     matches: scored,
-    checkedAt: new Date().toISOString(),
+    checkedAt: now.toISOString(),
+    searched,
     note: scored.length
-      ? 'Published, Available stock only. Re-check availability immediately before sending anything.'
-      : 'No published Available machine matches this enquiry — do not offer a machine that is not in stock.'
+      ? `Published, Available stock only, across ${searched.join(', ')}. Re-check availability immediately before sending anything.`
+      : problems.length === 3
+        ? `Stock could not be read (${problems.join('; ')}); no match is claimed.`
+        : `No published Available stock matches this enquiry across ${searched.join(', ')} — do not offer stock we cannot evidence.`
   };
 }
 
@@ -472,10 +537,11 @@ async function runLeadsAgent(db, { items = [], env = process.env, fetch: fetchIm
           destination: lead.country || lead.destination || null, budget: lead.budget || null
         },
         consent: score.consent,
-        stock: stock.matches.map(m => ({ ref: m.ref, name: m.name, priceUsd: m.priceUsd, priceBasis: m.priceBasis })),
+        stock: stock.matches.map(m => ({ ref: m.ref, catalogue: m.label, name: m.name, priceUsd: m.priceUsd, priceBasis: m.priceBasis })),
+        stockSearched: stock.searched || null,
         quotation: cif,
         rubric: { version: score.rubric, score: score.score, evidence: score.evidence, missing: score.missing },
-        instruction: 'Return {"summary":…,"nextAction":…,"reply":…}. The reply is a WhatsApp message draft in plain English, at most 120 words. Use ONLY the supplied stock references, prices and quotation outputs. If stock is empty, say we do not have a matching machine in stock. Never invent availability, prices, freight, duties, inspections or delivery dates. Never mention internal costs.'
+        instruction: 'Return {"summary":…,"nextAction":…,"reply":…}. The reply is a WhatsApp message draft in plain English, at most 120 words. Use ONLY the supplied stock references, prices and quotation outputs, and name the catalogue each match comes from (Japan car, China car, machine). If stock is empty, say we do not have matching published stock and would source it. Never invent availability, prices, freight, duties, inspections or delivery dates. Never mention internal costs.'
       });
       try {
         const out = await geminiGenerate(prompt, { env, fetch: fetchImpl, model, feature: 'leads', json: true, system:
@@ -544,12 +610,13 @@ export function deterministicReply({ lead, score, stock, cif, enquiry }) {
   const wanted = lead?.vehicle || lead?.vehicle_interest || lead?.model;
   if (wanted) lines.push(`We have your requirement: ${wanted}.`);
   if (stock?.matches?.length) {
-    lines.push('Machines currently in stock that match:');
+    const labels = [...new Set(stock.matches.map(m => m.label || 'Stock'))];
+    lines.push(`Stock our catalogues list that matches${labels.length ? ` (${labels.join(', ')})` : ''}:`);
     for (const m of stock.matches.slice(0, 3)) {
       lines.push(`• ${m.ref} — ${m.name}${m.year ? ` (${m.year})` : ''}${m.priceUsd ? ` — ${m.priceBasis}: USD ${Math.round(m.priceUsd).toLocaleString('en-US')}` : ' — price on request'}`);
     }
   } else {
-    lines.push('We do not currently have a matching machine in published stock, so we would source it rather than quote from stock.');
+    lines.push('We do not currently have matching published stock for this, so we would source it rather than quote from stock.');
   }
   if (cif?.available) {
     lines.push(`Indicative CIF: USD ${Math.round(cif.cif).toLocaleString('en-US')} (FOB USD ${Math.round(cif.fob).toLocaleString('en-US')} + freight + insurance ${(cif.insuranceRate * 100).toFixed(2)}%). Indicative only and confirmed by quotation.`);
@@ -786,7 +853,7 @@ export function vehicleItem(row, now = new Date()) {
 /** Pick published, Available stock, rotating away from what was used lately. */
 export async function selectFeaturedStock(db, { limit = 1, now = new Date(), recentRefs = [] } = {}) {
   const recent = new Set((recentRefs || []).map(String));
-  let machineRows = [], carRows = [];
+  let machineRows = [], carRows = [], chinaRows = [];
   const problems = [];
   try {
     const { data, error } = await db.from('machinery').select('*').eq('published', true).eq('status', 'Available')
@@ -799,7 +866,15 @@ export async function selectFeaturedStock(db, { limit = 1, now = new Date(), rec
     if (error) throw error;
     carRows = Array.isArray(data) ? data : [];
   } catch (e) { problems.push(`vehicles: ${e.message}`); }
-  if (!machineRows.length && !carRows.length) {
+  // 2026-12-12 (owner: "upgrade ai growth and ai agents"): the agents only ever
+  // drafted about Japan cars and machines. The China desk is a catalogue too, so
+  // it joins the pool — with its own copy, its own hashtags and its own link.
+  try {
+    const { data, error } = await db.from('lhd_cars').select('*').eq('published', true);
+    if (error) throw error;
+    chinaRows = Array.isArray(data) ? data : [];
+  } catch (e) { problems.push(`china cars: ${e.message}`); }
+  if (!machineRows.length && !carRows.length && !chinaRows.length) {
     return { items: [], note: problems.length
       ? `Stock could not be read (${problems.join('; ')}); nothing was selected.`
       : 'No published Available stock to feature — nothing was drafted.' };
@@ -819,6 +894,26 @@ export async function selectFeaturedStock(db, { limit = 1, now = new Date(), rec
     checkedAt: now.toISOString()
   }));
   const cars = carRows.map(row => vehicleItem(row, now));
+  const chinaCars = chinaRows.map(row => {
+    const pub = toPublicLhd(row);
+    if (!pub || !pub.ref) return null;
+    const specs = [['Body', pub.body], ['Transmission', pub.transmission], ['Engine', pub.engine], ['Steering', 'Left-hand drive']]
+      .filter(([, v]) => v);
+    return {
+      ref: pub.ref, kind: 'lhd', type: pub.body || 'Car', name: pub.name,
+      brand: pub.brand || null, year: pub.year ?? null, hours: null,
+      km: pub.km ?? null, fuel: pub.fuel || null, body: pub.body || null,
+      location: pub.location || 'China', origin: 'China',
+      priceUsd: pub.price_usd ?? null,
+      priceBasis: pub.price_usd ? 'Indicative FOB, China port, USD (confirmed by quotation)' : 'Price on request',
+      images: (pub.images || []).slice(0, 6),
+      specs,
+      href: `/left-hand-drive?ref=${encodeURIComponent(pub.ref)}`,
+      rationale: `Published China-desk stock with a clean photograph${recent.has(String(pub.ref)) ? ' (rotating: used in a recent post)' : ', and not used in a recent post'}.`,
+      rotatedAwayFrom: recentRefs.slice(0, 5),
+      checkedAt: now.toISOString()
+    };
+  }).filter(Boolean);
   const freshOf = list => {
     const fresh = list.filter(i => !recent.has(String(i.ref)));
     return fresh.length ? fresh : list;
@@ -829,24 +924,26 @@ export async function selectFeaturedStock(db, { limit = 1, now = new Date(), rec
     return list.slice(o).concat(list.slice(0, o));
   };
   const dayIndex = Math.floor(now.getTime() / 86400000);
-  const machineFresh = freshOf(machines), carFresh = freshOf(cars);
+  const machineFresh = freshOf(machines), carFresh = freshOf(cars), chinaFresh = freshOf(chinaCars);
   const buckets = {
     machine: rotate(machineFresh, dayIndex),
-    vehicle: rotate(carFresh, dayIndex + 1)
+    vehicle: rotate(carFresh, dayIndex + 1),
+    lhd: rotate(chinaFresh, dayIndex + 2)
   };
-  const total = machines.length + cars.length;
-  // Alternate the categories so a run that drafts three posts says something
-  // about both catalogues instead of three machines, and let the day decide
-  // which one opens so two days in a row do not lead with the same category.
-  const lead = dayIndex % 2 === 0 ? 'machine' : 'vehicle';
+  const total = machines.length + cars.length + chinaCars.length;
+  // Round-robin across whichever catalogues actually have stock, so a run that
+  // drafts three posts says something about each of them instead of three
+  // machines, and the day decides which one opens so two days in a row never
+  // lead with the same catalogue.
+  const KINDS = ['machine', 'vehicle', 'lhd'];
+  const present = KINDS.filter(k => buckets[k].length);
+  const lead = present[dayIndex % present.length];
   const picked = [];
   const used = new Set();
   const want = Math.max(0, Math.min(Number(limit) || 1, total));
-  for (let turn = 0; picked.length < want && (buckets.machine.length || buckets.vehicle.length); turn++) {
-    const preferred = turn % 2 === 0 ? lead : (lead === 'machine' ? 'vehicle' : 'machine');
-    const order = buckets[preferred].length ? [preferred, preferred === 'machine' ? 'vehicle' : 'machine'] : [preferred === 'machine' ? 'vehicle' : 'machine'];
-    const kind = order.find(k => buckets[k].length);
-    if (!kind) break;
+  let cursor = Math.max(0, present.indexOf(lead));
+  for (let guard = 0; picked.length < want && present.some(k => buckets[k].length) && guard < want * present.length * 2 + present.length; guard++) {
+    const kind = present[cursor++ % present.length];
     const item = buckets[kind].shift();
     if (!item || used.has(String(item.ref))) continue;
     used.add(String(item.ref));
@@ -855,9 +952,12 @@ export async function selectFeaturedStock(db, { limit = 1, now = new Date(), rec
   return {
     items: picked,
     poolSize: total,
-    freshCount: freshOf(machines).filter(i => !recent.has(String(i.ref))).length + freshOf(cars).filter(i => !recent.has(String(i.ref))).length,
+    freshCount: freshOf(machines).filter(i => !recent.has(String(i.ref))).length
+      + freshOf(cars).filter(i => !recent.has(String(i.ref))).length
+      + freshOf(chinaCars).filter(i => !recent.has(String(i.ref))).length,
     machineCount: machines.length,
     vehicleCount: cars.length,
+    lhdCount: chinaCars.length,
     note: picked.length ? null : 'No published Available stock to feature — nothing was drafted.'
   };
 }
@@ -873,8 +973,11 @@ const CHANNELS = ['facebook', 'instagram', 'tiktok', 'linkedin', 'youtube', 'wha
 const AUTOPUBLISH_CHANNELS = new Set(['facebook', 'instagram', 'linkedin']);
 
 function channelDraft(channel, item) {
-  const isCar = item.kind === 'vehicle';
-  const desk = isCar ? 'our Japan desk' : 'our China desk';
+  // 2026-12-12: three catalogues, three desks. A machine is not a "China car"
+  // and a China car is not a Japan car, so the copy names the right one.
+  const isCar = item.kind !== 'machine';
+  const desk = item.kind === 'machine' ? 'our machinery desk' : item.kind === 'lhd' ? 'our China desk' : 'our Japan desk';
+  const lane = item.kind === 'lhd' ? ' · left-hand drive' : '';
   const spec = [
     item.year ? `${item.year} model year` : null,
     isCar ? kmText(item.km) : (item.hours != null ? `${Number(item.hours).toLocaleString('en-US')} hours` : null),
@@ -882,14 +985,16 @@ function channelDraft(channel, item) {
     isCar ? (item.body && item.body !== item.type ? item.body : null) : null,
     item.location ? `located in ${item.location}` : null
   ].filter(Boolean).join(' · ');
-  const price = item.priceUsd ? `Indicative FOB USD ${Math.round(item.priceUsd).toLocaleString('en-US')} — confirmed by quotation.` : 'Price on request.';
-  const base = `${item.name} — stock ref ${item.ref}${spec ? `\n${spec}` : ''}\n${price}`;
+  const price = item.priceUsd
+    ? `Indicative FOB USD ${Math.round(item.priceUsd).toLocaleString('en-US')}${item.kind === 'lhd' ? ' at a Chinese port' : ''} — confirmed by quotation.`
+    : 'Price on request.';
+  const base = `${item.name} — stock ref ${item.ref}${lane}${spec ? `\n${spec}` : ''}\n${price}`;
   const footer = `\n\nAvailability confirmed at ${new Date(item.checkedAt).toISOString().slice(0, 10)}; re-confirmed before posting.`;
   const subject = isCar ? 'car' : 'machine';
   if (channel === 'facebook') return `${base}\n\nAvailable now from ${desk}. Which port would this ${subject} ship to for you? Comment or message the stock ref and we reply with the full spec sheet and a CIF quotation.${footer}`;
   if (channel === 'instagram') return `${base}\n\nAvailable from ${desk}. DM or WhatsApp the stock ref for the full specification sheet and a CIF quotation to your port.${footer}`;
   if (channel === 'tiktok') return `${item.name}. ${spec || 'Export-ready.'} ${price}\nStock ref ${item.ref} — comment your port for a quote. ${isCar ? '🚗' : '🏗️'}${footer}`;
-  if (channel === 'linkedin') return `${base}\n\nAvailable on the AR7 Traders ${isCar ? 'Japan' : 'China'} desk for export buyers. Specifications, loading photographs and a quotation are available against the stock reference.${footer}`;
+  if (channel === 'linkedin') return `${base}\n\nAvailable on the AR7 Traders ${item.kind === 'machine' ? 'China machinery' : item.kind === 'lhd' ? 'China left-hand-drive' : 'Japan'} desk for export buyers. Specifications, loading photographs and a quotation are available against the stock reference.${footer}`;
   if (channel === 'youtube') return `TITLE: ${item.name} for export — ${item.year || ''} ${isCar ? (item.body || 'car') : (item.type || 'machine')}, stock ref ${item.ref}`.trim()
     + `\n\nDESCRIPTION:\n${base}\n\nFull specification sheet and CIF quotation against the stock reference: https://ar7traders.com${item.href || ''}\n\nTAGS: ${isCar
       ? `used ${String(item.body || 'car').toLowerCase()}, ${String(item.brand || '').toLowerCase()} export, japanese used cars export, AR7 Traders`
@@ -898,7 +1003,7 @@ function channelDraft(channel, item) {
 }
 
 function specCard(item) {
-  const isCar = item.kind === 'vehicle';
+  const isCar = item.kind !== 'machine';
   const rows = [
     ['Stock reference', item.ref],
     [isCar ? 'Vehicle' : 'Machine', item.name],
@@ -915,7 +1020,7 @@ function specCard(item) {
 }
 
 function altText(item) {
-  const isCar = item.kind === 'vehicle';
+  const isCar = item.kind !== 'machine';
   const parts = [item.name, item.year ? String(item.year) : null, isCar ? (item.body || null) : (item.type ? item.type.replace(/s$/, '') : null)].filter(Boolean);
   return `${parts.join(' ')} (stock ${item.ref}) listed for export by AR7 Traders`.slice(0, 180);
 }
@@ -930,7 +1035,7 @@ async function runSocialAgent(db, { env = process.env, fetch: fetchImpl = global
     steps.push({ step: 'stock-selection', state: 'skipped', detail: selection.note || 'No published Available stock.' });
     return { counts, steps, drafts, selection, note: 'Nothing was drafted: a post is never written about stock that is not published and available.' };
   }
-  steps.push({ step: 'stock-selection', state: 'ok', detail: `Selected ${selection.items.length} of ${selection.poolSize} published Available stock item(s): ${selection.machineCount} machine(s) and ${selection.vehicleCount} car(s) are listed, and the draft alternates between them.` });
+  steps.push({ step: 'stock-selection', state: 'ok', detail: `Selected ${selection.items.length} of ${selection.poolSize} published Available stock item(s): ${selection.machineCount} machine(s), ${selection.vehicleCount} Japan car(s) and ${selection.lhdCount || 0} China car(s) are listed, and the draft alternates between the catalogues that have stock.` });
   for (const item of selection.items) {
     const captions = {};
     let provider = null, providerError = null;
@@ -959,9 +1064,11 @@ async function runSocialAgent(db, { env = process.env, fetch: fetchImpl = global
         captions,
         specCard: specCard(item),
         altText: item.altText || altText(item),
-        hashtags: item.hashtags || (item.kind === 'vehicle'
-          ? ['#japaneseusedcars', '#carimport', '#usedcars', '#AR7Traders']
-          : ['#constructionequipment', '#usedmachinery', '#export', '#AR7Traders']),
+        hashtags: item.hashtags || (item.kind === 'lhd'
+          ? ['#lefthanddrive', '#chinacars', '#carimport', '#AR7Traders']
+          : item.kind === 'vehicle'
+            ? ['#japaneseusedcars', '#carimport', '#usedcars', '#AR7Traders']
+            : ['#constructionequipment', '#usedmachinery', '#export', '#AR7Traders']),
         hashtagBasis: 'Category tags chosen for relevance. No claim of trending volume is made.',
         links: ['https://ar7traders.com' + item.href],
         media: item.images,
