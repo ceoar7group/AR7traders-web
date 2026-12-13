@@ -60,6 +60,17 @@ const COPY = {
     successTitle: 'Offer received.',
     successBody: 'Your offer has been saved as a negotiation request. Our team will contact you to agree the final price — nothing is accepted or charged automatically.',
   },
+  // Machinery freight: the page can show the FOB price but not a CIF number —
+  // machine freight depends on the unit's dimensions and the sailing. This is
+  // the enquiry that turns "estimate on request" into a written quotation.
+  'machinery-freight': {
+    kicker: 'FREIGHT & CIF ESTIMATE',
+    title: 'Get a freight estimate for this machine.',
+    body: 'Tell us the destination port and the machine is confirmed against. The machinery desk quotes freight, insurance and documents in writing — the figure on the listing is FOB only.',
+    submit: 'Request the estimate',
+    successTitle: 'Request received.',
+    successBody: 'Our machinery desk will come back with a written freight and CIF figure for your port — nothing is charged and nothing is booked until you approve that quotation.',
+  },
   'machinery-offer': {
     kicker: 'MAKE AN OFFER',
     title: 'Make an offer on this machine.',

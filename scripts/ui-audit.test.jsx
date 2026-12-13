@@ -183,6 +183,42 @@ const textOf = (html) => html
       }
     }
 
+    // ── 2026-12-12 additions ────────────────────────────────────────────────
+    // Every id an aria-labelledby / aria-describedby / aria-controls points at
+    // has to exist on the page. A dangling reference is silent: the screen
+    // reader simply announces nothing, and nobody notices until a customer does.
+    for (const m of html.matchAll(/aria-(?:labelledby|describedby|controls|owns)="([^"]+)"/g)) {
+      for (const id of m[1].split(/\s+/).filter(Boolean)) {
+        if (!seenIds.has(id)) note('aria references resolve', route, `${id} (from ${m[0].slice(0, 60)})`);
+      }
+    }
+
+    // A responsive image without `sizes` makes the browser assume 100vw and
+    // download the largest rung on a phone — the single most common srcset bug.
+    for (const m of html.matchAll(/<img\b((?:"[^"]*"|'[^']*'|[^>"'])*?)\/?>/gi)) {
+      const attrs = attrsOf(m[1]);
+      if (attrs.srcset && !attrs.sizes) note('srcset image declares sizes', route, (attrs.src || '').slice(0, 90));
+      if (attrs.sizes && !attrs.srcset) note('sizes without srcset is dead weight', route, (attrs.src || '').slice(0, 90));
+    }
+
+    // ARIA tabs need their required children/attributes, or the widget is a
+    // grid of buttons that announces itself as tabs and behaves like neither.
+    for (const m of html.matchAll(/role="tablist"([\s\S]{0,4000}?)<(?:\/div|\/nav|\/section)/gi)) {
+      if (!/role="tab"/.test(m[1])) note('tablist contains tabs', route, m[0].slice(0, 60));
+      for (const t of m[1].matchAll(/role="tab"((?:"[^"]*"|[^>"])*)/g)) {
+        if (!/aria-selected=/.test(t[1])) { note('tab declares aria-selected', route, t[0].slice(0, 60)); break; }
+      }
+    }
+
+    // A dialog must have an accessible name (aria-label, or aria-labelledby
+    // pointing at a real element) — otherwise it is announced as "dialog".
+    for (const m of html.matchAll(/<([a-z][a-z0-9-]*)\b((?:"[^"]*"|[^>"])*?)>/gi)) {
+      const attrs = attrsOf(m[2]);
+      if (attrs.role !== 'dialog' && attrs['aria-modal'] == null) continue;
+      const named = attrs['aria-label'] || (attrs['aria-labelledby'] && seenIds.has(attrs['aria-labelledby'].split(/\s+/)[0]));
+      if (!named) note('dialog has an accessible name', route, m[0].slice(0, 80));
+    }
+
     // decorative svg must be hidden from assistive technology
     const svgRe = /<svg\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/gi;
     let sm;

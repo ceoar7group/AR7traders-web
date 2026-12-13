@@ -664,3 +664,38 @@ html[data-theme=dark] .mch-empty p{color:var(--muted)}
 .mch-saved-toggle.active { background: var(--green); border-color: var(--green); color: #fff; }
 .mch-saved-toggle.active i { background: #ffffff2e; color: #fff; }
 .mch-saved-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------------------
+   Freight & CIF — estimate on request (2026-12-12, owner). The car pages can
+   print a CIF range; a machine cannot be priced that way, so the slot holds an
+   explanation and a real enquiry instead of a fabricated number.
+   --------------------------------------------------------------------------- */
+.mch-freight-card {
+  margin: 0 0 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--gold) 8%, var(--card));
+  display: grid;
+  gap: 13px;
+}
+.mch-freight-head { display: flex; gap: 11px; align-items: flex-start; }
+.mch-freight-head > svg { width: 18px; flex: none; margin-top: 2px; color: var(--gold-ink); }
+.mch-freight-head b { display: block; font: 800 13px/1.3 Manrope, sans-serif; color: var(--ink); }
+.mch-freight-head p { margin: 5px 0 0; font-size: 11.5px; line-height: 1.65; color: var(--muted); }
+.mch-freight-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.mch-freight-port { display: grid; gap: 5px; flex: 1 1 210px; min-width: 0; }
+.mch-freight-port > span {
+  font: 800 8.5px/1 Manrope, sans-serif; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
+}
+.mch-freight-port select {
+  height: 44px; padding: 0 11px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 11px;
+  background: var(--card); color: var(--ink); font: 600 12.5px Manrope, sans-serif;
+}
+.mch-freight-port select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.mch-freight-actions .outline-btn { margin: 0; height: 44px; border-radius: 11px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .mch-freight-card { padding: 14px; }
+  .mch-freight-actions .outline-btn { flex: 1 1 100%; justify-content: center; }
+}
