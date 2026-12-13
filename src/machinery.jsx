@@ -42,6 +42,7 @@ import {useShareAction} from './share-action.js';
 // components (2026-12-12: "machinery detail pages also dont have all the
 // function and options which are available in Japan car details page").
 import {VehicleActions} from './vehicle-actions.jsx';
+import {BuyerGuide} from './buyer-guide.jsx';
 import {MACHINERY_FAQS} from './seo.js';
 import './pages.css';
 import './machinery.css';
@@ -315,6 +316,8 @@ function MachineDetailPage({machine, navigate, onQuote, onChat, settings}) {
           Enquire now
         </button>
       </div>
+
+      <BuyerGuide lane="machinery" car={machine} navigate={navigate} />
 
       {related.length > 0 && (
         <div className="mch-related">

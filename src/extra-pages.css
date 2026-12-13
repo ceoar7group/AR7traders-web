@@ -11,7 +11,13 @@
 .inv-hero+.page-content{padding-top:20px}
 .inv-hero>.shell{width:min(1240px,calc(100% - 64px))}
 .inv-hero:after{font-size:200px;bottom:-70px}
-.inv-hero-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:44px;align-items:center;padding-top:26px}
+.inv-hero-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:44px;align-items:center;padding-top:26px}
+/* 2026-12-12: the side slides are thrown ±46% of their own width, so on a
+   tablet they reach past the stage's edge. The copy now sits above the stage
+   (the same fix the China cars hero needed), so a reaching slide passes under
+   the words instead of through them. */
+.inv-hero-copy{position:relative;z-index:2}
+.inv-stage{z-index:1}
 .inv-hero-copy h1{font-size:clamp(38px,4.6vw,62px);letter-spacing:-2.5px;margin:14px 0 12px}
 .inv-hero-copy p{font-size:14px;max-width:460px}
 .inv-stage{position:relative;height:296px;perspective:1100px}

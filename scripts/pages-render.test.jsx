@@ -788,6 +788,8 @@ function checkFounderStat(html, variant, where) {
     || />\s*Save\s*</.test(machineDetail),
     'and the machine can be saved, like a car');
   ok(/Chat Now/.test(machineDetail), 'the machine page offers the on-site chat, like the car pages');
+  ok(machineDetail.includes('HOW BUYING A MACHINE WORKS'),
+    'and it explains how buying works, in the machinery lane of the shared guide');
   // 2026-11-26: the page shipped one 900 px file into every slot, so a phone
   // pulled ~37 kB per photograph to fill a 150 px thumbnail. The photographs we
   // own now carry a srcset (scripts/photo-variants.mjs); anything not in the
