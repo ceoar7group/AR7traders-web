@@ -1,6 +1,6 @@
 # AR7 Traders — backlink plan
 
-Generated: 2026-11-28T15:51:38.480Z
+Generated: 2026-12-14T08:12:52.513Z
 
 - Prospects on the list: **80**
 - Contacted: **0**
@@ -207,6 +207,6 @@ AR7 Traders · https://ar7traders.com
 
 ## Pages that should earn links by themselves
 
-- 24 indexable routes plus 12 machinery listings and 15 language options.
+- 25 indexable routes plus 12 machinery listings and 15 language options.
 - A concrete, quotable data piece ("what 200 importers asked us for in 2026") is the single
   most reliable way to earn links without asking. Build one from CRM data.

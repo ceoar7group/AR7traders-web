@@ -53,6 +53,10 @@ import { PhotoViewer } from './photo-viewer.jsx';
 // "newest listed" means the same thing on every catalogue.
 import { compareNewestListed, compareOldestListed, hasListingDates } from './listing-order.js';
 import { Pager, PER_PAGE_CHOICES, readPerPage, writePerPage, pageSlice } from './pager.jsx';
+// Compare (2026-12-13, §4.2 item 7): the tray and the modal are the inventory's
+// own, shared with the machinery catalogue. The China cars lane used to render a
+// table inside the page, three cars wide, with no tray and no way to close it.
+import { COMPARE_MAX, toggleCompare as applyCompare, CompareTray, CompareModal } from './compare-tray.jsx';
 // 2026-12-12: China cars was the last catalogue with no way to be watched. The
 // bar is the same component the inventory and machinery mount; only the wording
 // and the lane marker differ (src/lhd-search.js carries the marker into the
@@ -667,48 +671,21 @@ function LhdDetail({ car, cars, onBack, onOpen, onNavigate, onEnquire, onChat, s
 // ---------------------------------------------------------------------------
 // Compare
 // ---------------------------------------------------------------------------
-function CompareTray({ cars, onRemove, onClear, onOpen, currency, convert }) {
-  if (!cars.length) return null;
-  const rows = [
+// The rows the China cars lane compares on. The frame, the Remove buttons and
+// the quotation CTA come from src/compare-tray.jsx; only these seven lines are
+// this lane's own. Price is the FOB figure the card states, in the currency the
+// visitor chose.
+function lhdCompareRows(currency, convert) {
+  return [
     ['Price (FOB)', c => usd(c.price_usd, currency, convert)],
     ['Year', c => c.year || '—'],
     ['Mileage', c => kmText(c.km)],
     ['Fuel', c => c.fuel || '—'],
     ['Body', c => c.body || '—'],
     ['Transmission', c => c.transmission || '—'],
-    ['Engine', c => c.engine || '—']
+    ['Engine', c => c.engine || '—'],
+    ['Steering', () => 'Left-hand drive']
   ];
-  return (
-    <section className="lhd-compare" aria-label="Compare LHD cars">
-      <header>
-        <h3><Scale size={16} /> Comparing {cars.length} car{cars.length === 1 ? '' : 's'}</h3>
-        <button onClick={onClear} type="button" className="lhd-compare-clear"><X size={14} /> Clear</button>
-      </header>
-      <div className="lhd-compare-scroll">
-        <table className="lhd-compare-table">
-          <thead>
-            <tr>
-              <th scope="col">Spec</th>
-              {cars.map(c => (
-                <th key={c.ref} scope="col">
-                  <button onClick={() => onOpen(c)} type="button" className="lhd-compare-name">{nameOf(c)}</button>
-                  <button onClick={() => onRemove(c.ref)} type="button" className="lhd-compare-drop" aria-label={`Remove ${nameOf(c)}`}><Trash2 size={12} /></button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([label, get]) => (
-              <tr key={label}>
-                <th scope="row">{label}</th>
-                {cars.map(c => <td key={c.ref + label}>{get(c)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -730,6 +707,9 @@ export function LhdPage({ navigate, openAuction, openChat }) {
   const [layout, setLayout] = useState('grid');
   const [openRef, setOpenRef] = useState(refFromLocation);
   const [compare, setCompare] = useState([]);
+  // The modal is a boolean, not a string: it is a portal, so nothing about it
+  // may depend on where the page scrolls.
+  const [showCmp, setShowCmp] = useState(false);
   const [saved, setSaved] = useState(readSaved);
   const [onlySaved, setOnlySaved] = useState(false);
   const [faqOpen, setFaqOpen] = useState(0);
@@ -769,9 +749,12 @@ export function LhdPage({ navigate, openAuction, openChat }) {
     });
   }, []);
 
+  // The cap and the refusal message live in src/compare-tray.jsx, so all three
+  // lanes answer a fifth pick the same way: the tray says four is the most.
   const toggleCompare = useCallback(ref => {
-    setCompare(prev => (prev.includes(ref) ? prev.filter(r => r !== ref) : [...prev, ref].slice(-3)));
+    setCompare(prev => applyCompare(prev, ref, COMPARE_MAX).list);
   }, []);
+  const clearCompare = useCallback(() => { setCompare([]); setShowCmp(false); }, []);
 
   const bodies = useMemo(() => {
     const set = new Set(state.cars.map(c => c.body).filter(Boolean));
@@ -1071,13 +1054,32 @@ export function LhdPage({ navigate, openAuction, openChat }) {
         </div>
 
         <CompareTray
-          cars={compareCars}
-          onRemove={toggleCompare}
-          onClear={() => setCompare([])}
+          items={compareCars}
+          nameOf={nameOf}
+          imageOf={c => c.image}
           onOpen={c => go(c.ref)}
-          currency={currency}
-          convert={convert}
+          onClear={clearCompare}
+          onCompare={() => setShowCmp(true)}
         />
+
+        {showCmp && (
+          <CompareModal
+            items={compareCars}
+            rows={lhdCompareRows(currency, convert)}
+            kicker="CHINA CARS · COMPARE"
+            title={`${compareCars.length} ${compareCars.length === 1 ? 'car' : 'cars'} side by side`}
+            nameOf={nameOf}
+            imageOf={c => c.image}
+            onRemove={c => toggleCompare(c.ref)}
+            onClose={() => setShowCmp(false)}
+            onQuote={() => openAuction?.({
+              kind: 'lhd',
+              source: 'lhd-compare',
+              refs: compareCars.map(c => c.ref),
+              title: compareCars.map(nameOf).join(' · ')
+            })}
+          />
+        )}
 
         {state.loading ? (
           <div className="car-grid full-grid" aria-label="Loading LHD stock">

@@ -535,3 +535,7 @@
   text-decoration: none;
 }
 .landing-market-nav a:hover { border-color: var(--gold, #b98b2e); }
+/* The tray's "four is the most" note (2026-12-13, §4.2 item 7). Shown at the cap
+   in all three catalogues, so a refused fifth pick is explained. */
+.cmp-tray-note{font-size:10px;letter-spacing:.3px;color:var(--muted);max-width:110px;line-height:1.25}
+@media(max-width:560px){.cmp-tray-note{max-width:84px;font-size:9.5px}}

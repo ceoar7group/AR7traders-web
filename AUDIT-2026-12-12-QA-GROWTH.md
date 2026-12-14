@@ -177,9 +177,7 @@ Effort is rough engineering time at this codebase's standard (tests included).
    `lhd_cars` and machinery, or do not offer "save this search" on those pages —
    today the LHD and machinery pages correctly offer neither, so nothing is
    broken; the opportunity is unexploited, not mis-sold.
-7. **Compare tray across all three lanes** — *medium effort.* MachineryTrader's
-   compare view, applied to machines and cars: pick up to four, see specs side
-   by side. The card data already carries the fields.
+7. ~~**Compare tray across all three lanes**~~ — *shipped 2026-12-13*, §8.14.
 8. **Say "inspection available" on the card** — *small effort.* It currently
    only appears inside the enquiry flow, which is later than the buyer needs it.
 
@@ -623,6 +621,32 @@ ledger.
   the rendered page — H1, port, transit estimate, sibling links, the sourcing
   state and the model page's inbound market links).
 
+### 8.14 One compare tray for all three catalogues (§4.2 item 7) — shipped 2026-12-13
+
+The inventory and the machinery catalogue each had a floating tray plus a
+side-by-side modal. The China cars catalogue had neither: it rendered a table
+inside the page, three cars wide, with no close and no way to reach the cars it
+listed except the names. The owner's standing rule is that the page he already
+likes is the standard, so the tray and the modal are now written once, in
+`src/compare-tray.jsx`, and used by all three lanes.
+
+- **One cap.** `COMPARE_MAX = 4` — the audit's own number — and one function,
+  `toggleCompare(list, ref, max)`, which returns `{ list, rejected }`. A fifth
+  pick is *refused and said so*: at four, the tray shows "Four is the most you
+  can compare", so the next chip is explained rather than feeling broken. No
+  lane slices its own list to a private cap any more (inventory said three).
+- **The China cars lane** gets the inventory's floating tray (thumbnails, count,
+  Compare, clear) and its modal (a column per car, the specs side by side, a
+  Remove per car, Escape to close, a quotation CTA that passes the refs being
+  compared). Its FOB-price, mileage, transmission and steering rows are its own;
+  the frame is shared.
+- **A close is not a clear.** Escape or the X closes the modal and keeps the
+  tray; only Clear empties it. That is the rule the other two lanes already had.
+- **Tests.** `scripts/car-compare.test.jsx` (51) mounts the real China cars page
+  with five cars, clicks the real chips, and asserts the cap, the refusal note,
+  the four-column modal, Remove, Escape, the CTA payload and the clear — plus,
+  at source level, that all three lanes take the rule from the one module.
+
 ### 8.12 Still on the list
 
 - ~~**Per-country, per-model landing pages** (§4.3 item 9)~~ — shipped
@@ -630,6 +654,5 @@ ledger.
 - **Swahili, French and Portuguese before Russian** (§4.3 item 10) — the i18n
   framework carries 15 languages; which get genuinely translated copy is an
   editorial decision, not a code one.
-- **LHD (China cars) comparison tray** — it has an inline table rather than the
-  tray + modal machinery and inventory now share; aligning it is cosmetic.
+- ~~**LHD (China cars) comparison tray**~~ — shipped 2026-12-13, see §8.14.
 - ~~**Stock alerts for China cars**~~ — shipped, see §8.9.
