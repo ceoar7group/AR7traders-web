@@ -108,3 +108,12 @@ html[data-theme=dark] .qq-done>span{background:#123a28}
  .qq-steps{gap:7px}
  .qq-step{padding:7px 12px 7px 7px;font-size:11px}
 }
+
+/* 2026-12-13 (§4.1 item 3): the quote panels appear in place, not sliding in,
+   for a visitor who asked for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .qq-grid,
+  .qq-cur,
+  .qq-final,
+  .qq-done { animation: none; }
+}

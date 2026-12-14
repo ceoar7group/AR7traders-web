@@ -41,3 +41,10 @@ html[data-theme="dark"] .gs-filters em{background:#143526;color:#9fd4b6}
 .gs-foot span{display:inline-flex;gap:5px;align-items:center}
 .gs-foot kbd{font:700 9.5px Manrope;border:1px solid var(--line,#e3e9e5);border-radius:5px;padding:2px 5px}
 @media(max-width:640px){.gs-backdrop{padding:0}.gs-panel{max-height:100vh;height:100%;border-radius:0}.gs-foot{display:none}}
+
+/* 2026-12-13 (§4.1 item 3): search opens instantly for a visitor who asked for
+   reduced motion; the overlay and its panel keep every other behaviour. */
+@media (prefers-reduced-motion: reduce) {
+  .gs-backdrop,
+  .gs-panel { animation: none; }
+}

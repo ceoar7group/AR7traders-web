@@ -5220,3 +5220,12 @@ html[data-crm-theme="light"] .crm-shell,
 .table-thumb-wrap.is-empty .table-thumb-empty svg {
   position: absolute; inset-block-end: 4px; inset-inline-end: 4px; color: var(--crm-muted, #66736c);
 }
+
+/* 2026-12-13 (§4.1 item 3): the CRM's spinners keep turning, because a frozen
+   icon would look like a hung desk — but slowly, so a visitor who asked for
+   reduced motion is not given a fast strobe in the corner of their screen. */
+@media (prefers-reduced-motion: reduce) {
+  .crm-tools .crm-sync .crm-sync-spin,
+  .crm-boot svg,
+  .crm-ai-busy .spin { animation-duration: 3s; }
+}

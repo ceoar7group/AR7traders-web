@@ -204,3 +204,8 @@
 .seo-crawl-summary em{font:600 10.5px Manrope;color:var(--muted);font-style:normal}
 .seo-crawl-more{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
 .seo-crawl-more small{color:var(--muted);font-size:10.5px}
+
+/* 2026-12-13 (§4.1 item 3): the desk's spinner keeps turning, slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .seo-spin { animation-duration: 3s; }
+}

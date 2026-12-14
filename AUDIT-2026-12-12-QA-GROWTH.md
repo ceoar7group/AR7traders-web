@@ -156,13 +156,11 @@ Effort is rough engineering time at this codebase's standard (tests included).
    `/crm` and the legal pages. Extract the CRM/admin rules and the machinery/LHD
    desk rules into their own entry files (like `crm-*.css` already is) so the
    public entry drops to roughly half.
-2. **`content-visibility: auto` on the long grids** — *small effort.* The
-   inventory and machinery grids render 60+ cards; with `contain-intrinsic-size`
-   set, offscreen cards stop costing layout and paint. Low risk, measurable in
-   TBT.
-3. **Audit the hero entrance animations against `prefers-reduced-motion`** —
-   *small effort.* The last Lighthouse round found filled entrance animations
-   were holding Speed Index at 1.4 s. Confirm nothing regressed since.
+2. ~~**`content-visibility: auto` on the long grids**~~ — *shipped
+   2026-12-13*, §8.16.
+3. ~~**Audit the hero entrance animations against `prefers-reduced-motion`**~~ —
+   *shipped 2026-12-13*, §8.16 — and turned into a gate (`test:motion-audit`)
+   so it cannot regress.
 4. **Self-host nothing further; keep `three.module` lazy.** The 3D globe is 725 kB
    and is correctly behind a defer gate — do not "optimise" it into the entry.
 
@@ -668,6 +666,32 @@ on all three catalogues.
   China cars card and the one-sentence rule; `scripts/client-mount.test.jsx`
   asserts it on every rendered inventory card and every machinery card, where
   the real app is already mounted.
+
+### 8.16 Offscreen cards skip paint; motion is guarded (§4.1 items 2 and 3) — shipped 2026-12-13
+
+Both are the kind of thing that silently rots, so both are now written down as
+rules with a test that fails when a new grid or a new spinner ignores them.
+
+- **The grids skip what is offscreen.** `src/performance.css` already skipped
+  below-fold *sections*; it now also skips individual catalogue cards —
+  `.car-grid > .car-card` and `.mch-grid > .mch-card`, with
+  `contain-intrinsic-size: auto <h>` (grid, list and mobile heights). The
+  `auto` keyword means the browser remembers each card's real height after its
+  first render, so the scrollbar and the grid rows do not move and CLS stays at
+  zero. The hero is untouched: it is the LCP.
+- **Every animated stylesheet now guards reduced motion.** Nine sheets had
+  `animation:` declarations and no `prefers-reduced-motion` block at all —
+  including the home "motion showcase", which ran four infinite marquees at a
+  visitor who had asked the operating system for less motion. Entrances (the
+  currency menus, the search overlay, the quote panels) are now placed rather
+  than animated; spinners (CRM sync, SEO desk, the sample portal) slow to 3 s
+  instead of freezing, because a frozen spinner reads as a hung desk.
+- **The audit is a test.** `scripts/motion-audit.test.mjs` (19) fails when a
+  stylesheet animates without a guard, when the guard is hollow (a block that
+  only neutralises `transition`), when a guard sits *before* the rule it is
+  meant to override — the cascade would ignore it — or when a reduced-motion
+  block hides copy instead of decoration. Its checks were verified by planting
+  each fault and watching them fail.
 
 ### 8.12 Still on the list
 
