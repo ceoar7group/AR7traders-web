@@ -178,8 +178,7 @@ Effort is rough engineering time at this codebase's standard (tests included).
    today the LHD and machinery pages correctly offer neither, so nothing is
    broken; the opportunity is unexploited, not mis-sold.
 7. ~~**Compare tray across all three lanes**~~ — *shipped 2026-12-13*, §8.14.
-8. **Say "inspection available" on the card** — *small effort.* It currently
-   only appears inside the enquiry flow, which is later than the buyer needs it.
+8. ~~**Say "inspection available" on the card**~~ — *shipped 2026-12-13*, §8.15.
 
 ### 4.3 Reach
 
@@ -646,6 +645,29 @@ likes is the standard, so the tray and the modal are now written once, in
   with five cars, clicks the real chips, and asserts the cap, the refusal note,
   the four-column modal, Remove, Escape, the CTA payload and the clear — plus,
   at source level, that all three lanes take the rule from the one module.
+
+### 8.15 "Inspection available" on the card (§4.2 item 8) — shipped 2026-12-13
+
+The pre-purchase inspection was only mentioned *inside* the enquiry flow — after
+the buyer had already chosen a car out of a grid. It is now on the card itself,
+on all three catalogues.
+
+- One component, one sentence: `src/inspection-badge.jsx` holds
+  "Inspection available" and, in full for the tooltip and the screen reader,
+  "Third-party inspection available before payment, on request". The three lanes
+  cannot drift into three different promises.
+- It adds **no new claim**: the same sentence already appears on the car page
+  ("Third-party inspection available before payment") and in the buyer guide,
+  and CLAIMS-POLICY.md already allows the service. The badge carries no figure,
+  percentage, count or rating — nothing §2 forbids — and never implies AR7
+  itself inspected the unit.
+- Placement follows each catalogue's own card: the inventory and Japan cards put
+  it at the end of the price row, the China cars card beside the body chip, the
+  machinery card in its ledger. Same words, same weight, no new layout.
+- **Tests.** `scripts/inspection-badge.test.jsx` (19) covers the component, the
+  China cars card and the one-sentence rule; `scripts/client-mount.test.jsx`
+  asserts it on every rendered inventory card and every machinery card, where
+  the real app is already mounted.
 
 ### 8.12 Still on the list
 

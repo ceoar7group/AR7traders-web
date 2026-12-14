@@ -334,6 +334,20 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
   ok(location.pathname === '/cars/toyota/prius', 'returning to the model page preserves the path');
 }
 
+// Every car card says the inspection option out loud (§4.2 item 8). The
+// inventory and the Japan catalogue share VehicleCard, so one pass over the
+// rendered grid covers both page families.
+{
+  await goto('/inventory');
+  const cards = [...document.querySelectorAll('a.car-card')];
+  ok(cards.length > 0, 'the inventory renders car cards');
+  ok(cards.every(c => c.querySelector('.inspection-badge')),
+    'every car card says "Inspection available"');
+  const badge = cards[0]?.querySelector('.inspection-badge');
+  ok((badge?.getAttribute('aria-label') || '') === 'Third-party inspection available before payment, on request',
+    'with the full sentence for a screen reader — the words on the card stay short');
+}
+
 // The showroom must not bury Japan inventory under every curated car.
 // 2026-11-29: /inventory now opens on "Newest listed first", so the curated
 // showroom block is reached by choosing Featured — the feature is kept, it is
@@ -450,6 +464,18 @@ ok(errors.filter(e => /hook|Hooks|reusable|rendered fewer/i.test(e)).length === 
 
   await goto('/machinery');
   ok(!!document.querySelector('.mch-card'), 'the machinery catalogue renders machine cards');
+  // AUDIT-2026-12-12-QA-GROWTH.md §4.2 item 8: the pre-purchase inspection used
+  // to be mentioned only inside the enquiry flow. Every machine card now says so,
+  // with the full sentence behind it for a screen reader.
+  {
+    const mch = [...document.querySelectorAll('.mch-card')];
+    ok(mch.length > 0 && mch.every(c => c.querySelector('.inspection-badge')),
+      'every machine card says "Inspection available"');
+    const badge = mch[0]?.querySelector('.inspection-badge');
+    ok(/Inspection available/.test(badge?.textContent || ''), 'in those words');
+    ok((badge?.getAttribute('aria-label') || '') === 'Third-party inspection available before payment, on request',
+      'and says who inspects and when it is paid for');
+  }
   // 2026-11-29: machines now lead with the newest listing (the highest
   // reference on the built-in catalogue), so the test follows the card for
   // AR7-MC-001 wherever it sits rather than assuming the first card is it.

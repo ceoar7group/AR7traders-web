@@ -122,6 +122,9 @@ import { fetchDealerStock } from './dealer-feed.js';
 import { MACHINES, MACHINE_TYPES, listPriceUSD, machineImages, machineByRef, machineHref, hydrateMachines, machineYearText, machineHours, machineLoc, machineBrandLockup } from './machinery-data.js';
 import { useMachineryVersion } from './machinery-hydrate.jsx';
 import { useStockDiscounts, stockDiscountFor, priceWithOffer } from './offers.js';
+// 2026-12-13 (§4.2 item 8): the inspection option belongs on the card, not only
+// inside the enquiry flow. One component, one sentence, three catalogues.
+import { InspectionBadge } from './inspection-badge.jsx';
 // A car uploaded before the 2026-10 WebP pass stores a `.jpg` photo path that
 // no longer exists on disk. vercel.json rewrites those URLs and this retries
 // them in the app; see src/image-fallback.js for the three layers.
@@ -583,7 +586,7 @@ export function VehicleCard({c,onOpen,comp,onCmp,onOffer,discounts,cif,cifDest})
  const waMsg=`Hello AR7, I'm interested in the ${carLabel} (ref ${carRef(c)}) on your website. Is it still available?`;
  return <a className="car-card page-car" href={href} onClick={onOpen?linkClick(`inventory?car=${carRef(c)}`,()=>onOpen(c)):undefined}>
  <div className="car-image"><img loading="lazy" decoding="async" width="820" height="550" src={c.image} srcSet={showroomSrcSet(c.image)} sizes={showroomSrcSet(c.image) ? SHOWROOM_CARD_SIZES : undefined} alt={carAlt(c)}/><span className={'status '+statusSlug(c.status)}>{statusLabel(t,c.status)}</span>{c.grade?<span className="grade">{t('card.grade')} <b>{c.grade}</b></span>:null}</div>
- <div className="car-info"><div className="car-head"><img loading="lazy" decoding="async" width="64" height="40" src={LOGO(c.make)} alt="" onError={logoOnError}/><div className="car-head-txt"><span className="make">{c.make}</span><h3>{c.model}</h3></div></div><div className="specs"><span><CalendarDays/> {c.year}</span><span><Gauge/> {c.km} km</span><span><Fuel/> {c.fuel}</span>{c.tr?<span><ArrowLeftRight/> {c.tr}</span>:null}</div><div className="car-bottom"><div><small>{t('card.priceFrom')}</small><VehiclePriceDisplay car={c} discounts={discounts}/></div></div>
+ <div className="car-info"><div className="car-head"><img loading="lazy" decoding="async" width="64" height="40" src={LOGO(c.make)} alt="" onError={logoOnError}/><div className="car-head-txt"><span className="make">{c.make}</span><h3>{c.model}</h3></div></div><div className="specs"><span><CalendarDays/> {c.year}</span><span><Gauge/> {c.km} km</span><span><Fuel/> {c.fuel}</span>{c.tr?<span><ArrowLeftRight/> {c.tr}</span>:null}</div><div className="car-bottom"><div><small>{t('card.priceFrom')}</small><VehiclePriceDisplay car={c} discounts={discounts}/></div><InspectionBadge compact/></div>
  {cif&&cifDest&&<div className="card-cif"><Ship/><span><small>CIF {cifDest.split(' / ')[0]} · ETA ±{cif.days} days</small><b>≈ {fmt(cif.cif)}</b></span><em>excl. import duty</em></div>}
  <div className="card-actions">
   <button type="button" className="card-wa" aria-label={'WhatsApp us about the '+carLabel} onClick={e=>{e.preventDefault();e.stopPropagation();window.open(waLink(s.whatsapp_number,waMsg),'_blank','noopener')}}><WhatsAppIcon size={14}/> WhatsApp</button>

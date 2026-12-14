@@ -539,3 +539,15 @@
    in all three catalogues, so a refused fifth pick is explained. */
 .cmp-tray-note{font-size:10px;letter-spacing:.3px;color:var(--muted);max-width:110px;line-height:1.25}
 @media(max-width:560px){.cmp-tray-note{max-width:84px;font-size:9.5px}}
+
+/* ---------- "Inspection available" on the card (§4.2 item 8) ---------- */
+/* The pre-purchase inspection was only mentioned inside the enquiry flow —
+   later than the moment a buyer compares two cards. It sits at the end of the
+   price row, quiet enough not to compete with the price, gold enough to read as
+   a service rather than a status. */
+.inspection-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid color-mix(in srgb,var(--gold) 45%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--gold) 8%,var(--card));color:var(--gold-ink);font-size:9.5px;font-weight:800;letter-spacing:.35px;white-space:nowrap;align-self:flex-end;line-height:1.2}
+.inspection-badge svg{width:12px;height:12px;flex:none}
+.car-bottom .inspection-badge,.mch-ledger .inspection-badge{margin-left:auto}
+.lhd-card .car-bottom{flex-wrap:wrap;gap:6px}
+@media(max-width:650px){.inspection-badge{font-size:9px;padding:3px 7px}}
+html[data-theme=dark] .inspection-badge{color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,var(--card))}
