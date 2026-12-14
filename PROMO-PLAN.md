@@ -1,6 +1,10 @@
 # AR7 promotion plan
 
+<<<<<<< HEAD
 Generated: 2026-12-14T08:22:30.259Z
+=======
+Generated: 2026-12-14T08:12:51.714Z
+>>>>>>> origin/main
 
 19 campaigns available, 1 already run.
 
