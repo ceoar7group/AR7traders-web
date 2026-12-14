@@ -618,10 +618,10 @@ ledger.
   values; transit is labelled an estimate; prices stay FOB with freight and
   insurance quoted in writing; no duty or tax rate is ever stated, and a page
   never prints "0 cars in stock" — it says we are sourcing the model.
-- **Tests.** `scripts/model-markets.test.mjs` (gate, prefix match, cap, copy,
-  sitemap, crawler head, SEO head) and `scripts/model-market-page.test.jsx` (the
-  rendered page: H1, port, transit estimate, sibling links, the sourcing state
-  and the model page's inbound market links).
+- **Tests.** `scripts/model-markets.test.mjs` (75: gate, prefix match, cap, copy,
+  sitemap, crawler head, SEO head) and `scripts/model-market-page.test.jsx` (20:
+  the rendered page — H1, port, transit estimate, sibling links, the sourcing
+  state and the model page's inbound market links).
 
 ### 8.12 Still on the list
 
