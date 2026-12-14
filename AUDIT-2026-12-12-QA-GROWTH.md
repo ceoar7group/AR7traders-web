@@ -227,12 +227,15 @@ Effort is rough engineering time at this codebase's standard (tests included).
 ## 6. How to reproduce
 
 ```bash
-npm run test:pages          # 538 assertions, 63 routes incl. /left-hand-drive
+npm run test:pages          # 546 assertions, 63 routes incl. /left-hand-drive
 npm run test:ui-audit       # 29 routes, 0 findings
 npm run test:seo            # sitemap, llms, canonical, alternates
-npm run test:bundle         # 152 assertions incl. every sitemap URL is a route
+npm run test:bundle         # 151 assertions incl. every sitemap URL is a route
 npm run test:ai-growth      # 292 assertions (agents, stock pools, lead matching)
 npm run test:seo-automation # idea provenance incl. the LHD-market rule
+npm run test:motion-audit   # 19 — offscreen cards, reduced-motion guards
+npm run test:public-claims  # 43 — no duty rate, no landed total, llms, languages
+npm run test:client         # 249 — the real app mounted, every card and page
 npm run test:contrast test:image-fallback test:car-alt test:crm-theme
 npm run build               # then read dist/ for the real bundle sizes
 ```
