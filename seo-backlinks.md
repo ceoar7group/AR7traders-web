@@ -1,10 +1,6 @@
 # AR7 Traders — backlink plan
 
-<<<<<<< HEAD
-Generated: 2026-12-14T08:22:31.210Z
-=======
 Generated: 2026-12-14T08:12:52.513Z
->>>>>>> origin/main
 
 - Prospects on the list: **80**
 - Contacted: **0**

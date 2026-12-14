@@ -178,12 +178,7 @@ Effort is rough engineering time at this codebase's standard (tests included).
    today the LHD and machinery pages correctly offer neither, so nothing is
    broken; the opportunity is unexploited, not mis-sold.
 7. ~~**Compare tray across all three lanes**~~ — *shipped 2026-12-13*, §8.14.
-<<<<<<< HEAD
 8. ~~**Say "inspection available" on the card**~~ — *shipped 2026-12-13*, §8.15.
-=======
-8. **Say "inspection available" on the card** — *small effort.* It currently
-   only appears inside the enquiry flow, which is later than the buyer needs it.
->>>>>>> origin/main
 
 ### 4.3 Reach
 
@@ -651,7 +646,6 @@ likes is the standard, so the tray and the modal are now written once, in
   the four-column modal, Remove, Escape, the CTA payload and the clear — plus,
   at source level, that all three lanes take the rule from the one module.
 
-<<<<<<< HEAD
 ### 8.15 "Inspection available" on the card (§4.2 item 8) — shipped 2026-12-13
 
 The pre-purchase inspection was only mentioned *inside* the enquiry flow — after
@@ -675,8 +669,6 @@ on all three catalogues.
   asserts it on every rendered inventory card and every machinery card, where
   the real app is already mounted.
 
-=======
->>>>>>> origin/main
 ### 8.12 Still on the list
 
 - ~~**Per-country, per-model landing pages** (§4.3 item 9)~~ — shipped
