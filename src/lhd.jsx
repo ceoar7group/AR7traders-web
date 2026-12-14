@@ -36,6 +36,7 @@ import { useShareAction } from './share-action.js';
 // The Japan page's buyer guide, in the China lane (2026-12-12: the two newer
 // catalogues were missing the options the Japan page has).
 import { BuyerGuide } from './buyer-guide.jsx';
+import { InspectionBadge } from './inspection-badge.jsx';
 import './pages.css';
 import './inner-page.css';
 import './detail-v2.css';
@@ -397,6 +398,7 @@ function LhdCard({ car, onOpen, onOffer, onCompare, inCompare, saved, onSave, cu
             <small>{priceNote(car.price_usd, currency)}</small>
             <strong className="lhd-price-strong">{usd(car.price_usd, currency, convert)}</strong>
           </div>
+          <InspectionBadge compact className="lhd-inspection" />
           {car.body && <span className="lhd-body-chip">{car.body}</span>}
         </div>
         <div className="card-actions">

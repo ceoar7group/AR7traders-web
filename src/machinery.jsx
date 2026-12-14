@@ -38,6 +38,7 @@ import { PhotoViewer } from './photo-viewer.jsx';
 import { useMachineryVersion } from './machinery-hydrate.jsx';
 import {useStockDiscounts, stockDiscountFor, priceWithOffer, formatDate} from './offers.js';
 import {compareNewestListed, compareOldestListed} from './listing-order.js';
+import { InspectionBadge } from './inspection-badge.jsx';
 // One compare rule for all three lanes (2026-12-13, §4.2 item 7): the cap and
 // the refusal live in src/compare-tray.jsx, not copied into each catalogue.
 import { COMPARE_MAX, toggleCompare as applyCompare } from './compare-tray.jsx';
@@ -639,6 +640,10 @@ function MachineCard({machine, onQuote, navigate, discounts, waNumber, onCompare
             : <b>{fmt(price.now)}</b>}
           {price.hasOffer && <small className="mch-offer-line">{offer?.until ? `Individual discount ends ${formatDate(offer.until)}. ` : 'Individual stock discount. '}Indicative FOB; confirmed in quotation.</small>}
         </div>
+        {/* On the card, before the enquiry — a machine can be inspected
+            (mechanical report or load test) before payment, exactly as the
+            buyer guide says for this desk. */}
+        <InspectionBadge compact className="mch-inspection" />
       </div>
       <div className="card-actions">
         <button type="button" className="card-wa" aria-label={`WhatsApp us about the ${machine.name}`} onClick={openWa}><WhatsAppIcon size={14}/> WhatsApp</button>
