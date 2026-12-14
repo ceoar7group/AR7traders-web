@@ -127,10 +127,15 @@ export function slugify(value) {
  * Shared with the serverless sitemap so a crawl target and a link can never
  * drift apart.
  */
-export function carLandingPath(make, model) {
+export function carLandingPath(make, model, country) {
   const m = slugify(make);
   if (!m) return '/inventory';
-  return '/cars/' + m + (model ? '/' + slugify(model) : '');
+  const mo = model ? slugify(model) : '';
+  // 2026-12-13 (§4.3 item 9): a model in a market — /cars/toyota/harrier/kenya.
+  // A country without a model is not a page this site has (that is
+  // /destinations/<country>), so it is ignored rather than half-built.
+  const c = mo && country ? slugify(country) : '';
+  return '/cars/' + m + (mo ? '/' + mo : '') + (c ? '/' + c : '');
 }
 
 // Promote model families represented by several trim descriptions as well as

@@ -69,6 +69,7 @@ async function assertSettingsWrite(profile, injected = {}) {
 import { vehicleSeo } from '../src/vehicle-seo.js';
 import { CATALOGUE_LINKS } from '../src/catalogue-links.js';
 import { carRef, hrefFor, carLandingPath, slugify, machinePath, machineTypePath, publishedUsdPrice } from '../src/sitemap-helpers.js';
+import { modelMarketPages } from '../src/model-markets.js';
 // Imported dealer cars are mapped by the SAME pure module the public site
 // uses, so the sitemap can only ever list a car the site actually shows.
 import { mapDealerRows } from '../src/japan-stock-map.js';
@@ -295,10 +296,14 @@ function landingEntries(listRows, dealerRows = []) {
     if (mo) touch('x:' + m + '/' + mo, carLandingPath(make, model));
   };
 
+  // Every car that survives the public visibility rules, so the model×market
+  // pages below are counted from exactly the stock these landing pages show.
+  const visible = [];
   for (const row of listRows || []) {
     if (!row || row.published === false) continue;
     if (row.status != null && SITEMAP_UNAVAILABLE.test(String(row.status))) continue;
     collect(row.make, row.model, row.updated_at);
+    visible.push({ make: row.make, model: row.model, published: true, status: row.status });
   }
   // Imported cars go through exactly the same visibility rules as their detail
   // pages (mapDealerRows drops delisted and parked rows), so a landing page can
@@ -311,12 +316,35 @@ function landingEntries(listRows, dealerRows = []) {
   }
   for (const car of mapDealerRows(raw)) {
     collect(car.make, car.model, byGoonet.get(String(car.goonet_id))?.updated_at);
+    visible.push({ make: car.make, model: car.model, published: true, status: car.status });
   }
 
   const entries = [];
   for (const { path, lastmod } of groups.values()) {
     entries.push('  <url>\n' +
       '    <loc>' + esc(SITEMAP_BASE + path) + '</loc>' +
+      (lastmod ? '\n    <lastmod>' + lastmod + '</lastmod>' : '') +
+      '\n  </url>');
+  }
+
+  // §4.3 item 9 (2026-12-13): a model in a market — /cars/toyota/harrier/kenya.
+  // The GATE lives in src/model-markets.js and is the one the page, the SEO head
+  // and the crawler renderer all read: at least MODEL_MARKET_MIN_CARS cars of
+  // that model in stock. A model under the gate is never advertised here, and a
+  // model that is withdrawn stops being advertised on the next build — the
+  // sitemap is generated from the same rows the catalogue renders.
+  const marketLastmod = new Map();
+  for (const car of visible) {
+    const key = slugify(car.make) + '/' + slugify(car.model);
+    if (!key || key === '/') continue;
+    const stamp = lastmodOf(groups.get('x:' + key)?.lastmod);
+    const prev = marketLastmod.get(key);
+    marketLastmod.set(key, prev && stamp ? (prev > stamp ? prev : stamp) : (prev || stamp));
+  }
+  for (const page of modelMarketPages(visible)) {
+    const lastmod = marketLastmod.get(slugify(page.make) + '/' + slugify(page.model)) || null;
+    entries.push('  <url>\n' +
+      '    <loc>' + esc(SITEMAP_BASE + page.path) + '</loc>' +
       (lastmod ? '\n    <lastmod>' + lastmod + '</lastmod>' : '') +
       '\n  </url>');
   }

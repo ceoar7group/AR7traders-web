@@ -22,6 +22,7 @@ import { articleBySlug, articleSeo } from './news-data.js';
 import { listPriceUSD, machineYear, machineHours } from './machinery-data.js';
 import { destinationPath } from './sitemap-helpers.js';
 import { destinationFacts, destinationFaqs } from './destinations.js';
+import { modelMarketCopy, marketBySlug, MODEL_MARKET_MIN_CARS } from './model-markets.js';
 import { priceWithOffer } from './offers.js';
 import { LANGUAGES, DEFAULT_LANG, normalizeLangCode, langHref, translate } from './i18n.js';
 import { SHARE_CARD, shareCardUrl, machineCardUrl } from './share-card.js';
@@ -160,11 +161,36 @@ export const FAQ_TOPICS = [...new Set(FAQ_ITEMS.map(x => x[2]))];
 
 const countryList = 'Pakistan, the UAE, Kenya, Tanzania, the UK and worldwide';
 
-export function carsLandingSeo(make, model, count) {
+export function carsLandingSeo(make, model, count, market = null) {
   const m = canonicalBrand(make);
   if (!m) return null;
   const n = Number.isFinite(count) && count > 0 ? count : null;
   const stock = n ? `${n} ${n === 1 ? 'vehicle' : 'vehicles'} in stock` : 'live stock';
+  // 2026-12-13 (§4.3 item 9): a model IN a market — "Toyota Harrier for sale in
+  // Kenya". The title, description, H1 and canonical all come from one place
+  // (src/model-markets.js), which is also what the crawler renderer and the
+  // sitemap read, so the three can never describe different pages.
+  const where = market ? marketBySlug(market) : null;
+  // The gate, in the head as well as in the sitemap: a model with fewer than
+  // MODEL_MARKET_MIN_CARS cars has no indexable market page, so the thin URL
+  // canonicalises to the model page instead of competing with it.
+  if (where && model && n && n >= MODEL_MARKET_MIN_CARS) {
+    const copy = modelMarketCopy({
+      make: m,
+      model: String(model).replace(/\b\w/g, c => c.toUpperCase()),
+      country: where.country,
+      count: n || 0,
+      port: where.port,
+      transit: where.transit
+    });
+    return {
+      title: copy.title,
+      description: copy.description,
+      h1: copy.h1,
+      canonicalPath: `/cars/${slugify(m)}/${slugify(model)}/${where.slug}`,
+      label: `${m} ${copy.h1.split(' for sale')[0].replace(`${m} `, '')}`
+    };
+  }
   if (model) {
     const label = String(model).replace(/\b\w/g, c => c.toUpperCase());
     return {
@@ -543,7 +569,7 @@ export function applySeo(page, carId, car, opts = {}) {
   // keeps the tags honest and takes it out of the index.
   const machineMissing = !!(page === 'machinery' && opts.machineRef && !opts.machine);
   const brand = page === 'inventory' && !isVehiclePage ? brandSeo(opts.make) : null;
-  const landing = page === 'inventory' && !isVehiclePage ? carsLandingSeo(opts.make, opts.model, opts.vehicleCount) : null;
+  const landing = page === 'inventory' && !isVehiclePage ? carsLandingSeo(opts.make, opts.model, opts.vehicleCount, opts.market) : null;
   const machineTypeSeo = page === 'machinery' && opts.machineType ? MACHINERY_SEO[String(opts.machineType).toLowerCase()] : null;
   // One machine's own page beats the type page: it is more specific, it is what
   // the visitor asked for, and it is the page that can rank for the model.
@@ -933,8 +959,10 @@ export function useSeo(page, carId, car, opts = {}) {
   // alone tells applySeo that a market was asked for and did not resolve.
   const destination = opts.destination ?? null;
   const destSlug = opts.destSlug ?? null;
+  // The market of a model×market landing page (/cars/toyota/harrier/kenya).
+  const market = opts.market ?? null;
   useEffect(() => {
-    const run = () => applySeo(page, carId, car, { vehicleMissing, make, model, machineType, machineRef, machine,
+    const run = () => applySeo(page, carId, car, { vehicleMissing, make, model, market, machineType, machineRef, machine,
       machineOfferPercent, machineOfferUntil, vehicleOfferPercent, vehicleOfferUntil, vehicleCount,
       destination, destSlug });
     run();
@@ -946,7 +974,7 @@ export function useSeo(page, carId, car, opts = {}) {
     if (typeof window === 'undefined') return undefined;
     window.addEventListener('ar7:language', run);
     return () => window.removeEventListener('ar7:language', run);
-  }, [page, carId, car, vehicleMissing, make, model, machineType, machineRef, machine,
+  }, [page, carId, car, vehicleMissing, make, model, market, machineType, machineRef, machine,
       machineOfferPercent, machineOfferUntil, vehicleOfferPercent, vehicleOfferUntil, vehicleCount,
       destination, destSlug]);
 }

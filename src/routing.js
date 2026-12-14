@@ -43,6 +43,7 @@ export function decodeRef(ref) {
 }
 
 import { carRef as _carRef, hrefFor as _hrefFor, machineHrefFor, brandFromSlug, slugify, carLandingPath, destinationPath } from './sitemap-helpers.js';
+import { marketBySlug } from './model-markets.js';
 export const carRef = _carRef;
 export const hrefFor = _hrefFor;
 
@@ -57,8 +58,8 @@ export const unslug = value => String(value || '').trim().toLowerCase().replace(
  * Returning a real path (not a query string) is what lets these rank: the
  * query-string filter view stays canonical to the path.
  */
-export function carLandingHref(make, model) {
-  return carLandingPath(make, model);
+export function carLandingHref(make, model, country) {
+  return carLandingPath(make, model, country);
 }
 
 export function carSlug(c) {
@@ -133,10 +134,10 @@ export function makeFrom(value) {
  * `?make=` URLs still resolve — `parseRoute` reads them — and every page
  * canonicalises to the path form.
  */
-export function inventoryHref(make, model) {
+export function inventoryHref(make, model, country) {
   const m = makeFrom(make);
   if (!m) return '/inventory';
-  return carLandingHref(m, model);
+  return carLandingHref(m, model, country);
 }
 
 export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
@@ -151,6 +152,7 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
   let carId = null;
   let makeSlug = null;
   let modelSlug = null;
+  let marketSlug = null;
   let machineType = null;
   let machineRef = null;
   let destSlug = null;
@@ -166,12 +168,16 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
     page = 'inventory';
     carId = carFrom(parts[1], params.get('car'), hashed.carId);
   } else if (parts[0] === 'cars' && parts[1]) {
-    // /cars/toyota and /cars/toyota/land-cruiser — indexable landing pages.
-    // They render the inventory list with its filters pre-applied; the model
-    // stays in `carModel` so the page can title itself correctly.
+    // /cars/toyota, /cars/toyota/land-cruiser and /cars/toyota/land-cruiser/kenya
+    // — indexable landing pages. The third segment is the MARKET (§4.3 item 9:
+    // "Toyota Harrier for sale in Kenya"): the same filtered list, with that
+    // route's port, transit and document pack around it. An unknown market
+    // segment leaves `marketSlug` null, so the URL still resolves to the model
+    // page instead of rendering a page about nothing.
     page = 'inventory';
     makeSlug = parts[1];
     modelSlug = parts[2] || null;
+    marketSlug = (parts[2] && parts[3] && marketBySlug(parts[3])) ? slugify(decodeRef(parts[3])) : null;
   } else if (parts[0] === 'machinery' && parts[1]) {
     // /machinery/excavators, /machinery/loaders … — one indexable page per
     // equipment type, the way machinery marketplaces organise their catalogues.
@@ -227,7 +233,12 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
     }
   }
 
-  return { page: page || 'home', carId: carId || null, make, model, machineType, machineRef: machineRef || null, destSlug: destSlug || null };
+  const market = (page === 'inventory' && !carId && marketSlug) ? (marketBySlug(marketSlug)?.country || null) : null;
+  return {
+    page: page || 'home', carId: carId || null, make, model,
+    market, marketSlug: market ? marketSlug : null,
+    machineType, machineRef: machineRef || null, destSlug: destSlug || null
+  };
 }
 
 /** Accepts navigate() strings: 'inventory', 'inventory?car=43', '/inventory/43', '#contact'. */
@@ -266,7 +277,9 @@ export function hrefFromTarget(target) {
   // unreachable by link — the bug the client-mount test now pins.
   if (r.page === 'machinery' && r.machineType) return machineHrefFor(r.machineType, r.machineRef);
   if (r.page === 'destinations' && r.destSlug) return destinationPath(r.destSlug);
-  if (typeof target === 'string' && /^\/cars\/[^/?#]+(?:\/[^/?#]+)?\/?(?:[?#]|$)/i.test(target) && r.make && !r.carId) return carLandingHref(r.make, r.model);
+  if (typeof target === 'string' && /^\/cars\/[^/?#]+(?:\/[^/?#]+)?(?:\/[^/?#]+)?\/?(?:[?#]|$)/i.test(target) && r.make && !r.carId) {
+    return carLandingHref(r.make, r.model, r.market);
+  }
   const href = hrefFor(r.page, r.carId);
   // Brand filters live in the query string, never in the hash (a `?` in the
   // hash is dropped by browsers on reload — see the note at the top).
@@ -292,6 +305,13 @@ export function canonicalHref(loc) {
   if (route.make) params.set('make', route.make);
   else params.delete('make');
   // One canonical per market page, exactly as for a machine or a brand landing.
+  // A model-in-a-market page is its own URL (`/cars/toyota/harrier/kenya`), and
+  // no `?make=` may ride along: two addresses for one page is how a landing
+  // page competes with itself.
+  if (route.page === 'inventory' && route.make && route.model && route.market) {
+    params.delete('make');
+    return carLandingPath(route.make, route.model, route.market) + hashFor(route.page, route.carId);
+  }
   const base = (route.page === 'destinations' && route.destSlug)
     ? destinationPath(route.destSlug)
     : hrefFor(route.page, route.carId);
@@ -333,7 +353,7 @@ export function rememberVehicle(carId) {
   } catch { /* private mode */ }
 }
 
-export function writeLocation(page, carId, { replace = false, make = null, model = null, machineType = null, machineRef = null, destSlug = null } = {}) {
+export function writeLocation(page, carId, { replace = false, make = null, model = null, market = null, machineType = null, machineRef = null, destSlug = null } = {}) {
   const params = new URLSearchParams(String(location.search || '').replace(/^\?/, ''));
   params.delete('car');
   const m = makeFrom(make);
@@ -345,7 +365,7 @@ export function writeLocation(page, carId, { replace = false, make = null, model
   const path = (page === 'machinery' && machineType)
     ? machineHrefFor(machineType, machineRef)
     : (page === 'destinations' && destSlug) ? destinationPath(destSlug)
-    : (m && page === 'inventory' && !carId) ? carLandingHref(m, model) : hrefFor(page, carId);
+    : (m && page === 'inventory' && !carId) ? carLandingHref(m, model, market) : hrefFor(page, carId);
   // The CRM owns its own hash: /crm#leads or /crm#vehicles/listings name the
   // open desk (src/crm.jsx deskFromHash), so a refresh or shared link reopens
   // it. Only legacy route hashes (#/page shapes) may be replaced here —

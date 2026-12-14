@@ -596,10 +596,37 @@ its cancel; `scripts/lhd-source.test.mjs` grows to **282** for the gallery
 discovery, the reason codes, the thin gallery, the name search and the skip
 ledger.
 
+### 8.13 Model × market landing pages (§4.3 item 9) — shipped 2026-12-13
+
+`/cars/<make>/<model>/<country>`, e.g. https://ar7traders.com/cars/toyota/harrier/kenya
+— the query these buyers actually type.
+
+- **One definition, one gate.** `src/model-markets.js` owns the page: the market
+  comes from `src/destinations.js` (real port, real transit window), the stock is
+  the model's sellable cars (exact name or `-` prefix, so `Harrier` covers
+  `Harrier Premium`), and `MODEL_MARKET_MIN_CARS = 3` is the audit's own gate.
+- **The gate holds everywhere it is enforced.** Over it: the page is indexable,
+  self-canonical, has the market H1 and title, and is listed in the sitemap and
+  in `llms.txt`. Under it: the URL still answers (a bookmark must not dead-end)
+  but it wears the model page's heading, title and canonical and is `noindex`,
+  and it is never advertised in the sitemap — so a two-car page cannot compete
+  with the model page that lists those two cars.
+- **No orphan pages.** The model page offers "Ship this model to" links for every
+  market it qualifies in, and each market page links to its siblings, to the
+  destination guide and back to the model page.
+- **The claims stay honest.** Port and transit are the destination module's real
+  values; transit is labelled an estimate; prices stay FOB with freight and
+  insurance quoted in writing; no duty or tax rate is ever stated, and a page
+  never prints "0 cars in stock" — it says we are sourcing the model.
+- **Tests.** `scripts/model-markets.test.mjs` (75: gate, prefix match, cap, copy,
+  sitemap, crawler head, SEO head) and `scripts/model-market-page.test.jsx` (20:
+  the rendered page — H1, port, transit estimate, sibling links, the sourcing
+  state and the model page's inbound market links).
+
 ### 8.12 Still on the list
 
-- **Per-country, per-model landing pages** (§4.3 item 9) — the highest-ceiling
-  SEO work left, gated on ≥3 cars in stock.
+- ~~**Per-country, per-model landing pages** (§4.3 item 9)~~ — shipped
+  2026-12-13, see §8.13.
 - **Swahili, French and Portuguese before Russian** (§4.3 item 10) — the i18n
   framework carries 15 languages; which get genuinely translated copy is an
   editorial decision, not a code one.

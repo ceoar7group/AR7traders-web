@@ -481,3 +481,57 @@
 @media (max-width: 620px) {
   .inv-also { padding: 14px; }
 }
+
+/* 2026-12-13 (§4.3 item 9): the model-in-a-market band on
+   /cars/<make>/<model>/<country>. It sits where the brand-context card does —
+   above the toolbar — so the route's facts are read before the grid. */
+.landing-market {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 22px;
+  margin: 0 0 18px;
+  padding: 22px 24px;
+  border: 1px solid var(--line, #e4e0d6);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fbfaf6, #fff);
+}
+.landing-market-facts h2 { margin: 6px 0 8px; font-size: clamp(20px, 2.4vw, 27px); letter-spacing: -.015em; }
+.landing-market-facts p { margin: 0 0 12px; max-width: 60ch; color: var(--ink-soft, #4a5c52); }
+.landing-market-dl { display: grid; gap: 8px; margin: 0 0 14px; }
+.landing-market-dl div { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.landing-market-dl dt { min-width: 150px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #7b8a82); }
+.landing-market-dl dd { margin: 0; font-weight: 700; }
+.landing-market-dl small { font-weight: 500; color: var(--muted, #7b8a82); }
+.landing-market-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.landing-market-others { align-self: start; display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+.landing-market-others small { flex-basis: 100%; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted, #7b8a82); }
+.landing-market-others a {
+  padding: 6px 11px;
+  border: 1px solid var(--line, #e4e0d6);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+}
+.landing-market-others a:hover { border-color: var(--gold, #b98b2e); }
+@media (max-width: 860px) {
+  .landing-market { grid-template-columns: 1fr; padding: 18px; }
+}
+
+/* The model page's "ship this model to" row — the inbound link that keeps the
+   model×market pages from being sitemap-only orphans. */
+.landing-market-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 0; }
+.landing-market-nav small { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted, #7b8a82); }
+.landing-market-nav a {
+  padding: 5px 10px;
+  border: 1px solid var(--line, #e4e0d6);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+}
+.landing-market-nav a:hover { border-color: var(--gold, #b98b2e); }

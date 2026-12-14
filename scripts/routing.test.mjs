@@ -210,5 +210,21 @@ ok(parseRoute({ pathname: '/', hash: '#/japan-stock', search: '' }).page === 'in
 ok(PAGE_REDIRECTS['japan-stock'] === 'inventory', 'PAGE_REDIRECTS maps japan-stock to inventory');
 ok(![...PAGES].includes('japan-stock'), 'japan-stock is no longer a registered page');
 
+// ---- a model in a market (§4.3 item 9) ------------------------------------
+// /cars/toyota/harrier/kenya is one page with one URL. It must parse into the
+// three parts, keep its own canonical, and never turn an unknown third segment
+// into a dead end — an unknown country is the model page, which is what the
+// address meant before the market pages existed.
+const marketRoute = parseRoute({ pathname: '/cars/toyota/harrier/kenya', hash: '', search: '' });
+ok(marketRoute.page === 'inventory', 'a model-in-a-market URL is the inventory page');
+ok(marketRoute.make === 'Toyota' && marketRoute.model === 'harrier', 'with the make and model recovered');
+ok(marketRoute.marketSlug === 'kenya' && marketRoute.market === 'Kenya', 'and the market named, not just slugged');
+ok(hrefFromTarget('/cars/toyota/harrier/kenya') === '/cars/toyota/harrier/kenya', 'the path survives link normalisation');
+ok(inventoryHref('Toyota', 'harrier', 'Kenya') === '/cars/toyota/harrier/kenya', 'and inventoryHref can build it');
+ok(inventoryHref('Toyota', 'harrier') === '/cars/toyota/harrier', 'the model page is unchanged');
+const unknownMarket = parseRoute({ pathname: '/cars/toyota/harrier/atlantis', hash: '', search: '' });
+ok(unknownMarket.make === 'Toyota' && unknownMarket.model === 'harrier', 'an unknown market keeps the model page');
+ok(!unknownMarket.market && !unknownMarket.marketSlug, 'and never invents a market');
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL PASS');
 process.exit(failed ? 1 : 0);
