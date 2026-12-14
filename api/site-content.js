@@ -1360,6 +1360,9 @@ async function lhdDispatch(req, res, action, injected = {}) {
         sort: body.sort || null,
         maxPrice: body.maxPrice ?? null,
         minPhotos: body.minPhotos ?? null,
+        // A car name ("Chery Tiggo 9") crawls the source's own search instead of
+        // its catalogue — the same on-demand search the Japan desk offers.
+        query: typeof body.query === 'string' && body.query.trim() ? body.query.trim().slice(0, 80) : null,
         refresh: body.refresh === true
       });
       return send(res, 200, out);
@@ -1386,6 +1389,8 @@ async function lhdDispatch(req, res, action, injected = {}) {
         refreshed: out.refreshed.length,
         skipped: out.skipped.map(s => ({ url: s.preview?.url || null, reason: s.reason })),
         failed: out.invalid.map(i => ({ url: i.preview?.url || null, problems: i.problems })),
+        // Imported with a thin gallery: named, never refused (2026-12-13).
+        thin: (out.thin || []).map(t => ({ url: t.url, note: t.note })),
         cars: out.created.map(r => toPublicLhd({ ...r, published: true })),
         note: out.refreshed.length
           ? `${out.created.length} new car(s) and ${out.refreshed.length} existing car(s) refreshed. Photographs were copied into our own storage — no supplier URL was published.`

@@ -17,7 +17,8 @@
 //     keeps the link internally for dedupe, toPublicLhd() drops it.
 import {
   LHD_SOURCES, DEFAULT_LHD_SOURCE, normalizeLhdSource, normalizeLhdSort,
-  parseLhdListing, parseLhdProduct, filterAndSortLhd, lhdListingUrl
+  parseLhdListing, parseLhdProduct, filterAndSortLhd, lhdListingUrl,
+  lhdSearchUrl, lhdMatchesQuery
 } from '../src/lhd-source.js';
 import {
   SCRAPER_UA, MAX_SCRAPER_MACHINES, SCRAPER_DELAY_MS, SCRAPER_FETCH_TIMEOUT_MS,
@@ -43,6 +44,11 @@ export async function runLhdScraper(db, {
   minPhotos = null,
   markup = null,
   refresh = false,
+  // 2026-12-13 (owner): "like the japan car scraper this china car scraper
+  // should have option to search and scrap cars via mentioning the car's name".
+  // A query crawls the SOURCE's own product search instead of its catalogue,
+  // and only cards that actually mention the name are read.
+  query = null,
   fetch: fetchImpl = null,
   sleep: sleepImpl = null,
   now = Date.now,
@@ -57,7 +63,8 @@ export async function runLhdScraper(db, {
   const previews = [];
   const stats = {
     pages: 0, links: 0, fetched: 0, watermarkRejected: 0, deduped: 0,
-    priceFiltered: 0, capped: 0, robotsBlocked: 0, refreshable: 0
+    priceFiltered: 0, capped: 0, robotsBlocked: 0, refreshable: 0,
+    queryFiltered: 0, noPhoto: 0, photoShort: 0
   };
 
   let settings = {};
@@ -127,9 +134,17 @@ export async function runLhdScraper(db, {
   // ---- 1. listing pages → candidate rows ----------------------------------
   const candidates = [];
   const seenCandidate = new Set();
-  for (let page = 1; page <= pageCount; page++) {
+  const nameQuery = String(query || '').trim();
+  if (nameQuery && !lhdSearchUrl(sourceKey, nameQuery, 1)) {
+    warnings.push(`${spec.label} has no product search the desk can use — the name search needs the bymotorcar source, or clear the box to crawl the catalogue.`);
+  }
+  const searchMode = !!nameQuery && !!lhdSearchUrl(sourceKey, nameQuery, 1);
+  // A name search reads the first page of the source's results and stops: the
+  // operator asked for one car, not for a catalogue walk.
+  const pagesToWalk = searchMode ? 1 : pageCount;
+  for (let page = 1; page <= pagesToWalk; page++) {
     if (exhausted()) break;
-    const url = lhdListingUrl(sourceKey, page);
+    const url = searchMode ? lhdSearchUrl(sourceKey, nameQuery, page) : lhdListingUrl(sourceKey, page);
     if (!(await pathAllowed(url))) {
       stats.robotsBlocked++;
       warnings.push(`robots.txt disallows ${new URL(url).pathname} (or could not be read) — crawl stopped.`);
@@ -147,6 +162,13 @@ export async function runLhdScraper(db, {
       const key = normUrl(row.url);
       if (seenCandidate.has(key)) continue;
       seenCandidate.add(key);
+      // A search result page can also carry "related" products. Only the cards
+      // that mention the name the operator typed are this search's answers.
+      if (searchMode && !lhdMatchesQuery(row, nameQuery)) {
+        stats.queryFiltered++;
+        skipped.push({ url: row.url, reason: `does not mention "${nameQuery}"` });
+        continue;
+      }
       if (seenUrls.has(key)) {
         // 2026-12-11: a known car was skipped outright, which meant a bad
         // gallery could never be repaired — the crawl that would fix it never
@@ -195,20 +217,33 @@ export async function runLhdScraper(db, {
       title: detail.title || cand.title
     };
     merged.photos_rejected = (detail.photos_rejected || 0) + (cand.photos_rejected || 0);
-    if (merged.photos_rejected > 0 && merged.images.length === 0) {
-      stats.watermarkRejected++;
-      skipped.push({ url: cand.url, reason: `photographs are watermarked (${merged.photos_rejected}) — not imported` });
+    merged.photos_dropped = Array.isArray(detail.photos_dropped) ? detail.photos_dropped : [];
+    if (!merged.images.length) {
+      // Say what was actually there. "Watermarked" is a verdict; this is a
+      // report — a page with no photographs at all is a different fault from a
+      // page whose photographs are all marked, and the desk must not confuse
+      // the two (owner report, 2026-12-13).
+      const why = [...new Set(merged.photos_dropped.map(d => d.reason).filter(Boolean))].slice(0, 2).join('; ');
+      if (merged.photos_rejected > 0) stats.watermarkRejected++;
+      stats.noPhoto++;
+      skipped.push({
+        url: cand.url,
+        reason: merged.photos_rejected > 0
+          ? `no publishable photograph — ${merged.photos_rejected} left out (${why || 'marked copy'})`
+          : 'no photograph on the page — the gallery may be rendered by a script this crawl cannot run'
+      });
       continue;
     }
     const plan = filterAndSortLhd([merged], { sort: sortOrder, maxPriceUsd, minPhotos: minPhotoCount });
     if (!plan.kept.length) {
       const reason = plan.filteredOut[0]?.reason || 'failed the desk rules';
-      if (/watermark|clean photo/i.test(reason)) stats.watermarkRejected++;
+      if (/no publishable photograph/i.test(reason)) stats.noPhoto++;
       else if (/ceiling/i.test(reason)) stats.priceFiltered++;
       skipped.push({ url: cand.url, reason });
       continue;
     }
     const kept = plan.kept[0];
+    if (kept.photoShort) stats.photoShort++;
     previews.push({
       ...kept,
       markupPct,
@@ -227,19 +262,51 @@ export async function runLhdScraper(db, {
   if (timedOut) warnings.push(refresh
     ? 'Time limit reached. The previews collected so far are complete; run again for the next batch.'
     : 'Time limit reached. The previews collected so far are complete; run again for the next batch — links already in the desk are skipped.');
-  if (!keptFinal.length && !warnings.length) {
-    warnings.push('No car passed the rules this run. If the source is Made-in-China, its photographs are watermarked and every listing is rejected by the owner’s rule — switch the source or paste a clean listing link.');
+  // ---- why nothing came back (2026-12-13) --------------------------------
+  // The old text here asserted a cause ("its photographs are watermarked") no
+  // matter what had actually happened, which is how a gallery the crawl could
+  // not see was reported to the owner as a watermark. The notes are now built
+  // from the skip list itself: a count per reason, most common first.
+  const reasonCounts = new Map();
+  for (const item of skipped) {
+    const reason = String(item?.reason || '').replace(/US\$[\d,]+/g, 'US$…').replace(/\d+/g, 'N');
+    reasonCounts.set(reason, (reasonCounts.get(reason) || 0) + 1);
+  }
+  const diagnosis = [...reasonCounts.entries()]
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count);
+  if (!keptFinal.length) {
+    const where = searchMode ? `“${nameQuery}”` : 'this run';
+    if (diagnosis.length) {
+      const top = diagnosis[0];
+      // The most common cause deserves the action that fixes it: if every
+      // car was already here, "skipped" alone looks like a broken crawl.
+      const remedy = /already in the desk/i.test(top.reason)
+        ? ' Tick "Refresh cars already in the desk" to re-read them and repair their galleries.'
+        : '';
+      warnings.push(`Nothing came back for ${where}: ${skipped.length} listing${skipped.length === 1 ? '' : 's'} skipped — ${top.count} × ${top.reason}${diagnosis.length > 1 ? `, and ${skipped.length - top.count} more for other reasons` : ''}.${remedy}`);
+    } else if (!warnings.length) {
+      warnings.push(`The crawl reached ${stats.pages} listing page${stats.pages === 1 ? '' : 's'} and found no car to preview — the source may have changed its markup.`);
+    }
+  } else if (stats.photoShort) {
+    warnings.push(`${stats.photoShort} car${stats.photoShort === 1 ? '' : 's'} came back with fewer photographs than the desk prefers. They are previewed anyway — untick any you would rather not list.`);
   }
 
   return {
     ok: true,
     partial: timedOut,
     source: { key: sourceKey, label: spec.label },
+    query: searchMode ? nameQuery : null,
     previews: keptFinal,
     skipped,
     warnings,
+    // The skip ledger, most common reason first: the desk renders it, so "0 cars
+    // ready" always comes with its own explanation.
+    diagnosis,
     stats: { ...stats, previews: keptFinal.length, delays: Math.max(0, fetchCount - 1) },
-    note: 'Previews only — nothing was written. Untick anything you do not want, then import the rest.'
+    note: searchMode
+      ? `Preview only, for the name “${nameQuery}” — nothing was written. Untick anything you do not want, then import the rest.`
+      : 'Previews only — nothing was written. Untick anything you do not want, then import the rest.'
   };
 }
 

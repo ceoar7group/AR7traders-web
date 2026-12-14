@@ -83,6 +83,16 @@
 .lhd-stock-actions button.on { background: #e8f3ed; border-color: #b7d6c6; color: #1d5c40; }
 .lhd-stock-actions button.danger:hover { background: #fdeceb; border-color: #f0c2bd; color: #8c2318; }
 .lhd-empty-note { margin: 0; font-size: 13px; color: var(--crm-muted, #64746b); }
+.lhd-empty-note p { margin: 0 0 8px; }
+/* The skip ledger: "0 cars ready" always arrives with its own explanation. */
+.lhd-diagnosis { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 12.5px; }
+.lhd-diagnosis b { color: var(--crm-ink, #16281f); }
+/* Name search, next to the run button — the Japan desk's on-demand search. */
+.lhd-name-search { min-width: 210px; }
+.lhd-name-search-row { display: flex; gap: 6px; align-items: stretch; }
+.lhd-name-search-row input { flex: 1; min-width: 0; text-transform: none; letter-spacing: 0; }
+.lhd-name-search-go { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.lhd-preview-cancel { white-space: nowrap; }
 
 @media (max-width: 780px) {
   .lhd-stock-row { grid-template-columns: 24px 64px minmax(0, 1fr); grid-template-areas: 'pick photo main' '. price actions'; }

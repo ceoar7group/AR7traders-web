@@ -530,7 +530,73 @@ without a budget band was given `price_max: 0` — a criterion that matches
 nothing, silently, forever. `null` now stays `null`, and a genuine `$0` floor is
 still kept.
 
-### 8.10 Still on the list
+### 8.10 The China scraper stopped calling clean cars watermarked
+
+Owner report, with a screenshot of the Chinese cars desk showing *"0 cars ready"*
+under the bymotorcar source: **"on this web all cars are without watermark yet the
+china car scrapper is assuming them as water marked — although it has previously
+imported cars nicely by removing web logo pic and some extra pics."**
+
+The rule was right; the *report* was not — and behind the one wrong sentence
+there were three separate faults:
+
+1. **A gallery rendered by script looked like a gallery full of watermarks.**
+   `parseLhdProduct()` read `<img>` tags only. A theme that lazy-loads its gallery
+   leaves those as placeholders and puts the real uploads in JSON-LD or in
+   WooCommerce's `data-product_gallery`. The car then had *no photograph at all*,
+   and "no photographs" was reported as "watermarked". `lhdDeclaredPhotos()` now
+   reads the page's own statement of its gallery first, and a `data:` placeholder
+   is refused as the placeholder it is rather than imported as a one-pixel gif.
+2. **A thin gallery was refused, in the watermark rule's own words.**
+   `filterAndSortLhd()` dropped a car with fewer than *n* clean photos with
+   "watermark-free listings need 3+", and `validateLhdRow()` refused it again at
+   import. That is not the owner's rule: a **marked** photograph must not be
+   published, and it is not — it is dropped, per photograph, keeping the car.
+   A car now needs one publishable photograph; a thin gallery is flagged
+   `photoShort` and stated plainly ("only 1 publishable photograph — the desk
+   prefers 3"), and the operator decides.
+3. **"Nothing came back" asserted a cause.** The closing warning said the source
+   was Made-in-China and its photographs watermarked *whatever* had happened —
+   including the most common empty run of all, every car already on the desk. It
+   is now built from the skip ledger: *"Nothing came back for this run: 16
+   listings skipped — 16 × already in the desk. Tick 'Refresh cars already in the
+   desk' to re-read them."*
+
+Every refusal also carries its own reason now (`photos_dropped`: `logo-shape`,
+`placeholder`, `marketplace`, `watermark-uri`), so the preview card says *"2
+pictures left out — the site logo or a banner, not a car photo; an inline
+placeholder, not a photograph"* instead of stamping the car. And one genuine
+false positive fell out of the investigation: a slug containing **`brand-new`**
+tripped the branding rule, so a perfectly good photograph of the car was dropped
+as the site's brand plate. `brand-new` and `brandnew` no longer match.
+
+### 8.11 One preview pattern, three desks
+
+Two gaps, both owner-reported in the same message:
+
+- **Search by name, China cars.** *"like the japan car scraper this china car
+  scraper should have option to search and scrap cars via mentioning the car's
+  name."* The desk now has **Find a car by name**: it crawls the source's own
+  product search (`/?s=…&post_type=product`) instead of the whole catalogue, keeps
+  only the cards that actually mention the name — a search page also carries
+  "related" products — and names the car in the preview header (`Preview — 1 car
+  ready for "Chery Tiggo 9"`).
+- **Per-photograph ticks and a cancel, everywhere.** The China and Japan desks
+  already showed every photograph with a tick each; the machinery preview showed
+  the *first* one, so a supplier's junk second picture could only be removed after
+  being imported. Machinery candidates now carry the same strip (tick to drop,
+  `N of M photographs will be imported`), the confirm sends exactly what was
+  ticked, and all three desks offer the same escape hatch — **Cancel preview** —
+  which writes nothing and says so.
+
+`scripts/lhd-desk-search.test.jsx` (28 assertions) drives the real desk in jsdom
+for the name search, the honest photo reasons, the thin gallery and the cancel;
+`scripts/machinery-photos.test.jsx` (21) does the same for the machinery strip and
+its cancel; `scripts/lhd-source.test.mjs` grows to **282** for the gallery
+discovery, the reason codes, the thin gallery, the name search and the skip
+ledger.
+
+### 8.12 Still on the list
 
 - **Per-country, per-model landing pages** (§4.3 item 9) — the highest-ceiling
   SEO work left, gated on ≥3 cars in stock.

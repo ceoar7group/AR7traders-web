@@ -4584,9 +4584,12 @@ export function GoonetStockView({ token, rows, profile, notify, onEdit, onDelete
                   </button>
                 </>
               )}
+              {/* "If I don't want to list any then cancel" — the Japan desk's
+                  own cancel, named the way the other two desks name it. */}
               <button type="button" disabled={syncing}
+                aria-label="Cancel preview"
                 onClick={() => { setSearchPreview(null); setSelectedSearchIds(new Set()); setCatalogEdits({}); }}>
-                <X size={13} /> Clear
+                <X size={13} /> Cancel preview
               </button>
             </div>
           </div>
@@ -7259,6 +7262,12 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
   // search + preview + import, so a 24-candidate run can be narrowed to the
   // machines the operator is actually looking at.
   const [candidateQuery, setCandidateQuery] = useState('');
+  // Per-photograph ticks in the preview (owner, 2026-12-13: "the japan car
+  // scraper and machinery scraper should have previews of all the pics and
+  // select unselect option"). Keyed by candidate key, exactly like the
+  // selection, so a tick can never land on another machine. Absent = every
+  // photograph the scraper read, which is what an untouched preview imports.
+  const [photoKeep, setPhotoKeep] = useState({});
   const [purgeBusy, setPurgeBusy] = useState(false);
   const [visibilityAudit, setVisibilityAudit] = useState(null);
   const [auditBusy, setAuditBusy] = useState(false);
@@ -7282,6 +7291,7 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
       const out = await machineryImport('preview', { url: url.trim(), rights: rights || null }, token);
       const list = out.machine ? [out.machine] : [];
       setCandidateQuery('');
+      setPhotoKeep({});
       setPreview({...out, machines: list, previews: [{warnings: out.warnings || [], review: out.review}], isScraper: false});
       setSelectedCandidateKeys(new Set(list.map((machine, index) => machineryCandidateKey(machine, index))));
       notify(`Previewed ${out.machine?.name || 'that link'} — preview only; nothing has been written`);
@@ -7298,9 +7308,40 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
     return [machine.name, machine.brand, machine.model, machine.type, machine.year]
       .filter(Boolean).join(' ').toLowerCase().includes(q);
   });
+  /** The photographs still ticked for one candidate (default: all of them). */
+  const keptPhotos = (machine, key) => {
+    const chosen = photoKeep[key];
+    if (Array.isArray(chosen)) return chosen;
+    return Array.isArray(machine?.images) ? machine.images : [];
+  };
+  const togglePhoto = (key, src, machine) => setPhotoKeep(prev => {
+    const current = Array.isArray(prev[key]) ? prev[key] : (Array.isArray(machine?.images) ? machine.images : []);
+    const next = current.includes(src) ? current.filter(u => u !== src) : [...current, src];
+    return { ...prev, [key]: next };
+  });
   const selectedMachines = candidateRows
     .filter(candidate => selectedCandidateKeys.has(candidate.key))
     .map(candidate => candidate.machine);
+  /** What the confirm sends: the photographs the operator kept. */
+  const selectedPayload = candidateRows
+    .filter(candidate => selectedCandidateKeys.has(candidate.key))
+    .map(candidate => {
+      const kept = keptPhotos(candidate.machine, candidate.key);
+      const all = Array.isArray(candidate.machine?.images) ? candidate.machine.images : [];
+      if (kept.length === all.length) return candidate.machine; // untouched
+      return { ...candidate.machine, images: kept };
+    });
+
+  /** "If I don't want to list any" — discard the whole preview, write nothing. */
+  const cancelPreview = () => {
+    setPreview(null);
+    setSelectedCandidateKeys(new Set());
+    setPhotoKeep({});
+    setRefusedKeys(new Set());
+    setCandidateQuery('');
+    setError('');
+    notify('Preview cancelled — nothing was imported.');
+  };
 
   const setAllCandidates = selected => setSelectedCandidateKeys(current => {
     if (!selected) {
@@ -7340,7 +7381,9 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
         return;
       }
       const out = await machineryImport('confirm', {
-        machines: list,
+        // The photos the operator kept, per machine. An untouched candidate is
+        // sent exactly as the scraper returned it.
+        machines: selectedPayload,
         rights: preview.confirmWith?.rights || rights || null,
         adapter: preview.confirmWith?.adapter || null,
         source: preview.isScraper ? 'scraper' : 'supplier-link'
@@ -7351,7 +7394,7 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
       // on screen with its reason, fixable in place (see the inline editor).
       if (account.everythingWrote) {
         setPreview(null); setUrl(''); setRights('supplier-listing'); setSelectedCandidateKeys(new Set());
-        setRefusedKeys(new Set());
+        setPhotoKeep({}); setRefusedKeys(new Set());
       } else {
         setRefusedKeys(refusedCandidateKeys(candidateRows, selectedCandidateKeys, account.refused));
       }
@@ -7580,7 +7623,7 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
           />
         </label>
         <button className="crm-import-toggle crm-scraper-toggle" type="button" onClick={async () => {
-          setBusy(true); setError(''); setPreview(null); setSelectedCandidateKeys(new Set());
+          setBusy(true); setError(''); setPreview(null); setSelectedCandidateKeys(new Set()); setPhotoKeep({});
           try {
             const scraperPayload = {
               ...(scrapeAll ? { categories: ['all'], limit: batch } : { category: scrapeCat, limit: batch }),
@@ -7666,6 +7709,10 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
                 <div>
                   <button type="button" onClick={() => setAllCandidates(true)} disabled={busy || selectedMachines.length === candidateRows.length}>Select all</button>
                   <button type="button" onClick={() => setAllCandidates(false)} disabled={busy || selectedMachines.length === 0}>Select none</button>
+                  {/* "If I don't want to list any of them" — one click, nothing written. */}
+                  <button type="button" className="crm-scraper-cancel" onClick={cancelPreview} disabled={busy}>
+                    <X size={13} /> Cancel preview
+                  </button>
                 </div>
               </div>
               {candidateQuery.trim() && (
@@ -7692,6 +7739,41 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
                           {sm.listPrice ? ` · indicative list $${Number(sm.listPrice).toLocaleString('en-US')}` : ' · no list price'}
                           {` · ${sm.images?.length || 0} usable photo(s)`}
                         </span>
+                        {(() => {
+                          const allPhotos = Array.isArray(sm.images) ? sm.images : [];
+                          if (!allPhotos.length) return null;
+                          const kept = keptPhotos(sm, key);
+                          return (
+                            <>
+                              <div
+                                className="crm-scraper-photos"
+                                role="group"
+                                aria-label={`Photographs of ${sm.name || sm.model || 'this machine'} — untick any you do not want imported`}
+                              >
+                                {allPhotos.slice(0, 12).map(src => {
+                                  const on = kept.includes(src);
+                                  return (
+                                    <button
+                                      key={src}
+                                      type="button"
+                                      className={'crm-scraper-photo' + (on ? ' kept' : ' dropped')}
+                                      aria-pressed={on}
+                                      title={on ? 'Untick to leave this photograph out' : 'Tick to keep this photograph'}
+                                      disabled={busy}
+                                      onClick={() => togglePhoto(key, src, sm)}
+                                    >
+                                      <img src={src} alt="" width={52} height={38} loading="lazy" decoding="async" />
+                                      {on && <Check size={11} />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <small className="crm-scraper-photo-note">
+                                {kept.length} of {allPhotos.length} photograph{allPhotos.length === 1 ? '' : 's'} will be imported
+                              </small>
+                            </>
+                          );
+                        })()}
                         <small>Photo basis recorded: {sm.source?.rights || rights || 'supplier-listing'} · a watermarked copy is flagged for replacement, not dropped.</small>
                         {sm.source?.url && <a href={sm.source.url} target="_blank" rel="noopener noreferrer">Open supplier source <ExternalLink size={12}/></a>}
                         {refusedKeys.has(key) && (
@@ -7718,7 +7800,10 @@ export function MachineryImportPanel({ token, canWrite, canSetDefault = false, n
                   );
                 })}
               </ul>
-              <p className="crm-hint">Preview only: nothing has been written. Review each candidate, select the rows to import, then confirm the write. A run can return at most {SCRAPER_RUN_LIMIT} candidates.</p>
+              <p className="crm-hint">
+                Preview only: nothing has been written. Review each candidate, tick the photographs to import, select the rows,
+                then confirm the write — or Cancel preview and list none of them. A run can return at most {SCRAPER_RUN_LIMIT} candidates.
+              </p>
             </section>
           )}
 

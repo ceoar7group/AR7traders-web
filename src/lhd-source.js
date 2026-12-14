@@ -42,7 +42,12 @@ export const LHD_SOURCES = {
     // The site's own filter has this exact option; using it means the crawl
     // page order already starts at the cheapest car.
     sortPath: 'price-asc',
-    requiresLhd: true
+    requiresLhd: true,
+    // 2026-12-13 (owner): "like the japan car scraper this china car scraper
+    // should have option to search and scrap cars via mentioning the car's
+    // name". This is the source's own product search — the same index its
+    // catalogue uses, so a name that is on the site is found there.
+    searchPath: q => `/?s=${encodeURIComponent(q)}&post_type=product`
   },
   madeinchina: {
     key: 'madeinchina',
@@ -53,11 +58,41 @@ export const LHD_SOURCES = {
     // The catalogue is one long page; asking for "page 2" would refetch it.
     paged: false,
     sortPath: null,
-    requiresLhd: true
+    requiresLhd: true,
+    searchPath: q => `/products-search/hot-china-products/${encodeURIComponent(q.replace(/\s+/g, '_'))}.html`
   }
 };
 
 export const DEFAULT_LHD_SOURCE = 'bymotorcar';
+
+/**
+ * The source's own keyword-search address for a car name ("Chery Tiggo 9"), or
+ * null when that source has no search the desk can rely on.
+ *
+ * Deliberately the SOURCE's search, not ours: the desk asks the catalogue that
+ * has the car. The result is then read by the same parser as any listing page,
+ * so a search hit becomes an ordinary preview — same gallery rules, same
+ * watermark rule, same tick boxes.
+ */
+export function lhdSearchUrl(sourceKey, query, page = 1) {
+  const s = LHD_SOURCES[normalizeLhdSource(sourceKey)];
+  const q = String(query || '').trim().replace(/\s+/g, ' ');
+  if (!s || !q || typeof s.searchPath !== 'function') return null;
+  const n = Math.max(1, Math.floor(Number(page) || 1));
+  const path = s.searchPath(q);
+  // Only the first page of a search is read by default: a name search is
+  // narrow by nature, and paging a search result set is how a crawl stops
+  // being about the car the operator named.
+  return s.origin + (n <= 1 ? path : path + (path.includes('?') ? '&' : '?') + `paged=${n}`);
+}
+
+/** Does the text of a card actually mention what the operator asked for? */
+export function lhdMatchesQuery(row, query) {
+  const tokens = String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 1);
+  if (!tokens.length) return true;
+  const hay = [row?.title, row?.brand, row?.model, row?.url].filter(Boolean).join(' ').toLowerCase().replace(/[-_/]+/g, ' ');
+  return tokens.every(t => hay.includes(t));
+}
 
 /** Which source key a stored value means (unknown → default). */
 export function normalizeLhdSource(key) {
@@ -81,35 +116,75 @@ export function lhdListingUrl(sourceKey, page = 1) {
 // this module adds the filename shapes suppliers use for a branded copy.
 const LHD_LOGO_SHAPE = /(?:^|[/_-])(logo|brand|watermark|banner|placeholder|no-?image|spacer)(?:[/_.-]|$)/i;
 
-/** True when a photograph may not be published for an imported LHD car. */
-export function lhdPhotoRejected(src) {
+/**
+ * "brand-new" is a description of the car, not a logo.
+ *
+ * 2026-12-13: a source names its uploads after the product slug, and a slug like
+ * `used-chery-tiggo-9-2024-brand-new-2.webp` contains the token `brand`, which
+ * the branding rule read as "this is the site's brand plate" and dropped. The
+ * photograph was the car. Found while investigating the owner's report that
+ * clean cars were being rejected; pinned by a test so the rule cannot creep
+ * back.
+ */
+function withoutNewness(path) {
+  return String(path || '').replace(/brand[_-]?new/gi, 'newness');
+}
+
+/**
+ * WHY a photograph may not be published, as a reason a person can read — or
+ * null when it is publishable.
+ *
+ * 2026-12-13 (owner report): "on this web all cars are without watermark yet the
+ * china car scrapper is assuming them as water marked". The rule was right; the
+ * REPORT was not. Every refusal now carries its own reason, so the desk can say
+ * which photograph went and why instead of stamping a car "watermarked".
+ */
+export function lhdPhotoRejection(src) {
   const url = String(src || '').trim();
-  if (!url) return true;
-  if (looksWatermarked(url)) return true;
+  if (!url) return { code: 'empty', reason: 'empty address' };
+  // 2026-12-13: a lazy-load placeholder is written into `src` as a data URI
+  // (`data:image/gif;base64,R0lGOD…`). It is not a photograph of anything, and
+  // publishing it would put a one-pixel gif on a car's page. Only a DECLARED,
+  // non-http scheme is refused here — a site-relative path is how our own
+  // seeded stock is stored, and dropping those would empty the catalogue.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^https?:/i.test(url)) {
+    return { code: 'placeholder', reason: 'an inline placeholder, not a photograph' };
+  }
+  if (looksWatermarked(url)) return { code: 'watermark-uri', reason: 'a marketplace copy that is always marked' };
   let path = url;
   try { path = new URL(url).pathname; } catch { /* relative or malformed */ }
-  if (LHD_LOGO_SHAPE.test(path)) return true;
+  if (LHD_LOGO_SHAPE.test(withoutNewness(path))) return { code: 'logo-shape', reason: 'the site logo or a banner, not a car photo' };
   // A marketplace product photo host we already know marks its copies.
-  if (/made-in-china\.com/i.test(url)) return true;
-  return false;
+  if (/made-in-china\.com/i.test(url)) return { code: 'marketplace', reason: 'a marketplace CDN that marks every copy' };
+  return null;
+}
+
+/** True when a photograph may not be published for an imported LHD car. */
+export function lhdPhotoRejected(src) {
+  return lhdPhotoRejection(src) !== null;
 }
 
 /**
  * Split a candidate photo list into publishable and rejected, keeping order and
  * dropping duplicates. Rejection is by URL, which is what we can prove.
+ *
+ * `rejected` is the list of addresses (the shape every caller already reads);
+ * `dropped` is the same list with its reason, for the desk.
  */
 export function splitLhdPhotos(urls) {
   const seen = new Set();
   const clean = [];
   const rejected = [];
+  const dropped = [];
   for (const raw of Array.isArray(urls) ? urls : []) {
     const src = String(raw || '').trim();
     if (!src || seen.has(src)) continue;
     seen.add(src);
-    if (lhdPhotoRejected(src)) rejected.push(src);
+    const why = lhdPhotoRejection(src);
+    if (why) { rejected.push(src); dropped.push({ url: src, code: why.code, reason: why.reason }); }
     else clean.push(src);
   }
-  return { clean, rejected };
+  return { clean, rejected, dropped };
 }
 
 // ---------------------------------------------------------------------------
@@ -200,11 +275,67 @@ const BRAND_IMAGE_SHAPE = /(?:^|[-_])(?:logo|brand|crest|banner|sprite|favicon|p
  * the behaviour the earlier importer had. Every returned URL is the original
  * upload, de-duplicated, in page order.
  */
+/**
+ * Photograph addresses a product page STATES in its own data, before any <img>
+ * tag is read.
+ *
+ * 2026-12-13 (owner report: every bymotorcar car came back with no publishable
+ * photograph). WordPress themes increasingly render the gallery with
+ * JavaScript: the visible <img> tags are lazy placeholders and the real upload
+ * addresses live in JSON-LD (`"@type":"Product"` → `image`), in WooCommerce's
+ * `data-product_gallery` / `data-product_variations`, or in a gallery JSON
+ * blob. Reading only <img> therefore finds nothing, and a car with no address at
+ * all is indistinguishable from a car whose photos were all marked — which is
+ * exactly how "no photos found" got reported as "watermarked".
+ *
+ * Everything here is read from the page as served. Nothing is guessed: a value
+ * that is not an absolute http(s) address is skipped.
+ */
+export function lhdDeclaredPhotos(html, { baseUrl = '' } = {}) {
+  const source = String(html || '');
+  const out = [];
+  const push = raw => {
+    const value = String(raw || '').trim().replace(/\\\//g, '/');
+    if (!value || !/^https?:\/\//i.test(value)) return;
+    try { out.push(new URL(value, baseUrl || undefined).toString()); } catch { /* skip */ }
+  };
+  // JSON-LD: Product.image is a string or an array of strings/ImageObjects.
+  const collectImage = node => {
+    if (!node) return;
+    if (typeof node === 'string') { push(node); return; }
+    if (Array.isArray(node)) { node.forEach(collectImage); return; }
+    if (typeof node === 'object') {
+      if (typeof node.url === 'string') push(node.url);
+      if (typeof node.contentUrl === 'string') push(node.contentUrl);
+    }
+  };
+  for (const m of source.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    let data = null;
+    try { data = JSON.parse(String(m[1]).trim()); } catch { continue; }
+    const nodes = Array.isArray(data) ? data : (Array.isArray(data?.['@graph']) ? data['@graph'] : [data]);
+    for (const node of nodes) {
+      const type = String(node?.['@type'] || '');
+      if (!/product/i.test(type)) continue;
+      collectImage(node.image);
+      collectImage(node.thumbnailUrl);
+    }
+  }
+  // WooCommerce stores the gallery as an escaped JSON array on the wrapper.
+  for (const m of source.matchAll(/data-(?:product_gallery|product-gallery|images|gallery)=["']([^"']+)["']/gi)) {
+    let list = null;
+    try { list = JSON.parse(String(m[1]).replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")); } catch { list = null; }
+    if (Array.isArray(list)) { for (const item of list) { if (typeof item === 'string') push(item); else collectImage(item); } continue; }
+    // A plain space/comma separated list is how some themes write it.
+    for (const part of String(m[1]).split(/[\s,]+/)) push(part);
+  }
+  return out;
+}
+
 export function pickLhdGallery(urls, { slug = '', max = 12 } = {}) {
   const { clean } = splitLhdPhotos(urls);
   const key = String(slug || '').trim().toLowerCase();
   const scoped = key ? clean.filter(src => photoBasename(src).startsWith(key)) : [];
-  const pool = scoped.length ? scoped : clean.filter(src => !BRAND_IMAGE_SHAPE.test(photoBasename(src)));
+  const pool = scoped.length ? scoped : clean.filter(src => !BRAND_IMAGE_SHAPE.test(withoutNewness(photoBasename(src))));
   const seen = new Set();
   const out = [];
   for (const src of pool) {
@@ -549,7 +680,10 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
   // Gallery: the product's own uploads, at full resolution. `data-large_image`
   // and the gallery anchor carry the original; `srcset` and `src` usually carry
   // a derivative, which lhdPhotoOriginal() maps back to the original.
-  const urls = [];
+  // The page's OWN statement of its gallery comes first: a theme that renders
+  // its gallery with JavaScript leaves the <img> tags empty, and reading only
+  // those is what made every car look photograph-less.
+  const urls = [...lhdDeclaredPhotos(source, { baseUrl: url })];
   const ogImage = (source.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1];
   if (ogImage) urls.push(ogImage);
   for (const tag of source.match(/<img\b[^>]*>/gi) || []) {
@@ -570,7 +704,7 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
     try { urls.push(new URL(m[1], url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
   const photoSet = pickLhdGallery(urls, { slug: lhdProductSlug(url) });
-  const rejectedPhotos = splitLhdPhotos(urls).rejected;
+  const { rejected: rejectedPhotos, dropped } = splitLhdPhotos(urls);
 
   const facts = parseProductFacts(text.slice(0, 6000), title);
   const priceUsd = parseUsd(text);
@@ -593,6 +727,9 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
     engine: facts.engine,
     images: photoSet,
     photos_rejected: rejectedPhotos.length,
+    // What was left out and why, so the desk can say "the site logo" instead of
+    // "watermarked" when that is what it was.
+    photos_dropped: dropped.slice(0, 12),
     summary: ''
   };
 }
@@ -612,8 +749,19 @@ export function normalizeLhdSort(sort) {
  * Apply the LHD gates and order. Gates, in order:
  *   • RHD listings are not LHD stock — skip;
  *   • a car with no price cannot be ranked or sold — skip;
- *   • fewer than `minPhotos` clean photographs — skip (watermark rule);
+ *   • NO publishable photograph — skip (a card is a photograph; there is
+ *     nothing to show);
  *   • the optional USD ceiling from the desk.
+ *
+ * 2026-12-13 (owner report: "all cars are without watermark yet the china car
+ * scrapper is assuming them as water marked"). A gallery thinner than the desk
+ * would like used to be SKIPPED, with the same "clean photo" wording the
+ * watermark rule uses — so a source whose pages now expose one photograph per
+ * car looked exactly like a source full of watermarks. It is not a watermark
+ * and it is not a refusal: the car is kept, flagged `photoShort`, and the
+ * operator decides. Refusing stock over the count of its pictures is not the
+ * owner's rule; refusing a MARKED picture is.
+ *
  * Price order is low → high by default, exactly like the car importer.
  */
 export function filterAndSortLhd(rows, { sort = 'price_asc', maxPriceUsd = null, minPhotos = 1 } = {}) {
@@ -626,15 +774,21 @@ export function filterAndSortLhd(rows, { sort = 'price_asc', maxPriceUsd = null,
     const photos = Array.isArray(row?.images) ? row.images : (row?.image ? [row.image] : []);
     if (row?.steering && row.steering !== 'LHD') { filteredOut.push({ row, reason: 'right-hand drive' }); continue; }
     if (!(Number(row?.price_usd) > 0)) { filteredOut.push({ row, reason: 'no price on the listing' }); continue; }
-    if (photos.length < min) {
-      filteredOut.push({ row, reason: `only ${photos.length} clean photo(s) — watermark-free listings need ${min}+` });
+    if (!photos.length) {
+      const dropped = Array.isArray(row?.photos_dropped) ? row.photos_dropped : [];
+      const why = [...new Set(dropped.map(d => d?.reason).filter(Boolean))].slice(0, 2).join('; ');
+      filteredOut.push({
+        row,
+        reason: `no publishable photograph${why ? ` (${why})` : ' — the page carried none'}`
+      });
       continue;
     }
     if (maxUsd && Number(row.price_usd) > maxUsd) {
       filteredOut.push({ row, reason: `US$${Number(row.price_usd).toLocaleString()} exceeds the US$${maxUsd.toLocaleString()} ceiling` });
       continue;
     }
-    kept.push(row);
+    // Kept either way; a thin gallery is a note for the operator, not a refusal.
+    kept.push(photos.length < min ? { ...row, photoShort: true, photosPreferred: min } : row);
   }
   if (order === 'source') return { kept, filteredOut };
   const dir = order === 'price_desc' ? -1 : 1;
