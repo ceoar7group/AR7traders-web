@@ -42,3 +42,26 @@ footer.site-footer{contain-intrinsic-size:auto 700px}
  .grain,.nav-wrap .nav,.hero-facts .route-strip,.hero-facts .auction-chip,.wa-float,.detail-actions,.car-card,.contact-grid,.ticker>div,.world-time-track{transition:none!important;animation:none!important}
  .car-card:hover,.primary:hover,.icon-btn:hover,.menu-btn:hover,.navlinks a:hover,.navlinks button:hover{transform:none!important}
 }
+
+/* 2026-12-13 (§4.1 item 2): the catalogue grids render 60+ cards. The home
+   *sections* were already skipped when offscreen (above), but the grid itself —
+   the largest single layout/paint job on /inventory, /left-hand-drive and
+   /machinery — was not. One card is cheap; 60 laid out at once is not.
+   `contain-intrinsic-size: auto <h>` remembers each card's real height once it
+   has been rendered, so the scrollbar and the grid rows stay exactly where the
+   browser put them and CLS stays at zero. Nothing above the fold is affected:
+   content-visibility:auto always renders what is in the viewport, and a card
+   that has been scrolled past, opened, filtered or focused is rendered again.
+   The list view keeps the same rule — its cards are taller, and the remembered
+   size is what the browser measures, not the number below. */
+.car-grid > .car-card,
+.mch-grid > .mch-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 470px;
+}
+.car-grid.list-view > .car-card { contain-intrinsic-size: auto 300px; }
+.mch-grid.list-view > .mch-card { contain-intrinsic-size: auto 320px; }
+@media (max-width: 650px) {
+  .car-grid > .car-card { contain-intrinsic-size: auto 500px; }
+  .mch-grid > .mch-card { contain-intrinsic-size: auto 620px; }
+}

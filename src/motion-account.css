@@ -2,3 +2,14 @@
 .demo-note{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:8px}.demo-note svg{width:12px}
 @media(max-width:1000px){.motion-grid{grid-template-columns:1fr}.globe-scene{margin-top:15px}}
 @media(max-width:650px){.motion-showcase{padding-top:80px}.motion-grid{padding-bottom:45px}.motion-copy h2{font-size:41px}.motion-metrics{gap:14px}.globe-scene{height:380px;transform:scale(.83)}.vehicle-track>p{font-size:5px;gap:7px}.moving-car span,.moving-ship span{display:none}}
+
+/* 2026-12-13 (§4.1 item 3): the showcase is decoration — the labels it floats
+   are printed in the section's own text — so a visitor who asked for reduced
+   motion gets the finished picture, held still. */
+@media (prefers-reduced-motion: reduce) {
+  .motion-showcase .float-label,
+  .motion-showcase .world,
+  .motion-showcase .road-lines,
+  .motion-showcase .moving-ship,
+  .motion-showcase .demo-note { animation: none; }
+}

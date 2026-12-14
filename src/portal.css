@@ -291,3 +291,9 @@
 .ma-fav-body a{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--green-text);text-decoration:none}
 .ma-fav-body a svg{width:16px}
 @media(max-width:540px){.ma-fav-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ma-fav-body{padding:12px}.ma-fav-body h3{font-size:14px}}
+
+/* 2026-12-13 (§4.1 item 3): the sample portal's spinner keeps turning, slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .portal-demo .spin,
+  .portal-main .spin { animation-duration: 3s; }
+}

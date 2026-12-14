@@ -53,3 +53,9 @@
 @media(max-width:720px){
   .ar7cur-menu{right:auto;left:50%;transform:translateX(-50%)}
 }
+
+/* 2026-12-13 (§4.1 item 3): the currency menu is placed, not animated, for a
+   visitor who asked for reduced motion — it still opens and still closes. */
+@media (prefers-reduced-motion: reduce) {
+  .ar7cur-menu { animation: none; }
+}
