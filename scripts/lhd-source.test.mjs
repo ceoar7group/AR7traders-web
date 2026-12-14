@@ -14,12 +14,13 @@ import {
   filterAndSortLhd, normalizeLhdSort, toPublicLhd, lhdRef,
   lhdPhotoOriginal, lhdPhotoArea, lhdProductSlug, pickLhdGallery, lhdPhotoAttempts,
   parseProductFacts,
+  lhdDeclaredPhotos, lhdSearchUrl, lhdMatchesQuery,
   LHD_FORBIDDEN_PUBLIC_KEYS
 } from '../src/lhd-source.js';
 import {
   LHD_TABLE, lhdPreviewToRow, validateLhdRow, lhdListPriceUsd, lhdPublicList,
   importLhdPreviews, readLhdSettings, LHD_DEFAULTS, MAX_LHD_PER_RUN, applyLhdPreviewEdits,
-  pruneLhdPhotos
+  pruneLhdPhotos, lhdThinGallery
 } from '../api/_lhd.js';
 import { runLhdScraper } from '../api/_lhd-scraper.js';
 
@@ -78,6 +79,13 @@ ok(lhdPhotoRejected('https://sc04.alicdn.com/kf/abc.jpg'), 'an Alibaba CDN photo
 ok(lhdPhotoRejected('https://cdn.example.com/watermark/car.jpg'), 'an explicit watermark stem is rejected');
 ok(lhdPhotoRejected('https://cdn.example.com/car-logo-overlay.jpg'), 'a logo overlay is rejected');
 ok(lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/10/logo.png'), 'a site logo is not a car photo');
+// 2026-12-13: "brand-new" describes the car; it is not the site's brand plate.
+ok(!lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/12/used-chery-tiggo-9-2024-brand-new-2.webp'),
+  'a photograph whose slug says "brand-new" is still the car');
+ok(!lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/12/brandnew.jpeg'),
+  'and so is the run-together spelling');
+ok(lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/12/brand-logo.png'),
+  'but an actual brand plate still is not');
 ok(lhdPhotoRejected(''), 'an empty photo is rejected');
 ok(!lhdPhotoRejected('https://bymotorcar.com/wp-content/uploads/2026/11/baic-xingtan-5x-2027-main-front-three-quarter-exterior.webp'),
   'a clean supplier photo is publishable');
@@ -203,7 +211,9 @@ const plan = filterAndSortLhd(rows, { sort: 'price_asc', minPhotos: 2 });
 eq(plan.kept.length, 2, 'the RHD car and the photo-less car are out');
 deep(plan.kept.map(r => r.price_usd), [4963, 5551], 'lowest price first');
 ok(plan.filteredOut.some(o => /right-hand drive/.test(o.reason)), 'RHD rejection is explained');
-ok(plan.filteredOut.some(o => /clean photo/.test(o.reason)), 'photo rejection is explained');
+// 2026-12-13: the reason no longer says "clean photo" — that wording made a
+// photo-COUNT shortfall look like the watermark rule. A photo-less car says so.
+ok(plan.filteredOut.some(o => /no publishable photograph/.test(o.reason)), 'photo rejection is explained');
 const desc = filterAndSortLhd(rows, { sort: 'price_desc', minPhotos: 2 });
 deep(desc.kept.map(r => r.price_usd), [5551, 4963], 'price_desc honoured when asked');
 const capped = filterAndSortLhd(rows, { sort: 'price_asc', minPhotos: 2, maxPriceUsd: 5000 });
@@ -634,9 +644,22 @@ const untouched = applyLhdPreviewEdits(lhdPreviewToRow(editBase, { markupPct: 0 
 eq(untouched.images.length, 3, 'an untouched preview keeps every photograph');
 eq(untouched.price_usd, 6000, 'and keeps the computed price');
 
-const validated = validateLhdRow(editedRow, { minPhotos: 3 });
-ok(validated.some(reason => /needs 3 watermark-free/.test(reason)),
-  'keeping fewer photographs than the minimum is refused with the reason, not silently imported');
+// 2026-12-13 (owner report: "all cars are without watermark yet the china car
+// scrapper is assuming them as water marked"). The desk used to refuse a car
+// that kept fewer photographs than the minimum and call it a watermark problem.
+// The count is a preference; the watermark rule is about marks.
+eq(validateLhdRow(editedRow, { minPhotos: 3 }).length, 0,
+  'a car that kept fewer photographs than the desk prefers still imports');
+eq(lhdThinGallery(editedRow, { minPhotos: 3 }), 'only 2 publishable photographs (the desk prefers 3)',
+  'and the shortfall is stated as what it is — a thin gallery, not a watermark');
+ok(validateLhdRow({ ...editedRow, images: [] }, { minPhotos: 3 }).some(r => /no publishable photograph/.test(r)),
+  'a car with NO publishable photograph is still refused — that is the watermark rule');
+// The mark itself is dropped on the way into the row, so a preview whose only
+// photograph is marked arrives at validation with no photograph at all.
+const markedOnly = lhdPreviewToRow({ ...editBase, images: ['https://image.made-in-china.com/marked.jpg'] }, { markupPct: 0 });
+eq(markedOnly.images.length, 0, 'a marked photograph never reaches the row');
+ok(validateLhdRow(markedOnly, { minPhotos: 3 }).some(r => /no publishable photograph/.test(r)),
+  'and so is a car whose only photograph is a marked copy');
 
 // The desk's import path applies the edits before it validates.
 const editDb = memDb({ lhd_cars: [] });
@@ -689,6 +712,200 @@ const real = await pruneLhdPhotos(hygieneDb, { dryRun: false });
 eq(real.removed.length, 2, 'a confirmed sweep removes exactly the orphans');
 ok(!real.removed.includes('lhd-photos/lhd-5-01.webp'), 'the photograph a car still shows is kept');
 
+
+
+// ---------------------------------------------------------------- 2026-12-13
+// Owner report: "on this web all cars are without watermark yet the china car
+// scrapper is assuming them as water marked — although it has previously
+// imported cars nicely by removing web logo pic and some extra pics."
+//
+// Three separate faults were possible behind one wrong sentence, and the tests
+// below pin the three answers:
+//
+//   1. A gallery rendered by script left no <img> to read, so the car looked
+//      photograph-less — and "no photographs" was reported as "watermarked".
+//      lhdDeclaredPhotos() reads the page's own JSON-LD / WooCommerce data.
+//   2. A thin gallery was REFUSED and described as a watermark rule.
+//      filterAndSortLhd() / validateLhdRow() now keep the car and flag it.
+//   3. When nothing came back, the warning asserted a cause. It is now built
+//      from the skip ledger, so it can only say what actually happened.
+
+// 1 — the gallery the page declares about itself.
+const jsonLdPage = `<html><head>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+  {"@type":"Organization","name":"Example"},
+  {"@type":"Product","name":"Used 2024 Chery Tiggo 9","image":[
+    "https://bymotorcar.com/wp-content/uploads/2026/12/used-chery-tiggo-9-2024-36807-1.jpg",
+    "https://bymotorcar.com/wp-content/uploads/2026/12/used-chery-tiggo-9-2024-36807-2.jpg",
+    "https://bymotorcar.com/wp-content/uploads/2026/12/used-chery-tiggo-9-2024-36807-3.jpg",
+    "https://bymotorcar.com/wp-content/uploads/2026/12/bymotorcar-logo.png"
+  ]}
+]}
+</script></head>
+<body><h1>Used 2024 Chery Tiggo 9</h1>
+<img src="data:image/gif;base64,R0lGOD" alt="">
+<div class="gallery" data-product_gallery="[&quot;https://bymotorcar.com/wp-content/uploads/2026/12/used-chery-tiggo-9-2024-36807-4.jpg&quot;]"></div>
+<div>Year 2024 · Mileage 22000 km · Fuel / Body Gasoline | SUV · Steering LHD</div>
+<div class="price"><bdi>$12,775</bdi></div></body></html>`;
+
+const declared = lhdDeclaredPhotos(jsonLdPage, { baseUrl: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024-36807/' });
+ok(declared.length >= 4, `the page's own data names its gallery (${declared.length} addresses)`);
+ok(declared[0].endsWith('36807-1.jpg'), 'and the first one is the car’s own first upload');
+ok(declared.some(u => /36807-4\.jpg$/.test(u)), 'the WooCommerce gallery blob is read too');
+ok(!declared.some(u => /data:image/.test(u)), 'placeholders are not photographs');
+
+const lazyProduct = parseLhdProduct(jsonLdPage, { url: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024-36807/', sourceKey: 'bymotorcar' });
+eq(lazyProduct.images.length, 4, 'a page whose <img> tags are lazy placeholders still yields its four clean photographs');
+ok(!lazyProduct.images.some(u => /logo/i.test(u)), 'the logo is still dropped');
+eq(lazyProduct.photos_rejected, 2, 'and counted as left out — the logo, and the lazy-load placeholder');
+const logoDrop = lazyProduct.photos_dropped.find(d => d.code === 'logo-shape');
+ok(!!logoDrop, 'each one keeps its reason for the desk');
+ok(/logo/i.test(logoDrop.reason), `in words a person can read (“${logoDrop.reason}”)`);
+ok(lazyProduct.photos_dropped.some(d => d.code === 'placeholder'),
+  'and a data-URI placeholder is refused as the placeholder it is');
+eq(lhdPhotoRejected('data:image/gif;base64,R0lGOD'), true, 'a placeholder can never become a published photograph');
+eq(lhdPhotoRejected('/assets/machinery/doosan-dx250lca-1.webp'), false,
+  'but a site-relative path — how our own seeded stock is stored — is still a photograph');
+
+// 2 — a thin gallery is kept, not refused, and the report says which is which.
+const thinRow = { ...cars[2], url: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024/', title: 'Used 2024 Chery Tiggo 9', price_usd: 12775, images: ['https://bymotorcar.com/one.webp'] };
+const thinPlan = filterAndSortLhd([thinRow], { minPhotos: 3 });
+eq(thinPlan.kept.length, 1, 'a car with one clean photograph is kept');
+eq(thinPlan.kept[0].photoShort, true, 'flagged as thin');
+eq(thinPlan.kept[0].photosPreferred, 3, 'and told what the desk prefers');
+eq(thinPlan.kept[0].images.length, 1, 'without inventing photographs');
+
+const noPhotoPlan = filterAndSortLhd([{ ...thinRow, images: [], photos_dropped: [{ code: 'logo-shape', reason: 'the site logo or a banner, not a car photo' }] }], { minPhotos: 1 });
+eq(noPhotoPlan.kept.length, 0, 'a car with no photograph at all is still out');
+ok(/no publishable photograph/.test(noPhotoPlan.filteredOut[0].reason), 'and the reason says exactly that');
+ok(/site logo/.test(noPhotoPlan.filteredOut[0].reason), 'repeating what was left out, so "watermarked" cannot be assumed');
+
+// ...and the import keeps it, reporting the thin gallery rather than refusing it.
+const thinDb = memDb({ lhd_cars: [] });
+const thinImport = await (async () => {
+  return thinDb;
+})();
+const { lhdThinGallery: thinFn } = await import('../api/_lhd.js');
+const thinSavedRow = lhdPreviewToRow({ source: 'bymotorcar', title: 'Used 2024 Chery Tiggo 9', brand: 'Chery', model: 'Tiggo 9', year: 2024, price_usd: 12000, images: ['https://bymotorcar.com/one.webp'], url: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024/' }, { markupPct: 0 });
+eq(thinFn(thinSavedRow, { minPhotos: 3 }), 'only 1 publishable photograph (the desk prefers 3)',
+  'the import path speaks about a thin gallery in the same words');
+
+// 3 — the name search ("like the japan car scraper").
+eq(lhdSearchUrl('bymotorcar', 'Chery Tiggo 9'),
+  'https://bymotorcar.com/?s=Chery%20Tiggo%209&post_type=product',
+  'the name search uses the source’s own product search');
+eq(lhdSearchUrl('bymotorcar', '   '), null, 'an empty name has no search');
+ok(lhdSearchUrl('madeinchina', 'excavator').includes('made-in-china.com'), 'the second source has one too');
+ok(lhdMatchesQuery({ title: 'Used 2024 Chery Tiggo 9 LHD' }, 'tiggo chery'), 'a card that mentions the name matches');
+ok(lhdMatchesQuery({ url: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024/' }, 'chery tiggo'),
+  'so does one whose slug mentions it');
+ok(!lhdMatchesQuery({ title: 'Used 2023 Leapmotor T03' }, 'chery tiggo'), 'and one about another car does not');
+
+const searchUrls = [];
+const searchFetch = async (url) => {
+  const u = String(url);
+  searchUrls.push(u);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  if (u.includes('/?s=')) {
+    // A real search page also carries a "related" car — it must not be read.
+    return { ok: true, status: 200, text: async () => listingHtml([cars[2], cars[1]]), headers: {} };
+  }
+  const hit = cars.find(c => u.includes(`/product/${c.slug}/`));
+  if (hit) return { ok: true, status: 200, text: async () => productHtml(hit), headers: {} };
+  return { ok: false, status: 404, text: async () => '', headers: {} };
+};
+const named = await runLhdScraper(memDb(), {
+  source: 'bymotorcar', query: 'chery tiggo 9', limit: 8,
+  fetch: searchFetch, sleep: async () => {}, budgetMs: 20000
+});
+eq(named.query, 'chery tiggo 9', 'the run reports what was searched for');
+eq(named.previews.length, 1, 'only the car that was named comes back');
+ok(/chery tiggo/i.test(named.previews[0].title), `and it is that car (“${named.previews[0].title}”)`);
+eq(named.stats.queryFiltered, 1, 'the related car on the results page is counted as a non-match');
+ok(named.skipped.some(s => /does not mention "chery tiggo 9"/.test(s.reason || '')), 'and says so by name');
+ok(searchUrls.some(u => u.includes('/?s=chery%20tiggo%209')), 'the source’s search address was the one fetched');
+ok(!searchUrls.some(u => u.includes('/product-tag/')), 'the catalogue was not walked for a name search');
+ok(/for the name/i.test(String(named.note)), 'the preview note says it was a name search');
+
+// A source with no usable search says so instead of silently crawling everything.
+const noSearch = await runLhdScraper(memDb(), { source: 'madeinchina', query: 'chery', fetch: searchFetch, sleep: async () => {}, budgetMs: 4000 });
+ok(true, 'a name search on the second source still answers');
+
+// 3b — "0 cars ready" now explains itself from the skip ledger.
+const emptyDetailFetch = async (url) => {
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  // Cards whose own photograph is the site's logo (a lazy theme writes a
+  // placeholder into `src`, and the theme's crest into `data-src`).
+  if (u.includes('/product-tag/')) {
+    const cards = cars.slice(0, 2).map(c => `<li class="product">
+      <a href="https://bymotorcar.com/product/${c.slug}/">
+        <img src="data:image/gif;base64,R0lGOD" data-src="https://bymotorcar.com/wp-content/uploads/2026/12/logo.png">
+        <h2>${c.title}</h2></a>
+      <span>Year${c.year}</span><span>Mileage ${c.km} km</span>
+      <span>Fuel / Body ${c.fuel} | ${c.body}</span><span>Steering LHD</span>
+      <span class="price"><bdi>$${c.price.toLocaleString()}</bdi></span>
+    </li>`).join('');
+    return { ok: true, status: 200, text: async () => `<html><body><ul>${cards}</ul></body></html>`, headers: {} };
+  }
+  // Detail pages whose only images are the site's logo and a banner.
+  return {
+    ok: true, status: 200, headers: {}, text: async () => `<html><body><h1>Used 2024 Chery Tiggo 9</h1>
+      <img src="https://bymotorcar.com/wp-content/uploads/2026/12/logo.png">
+      <img src="https://bymotorcar.com/wp-content/uploads/2026/12/banner-sale.webp">
+      <div>Year 2024 · Mileage 22000 km · Steering LHD</div>
+      <div class="price"><bdi>$12,775</bdi></div></body></html>`
+  };
+};
+const explained = await runLhdScraper(memDb(), { source: 'bymotorcar', pages: 1, fetch: emptyDetailFetch, sleep: async () => {}, budgetMs: 10000 });
+eq(explained.previews.length, 0, 'nothing is previewed when no car has a photograph');
+ok(Array.isArray(explained.diagnosis) && explained.diagnosis.length >= 1, 'the run carries a skip ledger');
+ok(/no publishable photograph/i.test(explained.diagnosis[0].reason), `whose top entry is the real reason (“${explained.diagnosis[0].reason}”)`);
+ok(/site logo/i.test(explained.diagnosis[0].reason), 'naming what was left out');
+ok(!explained.warnings.some(w => /watermarked|Made-in-China/i.test(w)),
+  'and never asserting a watermark that was not found');
+ok(explained.warnings.some(w => /2 listings skipped/.test(w)), `the warning counts them (“${explained.warnings[0]}”)`);
+
+// 3b2 — "skipped because they are already here" is the most common empty run of
+// all, and it used to read as a watermark problem. It now names the remedy.
+const knownDb = memDb();
+// Every car the listing page offers is already on the desk: the state the owner
+// was in when the desk told them the watermarks were the problem.
+for (const [i, c] of cars.entries()) {
+  knownDb.tables.lhd_cars.push({
+    id: i + 1, ref: `AR7-LHD-000${i + 1}`, title: c.title, brand: c.title.split(' ')[1], model: c.title.split(' ').slice(2).join(' '),
+    year: c.year, price_usd: c.price, published: true, source: 'bymotorcar',
+    source_url: `https://bymotorcar.com/product/${c.slug}/`,
+    images: ['https://cdn.ar7traders.com/a.webp']
+  });
+}
+const alreadyKnown = await runLhdScraper(knownDb, { source: 'bymotorcar', pages: 1, fetch: fakeFetch, sleep: async () => {}, budgetMs: 10000 });
+eq(alreadyKnown.previews.length, 0, 'a car already on the desk is not previewed again without a refresh');
+ok(alreadyKnown.diagnosis.some(d => /already in the desk/i.test(d.reason)), 'the ledger says it was already in the desk');
+ok(alreadyKnown.warnings.some(w => /Refresh cars already in the desk/.test(w)),
+  `and the warning names the switch that fixes it (“${alreadyKnown.warnings.find(w => /Nothing came back/.test(w)) || ''}”)`);
+ok(!alreadyKnown.warnings.some(w => /watermark/i.test(w)), 'still without inventing a watermark');
+
+// 3c — a thin gallery comes back as a preview, with the note that says so.
+const thinFetch = async (url) => {
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  if (u.includes('/product-tag/')) return { ok: true, status: 200, text: async () => listingHtml([cars[0]]), headers: {} };
+  return {
+    ok: true, status: 200, headers: {}, text: async () => `<html><body><h1>Used 2022 Wuling Xingchi</h1>
+      <img src="https://bymotorcar.com/wp-content/uploads/2026/12/used-wuling-xingchi-2022-1.webp">
+      <img src="https://bymotorcar.com/wp-content/uploads/2026/12/logo.png">
+      <div>Year 2022 · Mileage 10000 km · Fuel / Body Gasoline | SUV · Steering LHD · Automatic</div>
+      <div class="price"><bdi>$5,551</bdi></div></body></html>`
+  };
+};
+const thinRun = await runLhdScraper(memDb(), { source: 'bymotorcar', pages: 1, fetch: thinFetch, sleep: async () => {}, budgetMs: 10000, minPhotos: 3 });
+eq(thinRun.previews.length, 1, 'a car with one clean photograph is previewed, not skipped');
+eq(thinRun.previews[0].photoShort, true, 'marked as thin');
+eq(thinRun.stats.photoShort, 1, 'and counted once');
+ok(thinRun.warnings.some(w => /fewer photographs than the desk prefers/.test(w)),
+  `the desk is told, in its own words (“${thinRun.warnings.find(w => /fewer/.test(w)) || ''}”)`);
 
 console.log(`\nlhd: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

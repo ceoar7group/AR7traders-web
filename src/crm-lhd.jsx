@@ -102,6 +102,12 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   // Keyed by preview index; nothing here writes — it rides on the import call.
   const [edits, setEdits] = useState({});
   const [previewQuery, setPreviewQuery] = useState('');
+  // 2026-12-13 (owner): "like the japan car scraper this china car scraper
+  // should have option to search and scrap cars via mentioning the car's name".
+  // The desk keeps the typed name, and shows it on the preview it produced, so
+  // a stale preview can never be mistaken for an answer to a new name.
+  const [nameQuery, setNameQuery] = useState('');
+  const [searchedFor, setSearchedFor] = useState('');
   // Storage hygiene (owner, 2026-12-12): every import copies photographs into
   // our bucket, and a rebuilt gallery leaves the old copies behind with nothing
   // pointing at them. The desk can report them, and remove them on a second,
@@ -135,9 +141,11 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
   const previews = asArray(run.report?.previews);
   const allTicked = previews.length > 0 && previews.every((_, i) => selected.has(i));
 
-  const runScraper = async () => {
+  const runScraper = async (query = '') => {
+    const name = String(query || '').trim();
     setRun({ busy: true, report: null, error: null });
     setSelected(new Set());
+    setSearchedFor(name);
     try {
       const report = await api(token, '/api/site-content?lhd=scrape', {
         method: 'POST',
@@ -145,7 +153,8 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
           source: desk.settings?.lhd_scraper_source || null,
           sort: desk.settings?.lhd_scraper_sort || 'price_asc',
           limit: Number(desk.settings?.lhd_scraper_batch) || 8,
-          refresh: refreshExisting
+          refresh: refreshExisting,
+          ...(name ? { query: name } : {})
         })
       });
       const rows = asArray(report?.previews);
@@ -160,12 +169,22 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
       }])));
       setPreviewQuery('');
       notify(rows.length
-        ? `${rows.length} car${rows.length === 1 ? '' : 's'} ready to review — untick any you do not want.`
-        : 'The crawl returned no cars. See the notes below.');
+        ? `${rows.length} car${rows.length === 1 ? '' : 's'} ready to review${name ? ` for “${name}”` : ''} — untick any you do not want.`
+        : `${name ? `No car matching “${name}” came back` : 'The crawl returned no cars'} — the notes below say why.`);
     } catch (err) {
       setRun({ busy: false, report: null, error: err.message });
       notify(err.message);
     }
+  };
+
+  /** Discard a preview without writing anything — "list none of them". */
+  const cancelPreview = () => {
+    setRun({ busy: false, report: null, error: null });
+    setSelected(new Set());
+    setEdits({});
+    setPreviewQuery('');
+    setSearchedFor('');
+    notify('Preview cleared — nothing was imported.');
   };
 
   const importSelected = async () => {
@@ -476,12 +495,35 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
               />
               Refresh cars already in the desk
             </label>
-            <button className="crm-sync" onClick={runScraper} disabled={!isAdmin || run.busy} type="button">
+            <label className="lhd-name-search" title="Type a car's name and the source's own product search is used — only cards that mention the name are read.">
+              Find a car by name
+              <span className="lhd-name-search-row">
+                <input
+                  value={nameQuery}
+                  onChange={e => setNameQuery(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && isAdmin && !run.busy && nameQuery.trim()) runScraper(nameQuery); }}
+                  placeholder="e.g. Chery Tiggo 9"
+                  disabled={!isAdmin || run.busy}
+                  aria-label="Find a car by name"
+                />
+                <button
+                  type="button"
+                  className="lhd-name-search-go"
+                  onClick={() => runScraper(nameQuery)}
+                  disabled={!isAdmin || run.busy || !nameQuery.trim()}
+                >
+                  <Search size={13} /> Search
+                </button>
+              </span>
+            </label>
+            <button className="crm-sync" onClick={() => runScraper()} disabled={!isAdmin || run.busy} type="button">
               {run.busy ? <Loader2 className="spin" /> : <Play />} {run.busy ? 'Crawling…' : 'Run scraper (preview only)'}
             </button>
           </div>
           <p className="lhd-runbar-note">
-            Watermarked listings are rejected outright — a car whose photos carry someone else's mark never reaches this desk.
+            A marked photograph is never published — the crawl drops it and keeps the car, so a logo or a banner on the page
+            costs that picture, not the listing. A car with no publishable photograph at all is skipped, and the notes say
+            which picture went and why.
             {' '}Leave "Refresh cars already in the desk" unticked for a normal run: known cars are skipped, new ones collected.
           </p>
         </section>
@@ -492,7 +534,10 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
           <section className="lhd-preview">
             <header>
               <div>
-                <h3>Preview — {previews.length} car{previews.length === 1 ? '' : 's'} ready</h3>
+                <h3>
+                  Preview — {previews.length} car{previews.length === 1 ? '' : 's'} ready
+                  {searchedFor ? ` for “${searchedFor}”` : ''}
+                </h3>
                 <p>{run.report.note || 'Nothing has been written yet.'}</p>
               </div>
               <div className="lhd-preview-tools">
@@ -514,6 +559,10 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                 <button className="crm-sync" onClick={importSelected} disabled={!isAdmin || busyId === 'import' || !selected.size} type="button">
                   {busyId === 'import' ? <Loader2 className="spin" /> : <Upload size={14} />} Import {selected.size || 0} selected
                 </button>
+                {/* "If I don't want to list any then cancel" — one click, nothing written. */}
+                <button className="lhd-preview-cancel" onClick={cancelPreview} disabled={run.busy} type="button">
+                  <X size={14} /> Cancel preview
+                </button>
               </div>
             </header>
 
@@ -524,7 +573,18 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
             )}
 
             {previews.length === 0 ? (
-              <p className="lhd-empty-note">No car passed the rules this run. The notes above say which rule stopped it.</p>
+              <div className="lhd-empty-note">
+                <p>
+                  No car passed the rules this run{searchedFor ? ` for “${searchedFor}”` : ''} — the notes above say which rule stopped it.
+                </p>
+                {asArray(run.report.diagnosis).length > 0 && (
+                  <ul className="lhd-diagnosis" aria-label="Why nothing came back">
+                    {asArray(run.report.diagnosis).slice(0, 4).map((d, i) => (
+                      <li key={i}><b>{d.count}×</b> {d.reason}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             ) : (
               <div className="lhd-preview-grid">
                 {previews.map((car, i) => ({ car, i })).filter(({ car }) => {
@@ -607,7 +667,21 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                           />
                           <small>leave blank for the computed quote</small>
                         </label>
-                        {car?.photos_rejected > 0 && <p className="lhd-preview-warn">{car.photos_rejected} marked photo(s) discarded</p>}
+                        {car?.photos_rejected > 0 && (
+                          <p className="lhd-preview-warn">
+                            {car.photos_rejected} picture{car.photos_rejected === 1 ? '' : 's'} left out
+                            {asArray(car.photos_dropped).length
+                              ? ` — ${[...new Set(asArray(car.photos_dropped).map(d => d?.reason).filter(Boolean))].slice(0, 3).join('; ')}`
+                              : ' — a logo, a banner or a marked copy'}
+                          </p>
+                        )}
+                        {car?.photoShort && (
+                          <p className="lhd-preview-warn">
+                            Only {allPhotos.length} publishable photograph{allPhotos.length === 1 ? '' : 's'} — the page shows
+                            {allPhotos.length === 1 ? ' one' : ' few'}. Tick "Refresh cars already in the desk" and run again
+                            with a link if you want a fuller gallery.
+                          </p>
+                        )}
                         {car?.url && (
                           <a href={car.url} target="_blank" rel="noreferrer noopener" className="lhd-preview-link">
                             open source page <ExternalLink size={12} />

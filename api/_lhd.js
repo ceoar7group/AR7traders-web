@@ -283,7 +283,16 @@ export function lhdEditorChanges(current, patch) {
   return { changes, problems, dropped };
 }
 
-/** Reasons a preview cannot be imported (empty array = importable). */
+/**
+ * Reasons a preview cannot be imported (empty array = importable).
+ *
+ * 2026-12-13 (owner report): the desk refused a car that had ONE clean
+ * photograph, saying it "needs 3 watermark-free photo(s)" — which reads as a
+ * watermark verdict and was not one. A car is importable when it has at least
+ * one publishable photograph. `minPhotos` is still accepted, but it is a
+ * PREFERENCE now: lhdThinGallery() reports the shortfall so the desk can say
+ * "1 photo — the source page shows one" and let the operator decide.
+ */
 export function validateLhdRow(row, { minPhotos = 3 } = {}) {
   const errors = [];
   if (!row || typeof row !== 'object') return ['not a row'];
@@ -291,10 +300,18 @@ export function validateLhdRow(row, { minPhotos = 3 } = {}) {
   if (!(Number(row.price_usd) > 0)) errors.push('no price');
   if (!Number(row.year)) errors.push('no model year');
   const photos = Array.isArray(row.images) ? row.images : [];
-  if (photos.length < Math.max(1, Number(minPhotos) || 1)) {
-    errors.push(`needs ${minPhotos} watermark-free photo(s), has ${photos.length}`);
+  if (!photos.length) {
+    errors.push('no publishable photograph — every photograph on the page was a logo, a banner or a marked copy');
   }
   return errors;
+}
+
+/** The note a thin gallery earns — a sentence for the desk, or null. */
+export function lhdThinGallery(row, { minPhotos = 3 } = {}) {
+  const photos = Array.isArray(row?.images) ? row.images : [];
+  const wanted = Math.max(1, Math.floor(Number(minPhotos) || 1));
+  if (photos.length >= wanted) return null;
+  return `only ${photos.length} publishable photograph${photos.length === 1 ? '' : 's'} (the desk prefers ${wanted})`;
 }
 
 const normUrl = u => String(u || '').trim().toLowerCase().replace(/[?#].*$/, '');
@@ -324,11 +341,16 @@ export async function importLhdPreviews(db, previews, {
   const refreshed = [];
   const skipped = [];
   const invalid = [];
+  // Imported, but with fewer pictures than the desk would like. Reported, never
+  // refused: the car is real and its photographs are clean.
+  const thin = [];
 
   for (const preview of Array.isArray(previews) ? previews : []) {
     const row = applyLhdPreviewEdits(lhdPreviewToRow(preview, { markupPct, addedBy }), preview);
     const problems = validateLhdRow(row, { minPhotos });
     if (problems.length) { invalid.push({ preview, problems }); continue; }
+    const galleryNote = lhdThinGallery(row, { minPhotos });
+    if (galleryNote) thin.push({ url: preview?.url || null, note: galleryNote });
     const key = dedupeKey(row);
     const url = normUrl(row.source_url);
     const known = url ? byUrl.get(url) : null;
@@ -381,7 +403,7 @@ export async function importLhdPreviews(db, previews, {
     if (key) seenKeys.add(key);
     created.push(data);
   }
-  return { created, refreshed, skipped, invalid };
+  return { created, refreshed, skipped, invalid, thin };
 }
 
 /**

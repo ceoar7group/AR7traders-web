@@ -157,7 +157,11 @@ has(card, '5,550', 'and its price');
 const deskHtml = renderToString(<LhdDesk token="t" notify={() => {}} isAdmin />);
 has(deskHtml, 'lhd-desk', 'the CRM desk renders');
 has(deskHtml, 'Run scraper (preview only)', 'the desk states that a run only previews');
-has(deskHtml, 'Watermarked listings are rejected outright', 'the watermark rule is stated on the desk');
+// 2026-12-13: the old sentence here said a watermarked LISTING is rejected.
+// That was the bug the owner hit — the mark costs the picture, and only a car
+// with no publishable photograph at all is skipped.
+has(deskHtml, 'A marked photograph is never published', 'the watermark rule is stated on the desk');
+has(deskHtml, 'Find a car by name', 'and the desk can be asked for one car by name, like the Japan desk');
 has(deskHtml, 'Price: low → high', 'the desk crawls cheapest-first by default');
 has(deskHtml, 'lhd-desk-stats', 'the desk shows its stock stats');
 has(deskHtml, 'lhd-stock-tools', 'the desk renders its status/sort tools (the bulk bar appears once stock exists)');

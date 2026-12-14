@@ -5073,6 +5073,40 @@ html[data-crm-theme="light"] .crm-shell,
 
 .crm-goonet-photo-note { margin: 0 0 5px; font-size: 11px; opacity: .7; }
 
+/* 2026-12-13: the machinery scraper's preview carries the same per-photograph
+   ticks as the Japan desk and the China desk — one pattern, three desks. */
+.crm-scraper-photos { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 3px; }
+.crm-scraper-photo {
+  position: relative;
+  width: 52px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--crm-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f4f1e9;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.crm-scraper-photo img { width: 100%; height: 100%; object-fit: cover; grid-area: 1 / 1; }
+.crm-scraper-photo svg {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: start;
+  margin: 2px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--crm-gold);
+  color: #fff;
+  width: 14px;
+  height: 14px;
+}
+.crm-scraper-photo.dropped img { filter: grayscale(1); opacity: .3; }
+.crm-scraper-photo.dropped { border-style: dashed; }
+.crm-scraper-photo-note { display: block; margin: 0 0 5px; font-size: 11px; opacity: .7; }
+.crm-scraper-selection button.crm-scraper-cancel { border-color: var(--crm-border); color: #8a2f2f; }
+
 .crm-goonet-price-edit {
   display: flex;
   flex-wrap: wrap;
