@@ -693,6 +693,57 @@ rules with a test that fails when a new grid or a new spinner ignores them.
   block hides copy instead of decoration. Its checks were verified by planting
   each fault and watching them fail.
 
+### 8.17 Two faults the owner photographed (2026-12-14)
+
+Both were reported with a screenshot and one sentence each. Both had a cause
+that no amount of style-tweaking would have found.
+
+**The machine page's photograph was tile one of three.** The Sinotruk HOWO page
+showed its main photo about 235 px wide in the top-left of a full-width, empty
+near-white panel, with "Enlarge" stranded at the far right and the thumbnail
+filmstrip running past the gallery column. Nothing was wrong with machinery.css:
+`pages.css` still carries `.detail-gallery>div{display:grid;
+grid-template-columns:repeat(3,1fr)}` and `.detail-gallery>div img{height:100px}`
+— the rule written when every div inside a gallery *was* a 3-up tile — and the
+machine plate (`.detail-main-image`, a div inside `.detail-gallery`) matched it.
+The car pages never showed the bug because `inner-page.css` resets
+`.detail-main-image` with `display:block!important` and an `aspect-ratio`; the
+machinery page does not load that sheet. Three scoped rules in `machinery.css`
+now claim the plate back (`display:block`, full width, no tile columns) and give
+the photograph its 3:2 frame and 20 px radius; the gallery is `min-width:0` with
+a `minmax(0,1fr)` track so a 12-up filmstrip scrolls inside its column instead
+of overflowing the page. **Tests.** `scripts/machinery-detail-layout.test.mjs`
+(22) parses the four sheets the page really loads, matches selectors right to
+left against the page's element chain with child/descendant semantics, and
+resolves `!important`, specificity and source order the way the browser does —
+so it asserts *which rule wins*, not that a line of text exists. With the
+override deleted it fails four checks and names the culprit
+(`grid, pages.css .detail-gallery>div`).
+
+**The China scraper could not find more cars because the source does not page.**
+The desk read "16 listings skipped — 16× already in the desk" every run. The
+owner's guess was right: bymotorcar's LHD catalogue is one script-driven page —
+"Showing 287 Vehicles" and a "Load More Vehicles" button — and
+`/product-tag/lhd-left-hand-drive/page/2/` answers with the same first sixteen
+cars. The crawl asked for page 2, got page 1, deduped it, and stopped. Two
+changes in `api/_lhd-scraper.js`: a page that adds no car the run has not already
+seen is a **stall** (the walk stops instead of pretending), and when a run still
+has fewer new cars than it was asked for it reads the source's WordPress
+**product sitemap** (`lhdSitemapCandidates`, `parseLhdSitemap` in
+`src/lhd-source.js`, covering both `product-sitemap.xml` and the core
+`wp-sitemap.xml` index → `wp-sitemap-posts-product-1.xml`) and treats those
+addresses as candidates. Price, gallery and specs still come from each product
+page, so the watermark rule, the ceiling, "already in the desk" and the tick
+boxes are untouched, and the desk gets a plain sentence saying why the crawl went
+to the sitemap. **Tests.** `scripts/lhd-pagination.test.mjs` (37) replays the
+owner's exact run against fixtures shaped like the real markup: sixteen known
+cars, page 2 identical, a six-address sitemap — the fixed crawl returns five new
+cars with clean galleries, drops the marked car, never claims the run came back
+empty; and it does not touch the sitemap when the pages genuinely advance, when
+robots.txt disallows it, or during a name search. Against the previous scraper
+the same test fails eleven checks, the first being "the run imports five new cars
+instead of none (got 0)".
+
 ### 8.12 Still on the list
 
 - ~~**Per-country, per-model landing pages** (§4.3 item 9)~~ — shipped

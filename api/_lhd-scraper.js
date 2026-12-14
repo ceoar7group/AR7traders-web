@@ -18,7 +18,7 @@
 import {
   LHD_SOURCES, DEFAULT_LHD_SOURCE, normalizeLhdSource, normalizeLhdSort,
   parseLhdListing, parseLhdProduct, filterAndSortLhd, lhdListingUrl,
-  lhdSearchUrl, lhdMatchesQuery
+  lhdSearchUrl, lhdMatchesQuery, lhdSitemapCandidates, parseLhdSitemap
 } from '../src/lhd-source.js';
 import {
   SCRAPER_UA, MAX_SCRAPER_MACHINES, SCRAPER_DELAY_MS, SCRAPER_FETCH_TIMEOUT_MS,
@@ -64,7 +64,9 @@ export async function runLhdScraper(db, {
   const stats = {
     pages: 0, links: 0, fetched: 0, watermarkRejected: 0, deduped: 0,
     priceFiltered: 0, capped: 0, robotsBlocked: 0, refreshable: 0,
-    queryFiltered: 0, noPhoto: 0, photoShort: 0
+    queryFiltered: 0, noPhoto: 0, photoShort: 0,
+    // 2026-12-14: what the catalogue-walk fallback did, so the desk can show it.
+    stalled: 0, sitemap: 0, sitemapUrls: 0
   };
 
   let settings = {};
@@ -132,6 +134,19 @@ export async function runLhdScraper(db, {
   }
 
   // ---- 1. listing pages → candidate rows ----------------------------------
+  // 2026-12-14: the walk used to ask the source for `/page/2/`, take whatever
+  // came back and stop. On bymotorcar that page answers with page 1's sixteen
+  // cars again (the catalogue is one script-driven page with a "Load More
+  // Vehicles" button and 287 vehicles behind it), so the crawl deduped them,
+  // found nothing new, and every run ended "16 listings skipped — 16× already in
+  // the desk". Two changes:
+  //   • a page that adds no card the run has not already seen is a STALL — the
+  //     source is not paging — and the walk stops instead of pretending;
+  //   • when a run still has fewer new cars than it was asked for, it reads the
+  //     source's product sitemap and takes the addresses from there (see
+  //     lhdSitemapCandidates in src/lhd-source.js). Price and gallery are read
+  //     from each product page exactly as before, so every desk rule still
+  //     applies.
   const candidates = [];
   const seenCandidate = new Set();
   const nameQuery = String(query || '').trim();
@@ -142,9 +157,52 @@ export async function runLhdScraper(db, {
   // A name search reads the first page of the source's results and stops: the
   // operator asked for one car, not for a catalogue walk.
   const pagesToWalk = searchMode ? 1 : pageCount;
-  for (let page = 1; page <= pagesToWalk; page++) {
+  // Beyond the operator's page count the walk may continue while it has not yet
+  // seen a single car that is outside the desk — that is the case where stopping
+  // early is what "imports nothing".
+  const walkCap = Math.min(9, pageCount + 4);
+  let cardsOutsideDesk = 0;
+
+  function consider(row) {
+    const key = normUrl(row.url);
+    if (!key || seenCandidate.has(key)) return false;
+    seenCandidate.add(key);
+    // A search result page can also carry "related" products. Only the cards
+    // that mention the name the operator typed are this search's answers.
+    if (searchMode && !lhdMatchesQuery(row, nameQuery)) {
+      stats.queryFiltered++;
+      skipped.push({ url: row.url, reason: `does not mention "${nameQuery}"` });
+      return false;
+    }
+    if (seenUrls.has(key)) {
+      // 2026-12-11: a known car was skipped outright, which meant a bad gallery
+      // could never be repaired — the crawl that would fix it never looked at
+      // the car again. With `refresh` the car is re-read and comes back as a
+      // preview flagged `refresh`, which the import updates in place (same row,
+      // same published state, new photographs).
+      if (!refresh) { stats.deduped++; skipped.push({ url: row.url, reason: 'already in the desk' }); return false; }
+      stats.refreshable++;
+    }
+    if (maxPriceUsd && row.price_usd && row.price_usd > maxPriceUsd) {
+      stats.priceFiltered++;
+      skipped.push({ url: row.url, reason: `US$${row.price_usd.toLocaleString()} exceeds the ceiling` });
+      return false;
+    }
+    candidates.push(row);
+    cardsOutsideDesk++;
+    return true;
+  }
+
+  const walked = new Set();
+  for (let page = 1; page <= (searchMode ? 1 : walkCap); page++) {
     if (exhausted()) break;
+    // Past the requested page count, only keep walking while nothing new has
+    // turned up: that is the "the source is not paging" case, and the sitemap
+    // below is the better lever.
+    if (page > pagesToWalk && cardsOutsideDesk > 0) break;
     const url = searchMode ? lhdSearchUrl(sourceKey, nameQuery, page) : lhdListingUrl(sourceKey, page);
+    if (walked.has(normUrl(url))) { stats.stalled++; break; }
+    walked.add(normUrl(url));
     if (!(await pathAllowed(url))) {
       stats.robotsBlocked++;
       warnings.push(`robots.txt disallows ${new URL(url).pathname} (or could not be read) — crawl stopped.`);
@@ -158,36 +216,54 @@ export async function runLhdScraper(db, {
     stats.pages++;
     const rows = parseLhdListing(res.text, { sourceKey, baseUrl: url });
     if (!rows.length) { warnings.push(`Listing page ${page} had no product cards — markup may have changed.`); }
-    for (const row of rows) {
-      const key = normUrl(row.url);
-      if (seenCandidate.has(key)) continue;
-      seenCandidate.add(key);
-      // A search result page can also carry "related" products. Only the cards
-      // that mention the name the operator typed are this search's answers.
-      if (searchMode && !lhdMatchesQuery(row, nameQuery)) {
-        stats.queryFiltered++;
-        skipped.push({ url: row.url, reason: `does not mention "${nameQuery}"` });
-        continue;
+    let fresh = 0;
+    for (const row of rows) if (consider(row)) fresh++;
+    // Page 1 with every car already in the desk is normal (it is the everyday
+    // state of a full desk). A LATER page that adds nothing at all means the
+    // source served the same list again — it is not paging.
+    if (!fresh && page > 1) { stats.stalled++; break; }
+  }
+
+  // ---- 1b. the product sitemap, when the pages will not advance -----------
+  let sitemapNote = null;
+  if (!searchMode && candidates.length < wanted && !exhausted()) {
+    const MAX_SITEMAP_URLS = 120;
+    const sitemapErrors = [];
+    const productUrls = [];
+    for (const seed of lhdSitemapCandidates(sourceKey)) {
+      if (exhausted() || productUrls.length >= MAX_SITEMAP_URLS) break;
+      if (!(await pathAllowed(seed))) { stats.robotsBlocked++; sitemapErrors.push(`${new URL(seed).pathname} is disallowed by robots.txt`); continue; }
+      const res = await pacedFetch(seed);
+      if (!res.ok) { sitemapErrors.push(`${new URL(seed).pathname} (${describeFetchFailure(res)})`); continue; }
+      stats.sitemap++;
+      const parsed = parseLhdSitemap(res.text, { baseUrl: seed, sourceKey });
+      productUrls.push(...parsed.products);
+      for (const child of parsed.children) {
+        if (productUrls.length >= MAX_SITEMAP_URLS || exhausted()) break;
+        if (!(await pathAllowed(child))) continue;
+        const childRes = await pacedFetch(child);
+        if (!childRes.ok) continue;
+        stats.sitemap++;
+        productUrls.push(...parseLhdSitemap(childRes.text, { baseUrl: child, sourceKey }).products);
       }
-      if (seenUrls.has(key)) {
-        // 2026-12-11: a known car was skipped outright, which meant a bad
-        // gallery could never be repaired — the crawl that would fix it never
-        // looked at the car again. With `refresh` the car is re-read and comes
-        // back as a preview flagged `refresh`, which the import updates in
-        // place (same row, same published state, new photographs).
-        if (!refresh) { stats.deduped++; skipped.push({ url: row.url, reason: 'already in the desk' }); continue; }
-        stats.refreshable++;
-      }
-      if (maxPriceUsd && row.price_usd && row.price_usd > maxPriceUsd) {
-        stats.priceFiltered++;
-        skipped.push({ url: row.url, reason: `US$${row.price_usd.toLocaleString()} exceeds the ceiling` });
-        continue;
-      }
-      candidates.push(row);
+    }
+    const unique = [...new Set(productUrls)].slice(0, MAX_SITEMAP_URLS);
+    stats.sitemapUrls = unique.length;
+    for (const url of unique) {
+      // The address is all a sitemap knows; the product page supplies the title,
+      // price, photographs and specs — and the same watermark and desk rules.
+      consider({ source: sourceKey, url, title: '', brand: '', model: '', image: null, photos_rejected: 0 });
+    }
+    if (unique.length) {
+      sitemapNote = stats.stalled
+        ? `The catalogue's own pages stop at page 1 — page 2 returned the same cars — so the crawl continued from the ${spec.label} product sitemap (${unique.length} addresses).`
+        : `The crawl continued from the source's product sitemap (${unique.length} addresses) because the catalogue pages did not yield enough new cars.`;
+      warnings.push(sitemapNote);
+    } else if (sitemapErrors.length && !candidates.length) {
+      warnings.push(`The product sitemap could not be read either: ${sitemapErrors.join('; ')}.`);
     }
   }
   stats.links = candidates.length;
-
   // Cheapest first is the desk's default: fetch the detail pages in price order
   // so a capped run spends its budget on the cheapest cars in the catalogue.
   const ordered = sortOrder === 'price_desc'

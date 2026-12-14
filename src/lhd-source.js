@@ -576,8 +576,16 @@ export function splitBrandModel(title) {
  * Product URLs on a listing page for one source.
  * bymotorcar: /product/<slug>/ — made-in-china: /product/<hash>/<Title>.html.
  */
-export function extractLhdLinks(html, baseUrl, sourceKey = DEFAULT_LHD_SOURCE) {
+/** Is this path one of the source's own product pages? */
+export function isLhdProductPath(pathname, sourceKey = DEFAULT_LHD_SOURCE) {
   const key = normalizeLhdSource(sourceKey);
+  const p = String(pathname || '');
+  return key === 'bymotorcar'
+    ? /^\/product\/[a-z0-9-]+\/?$/i.test(p)
+    : /\/product\/[^/]+\/[^/]+\.html?$/i.test(p) || /(^|\/)product_[^/]+\.html?$/i.test(p);
+}
+
+export function extractLhdLinks(html, baseUrl, sourceKey = DEFAULT_LHD_SOURCE) {
   const out = [];
   const seen = new Set();
   for (const m of String(html || '').matchAll(/<a\b[^>]*\bhref=["']([^"']+)["']/gi)) {
@@ -585,16 +593,74 @@ export function extractLhdLinks(html, baseUrl, sourceKey = DEFAULT_LHD_SOURCE) {
     try { abs = new URL(m[1].trim(), baseUrl); } catch { continue; }
     if (!/bymotorcar\.com$|made-in-china\.com$/i.test(abs.hostname)) continue;
     const p = abs.pathname;
-    const isProduct = key === 'bymotorcar'
-      ? /^\/product\/[a-z0-9-]+\/?$/i.test(p)
-      : /\/product\/[^/]+\/[^/]+\.html?$/i.test(p) || /(^|\/)product_[^/]+\.html?$/i.test(p);
-    if (!isProduct) continue;
+    if (!isLhdProductPath(p, sourceKey)) continue;
     const url = abs.origin + p;
     if (seen.has(url)) continue;
     seen.add(url);
     out.push(url);
   }
   return out;
+}
+
+/**
+ * Where a source publishes its whole product list when its catalogue pages
+ * cannot be walked.
+ *
+ * 2026-12-14 (owner: "china car scrapper is not importing more cars may be it's
+ * not going to the next page while crawling"). It is not: bymotorcar's LHD
+ * catalogue is one script-driven page — "Showing 287 Vehicles" with a "Load More
+ * Vehicles" button — and `/product-tag/lhd-left-hand-drive/page/2/` answers with
+ * the *same* sixteen first cars. The crawl asked for page 2, got page 1's
+ * sixteen back, deduped them, found nothing new, and reported "16 listings
+ * skipped — 16× already in the desk" for ever.
+ *
+ * The source does publish every product address in its WordPress sitemap, which
+ * is static, small, and readable without running the button's JavaScript. That is
+ * the fallback: when the catalogue pages stop producing new cars, read the
+ * product sitemap and treat its addresses as candidates — price, gallery and
+ * specs are then read from each product page exactly as before.
+ */
+export function lhdSitemapCandidates(sourceKey = DEFAULT_LHD_SOURCE) {
+  const spec = LHD_SOURCES[normalizeLhdSource(sourceKey)];
+  return [`${spec.origin}/product-sitemap.xml`, `${spec.origin}/wp-sitemap.xml`];
+}
+
+/**
+ * Read a sitemap: the product addresses in a urlset, and the child sitemaps of
+ * an index that look like they hold products. Covers both WordPress shapes
+ * (`product-sitemap.xml` from Yoast or Rank Math, `wp-sitemap-posts-product-1.xml`
+ * from core).
+ */
+export function parseLhdSitemap(xml, { baseUrl = null, sourceKey = DEFAULT_LHD_SOURCE } = {}) {
+  const key = normalizeLhdSource(sourceKey);
+  const base = baseUrl || lhdSitemapCandidates(key)[0];
+  const products = [];
+  const children = [];
+  const seen = new Set();
+  for (const m of String(xml || '').matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) {
+    let abs;
+    try { abs = new URL(unescapeLhdUrl(m[1]), base); } catch { continue; }
+    const url = abs.origin + abs.pathname;
+    if (seen.has(url)) continue;
+    if (isLhdProductPath(abs.pathname, key)) {
+      seen.add(url);
+      products.push(url);
+    } else if (/sitemap/i.test(abs.pathname) && /product/i.test(abs.pathname)) {
+      seen.add(url);
+      children.push(url);
+    }
+  }
+  return { products, children };
+}
+
+/** The few entities a sitemap carries inside a URL. */
+function unescapeLhdUrl(value) {
+  return String(value || '')
+    .replace(/&#0?38;|&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
 }
 
 /**
@@ -614,10 +680,7 @@ export function parseLhdListing(html, { sourceKey = DEFAULT_LHD_SOURCE, baseUrl 
     try { abs = new URL(m[1].trim(), pageUrl); } catch { continue; }
     if (!/bymotorcar\.com$|made-in-china\.com$/i.test(abs.hostname)) continue;
     const p = abs.pathname;
-    const isProduct = key === 'bymotorcar'
-      ? /^\/product\/[a-z0-9-]+\/?$/i.test(p)
-      : /\/product\/[^/]+\/[^/]+\.html?$/i.test(p) || /(^|\/)product_[^/]+\.html?$/i.test(p);
-    if (!isProduct) continue;
+    if (!isLhdProductPath(p, key)) continue;
     const url = abs.origin + p;
     if (hits.some(h => h.url === url)) continue;
     hits.push({ url, index: m.index ?? 0 });

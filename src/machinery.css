@@ -471,7 +471,22 @@
 /* ── One machine's own page ────────────────────────────────────────────────── */
 .mch-detail-page .page-content{padding-top:var(--hero-lead)}
 .mch-detail{display:grid;grid-template-columns:1.08fr .92fr;gap:34px;align-items:start}
-.mch-detail-gallery{position:relative;display:grid;gap:12px;align-self:start}
+/* 2026-12-14 (owner, with a screenshot: "machinery details page sizes are not
+   proper please check the image size"): the machine page's main photograph was
+   rendering one-third wide and 100 px tall. Cause: pages.css still carries the
+   legacy `.detail-gallery>div` rule that treats EVERY div inside a gallery as a
+   tile of a 3-up thumbnail grid (`grid-template-columns:repeat(3,1fr)` plus
+   `img{height:100px}`) — and the machine page's photo wrapper is a div with the
+   same parent. The car pages escape it because inner-page.css resets
+   `.detail-main-image` with display/aspect rules; the machinery page does not
+   load inner-page.css. These three rules claim the wrapper back for the hero
+   photograph; they are written below (later in the cascade, and more specific
+   than the legacy selector) so the tile rule keeps working for anything that
+   really is a tile. */
+.mch-detail-gallery > .detail-main-image{display:block;width:100%;margin:0;grid-template-columns:none}
+.mch-detail-gallery > .detail-main-image > .mch-detail-shot{display:block;width:100%;padding:0;border:0;background:none;line-height:0;cursor:zoom-in}
+.mch-detail-gallery > .detail-main-image > .mch-detail-shot img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:20px}
+.mch-detail-gallery{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-self:start;min-width:0;max-width:100%}
 @media (min-width:901px){.mch-detail-gallery{position:sticky;top:86px}}
 .mch-detail-shot{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--card);cursor:zoom-in}
 .mch-detail-shot img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;transition:transform .35s ease}
