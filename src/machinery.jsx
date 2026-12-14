@@ -38,6 +38,9 @@ import { PhotoViewer } from './photo-viewer.jsx';
 import { useMachineryVersion } from './machinery-hydrate.jsx';
 import {useStockDiscounts, stockDiscountFor, priceWithOffer, formatDate} from './offers.js';
 import {compareNewestListed, compareOldestListed} from './listing-order.js';
+// One compare rule for all three lanes (2026-12-13, §4.2 item 7): the cap and
+// the refusal live in src/compare-tray.jsx, not copied into each catalogue.
+import { COMPARE_MAX, toggleCompare as applyCompare } from './compare-tray.jsx';
 import {useShareAction} from './share-action.js';
 // Machinery stock alerts (2026-12-12). The bar is the inventory's own component;
 // the session hook is in the always-loaded bundle, so the machinery chunk does
@@ -712,7 +715,7 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
   const [comp, setComp] = useState([]);
   const [showCmp, setShowCmp] = useState(false);
   const toggleCompare = useCallback(ref => {
-    setComp(prev => (prev.includes(ref) ? prev.filter(r => r !== ref) : [...prev, ref].slice(-4)));
+    setComp(prev => applyCompare(prev, ref, COMPARE_MAX).list);
   }, []);
   const [savedOnly, setSavedOnly] = useState(false);
   // Un-saving the last machine (or another tab clearing the list) must not
@@ -1012,6 +1015,7 @@ export function MachineryPage({navigate, openAuction, openChat, initialType, mac
             : null)}
         </span>
         <b>{comp.length} selected</b>
+        {comp.length >= COMPARE_MAX && <span className="cmp-tray-note" role="status">Four is the most you can compare</span>}
         <button className="cmp-tray-open" type="button" onClick={() => setShowCmp(true)}><ArrowLeftRight size={13}/> Compare</button>
         <button className="cmp-tray-clear" type="button" onClick={() => setComp([])} aria-label="Clear comparison"><X size={14}/></button>
       </div>,

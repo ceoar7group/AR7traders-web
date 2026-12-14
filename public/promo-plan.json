@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-11-28T15:51:37.636Z",
+  "generatedAt": "2026-12-14T08:12:51.714Z",
   "guides": [
     {
-      "id": "2026-11-guide-1",
-      "due": "2026-11-07",
+      "id": "2026-12-guide-1",
+      "due": "2026-12-07",
       "title": "Before bidding: checking Australian vehicle import eligibility",
       "target": "/destinations",
       "brief": "Confirm the applicable approval pathway with the Australian transport authority and buyer’s compliance specialist before purchase.",
       "status": "review-required"
     },
     {
-      "id": "2026-11-guide-2",
-      "due": "2026-11-14",
+      "id": "2026-12-guide-2",
+      "due": "2026-12-14",
       "title": "Importing a Japanese car to the USA: eligibility before shipping",
       "target": "/destinations",
       "brief": "Verify federal safety, emissions and state registration requirements independently; do not promise every Japanese vehicle is eligible.",
