@@ -13,6 +13,7 @@ import { listMachines, builtinCatalogueMachines, resolveType } from './_machiner
 import { MACHINES } from '../src/machinery-data.js';
 import { listPriceUSD, machineYearText, machineHours } from '../src/machinery-data.js';
 import { carRef, hrefFor, carLandingPath, slugify, machinePath, machineTypePath, topVehicleModels, publishedUsdPrice } from '../src/sitemap-helpers.js';
+import { marketBySlug, topMarkets, modelMarketCopy, modelMarketPage, siblingMarkets, MODEL_MARKET_MIN_CARS } from '../src/model-markets.js';
 import { mapDealerRows } from '../src/japan-stock-map.js';
 import {readAllDealerPages} from './_dealer-pages.js';
 import { NEWS, articleSlug, articleSeo } from '../src/news-data.js';
@@ -386,6 +387,7 @@ export async function newsHead(req, res, injected = {}) {
 // 3. /cars/:make and /cars/:make/:model — Dynamic brand/model landing pages
 // ---------------------------------------------------------------------------
 export function buildCarsLandingHeadHtml(cars = [], opts = {}) {
+  // opts.market: the country slug of a /cars/<make>/<model>/<country> page.
   const full = !!opts.full;
   const makeSlug = slugify(opts.make || '');
   const modelSlug = slugify(opts.model || '');
@@ -400,7 +402,30 @@ export function buildCarsLandingHeadHtml(cars = [], opts = {}) {
   const makeName = matches[0]?.make || titleFromSlug(makeSlug) || 'Japanese Cars';
   const modelName = modelSlug ? (matches.find(c => slugify(c.model) === modelSlug)?.model || titleFromSlug(modelSlug)) : '';
   const headingSubject = modelName ? `${makeName} ${modelName}` : makeName;
-  const canonicalPath = carLandingPath(makeName, modelName) || '/inventory';
+
+  // ---- model in a market (§4.3 item 9) ------------------------------------
+  // /cars/toyota/harrier/kenya — "Toyota Harrier for sale in Kenya". The same
+  // stock, the route's own port and transit, and ONE gate: the page exists
+  // (indexable, canonical, 200) only when the model has
+  // MODEL_MARKET_MIN_CARS cars. Under the gate the URL still resolves — a
+  // bookmark must not dead-end — but it canonicalises to the model page and
+  // tells crawlers not to index it.
+  const marketSlug = slugify(opts.market || '');
+  const market = marketSlug ? marketBySlug(marketSlug) : null;
+  const marketPage = market && modelName
+    ? modelMarketPage({ cars, make: makeName, model: modelName, country: market.country, min: MODEL_MARKET_MIN_CARS })
+    : null;
+  // Only a page that passes the gate speaks as a market page. Under the gate
+  // the URL still answers (a bookmark must not dead-end) but it wears the
+  // model page's title, description and canonical, and it is noindex — the same
+  // treatment a missing vehicle page gets.
+  const marketLive = !!(marketPage && marketPage.eligible);
+  const marketCopy = marketLive
+    ? modelMarketCopy({ make: makeName, model: modelName, country: market.country, count: marketPage.count, port: market.port, transit: market.transit })
+    : null;
+  const canonicalPath = marketLive
+    ? carLandingPath(makeName, modelName, market.country)
+    : (carLandingPath(makeName, modelName) || '/inventory');
   const url = BASE_URL + canonicalPath;
 
   const prices = matches.map(c => publishedUsdPrice(c.price)).filter(n => n != null);
@@ -410,16 +435,20 @@ export function buildCarsLandingHeadHtml(cars = [], opts = {}) {
   const minY = years.length ? Math.min(...years) : null;
   const maxY = years.length ? Math.max(...years) : null;
 
-  const title = matches.length
-    ? (modelName ? `${headingSubject} for Sale from Japan | AR7 Traders` : `${headingSubject} from Japan (${matches.length} available) — FOB prices & export | AR7 Traders`)
-    : `${headingSubject} export sourcing from Japan | AR7 Traders`;
+  const title = marketCopy
+    ? marketCopy.title
+    : matches.length
+      ? (modelName ? `${headingSubject} for Sale from Japan | AR7 Traders` : `${headingSubject} from Japan (${matches.length} available) — FOB prices & export | AR7 Traders`)
+      : `${headingSubject} export sourcing from Japan | AR7 Traders`;
   const pricePhrase = minP != null
     ? (minP === maxP ? `list price from US$${minP.toLocaleString('en-US')}` : `list prices US$${minP.toLocaleString('en-US')}–US$${maxP.toLocaleString('en-US')}`)
     : 'transparent FOB & CIF quotes';
   const yearPhrase = minY != null ? (minY === maxY ? `${minY}` : `${minY}–${maxY}`) : 'verified auction & dealer';
-  const description = matches.length
-    ? `Browse ${matches.length} ${headingSubject} ${matches.length === 1 ? 'unit' : 'units'} (${yearPhrase}) ready for export from Japan — ${pricePhrase}. View available specifications and request a shipping quote from AR7 Traders.`
-    : `Request Japanese auction and showroom sourcing for ${headingSubject}. Inspected, documented and shipped to your port by AR7 Traders.`;
+  const description = marketCopy
+    ? marketCopy.description
+    : matches.length
+      ? `Browse ${matches.length} ${headingSubject} ${matches.length === 1 ? 'unit' : 'units'} (${yearPhrase}) ready for export from Japan — ${pricePhrase}. View available specifications and request a shipping quote from AR7 Traders.`
+      : `Request Japanese auction and showroom sourcing for ${headingSubject}. Inspected, documented and shipped to your port by AR7 Traders.`;
 
   const leadPhoto = matches.map(firstPhoto).find(Boolean);
   const image = absUrl(leadPhoto, FALLBACK_CAR_IMAGE);
@@ -449,11 +478,16 @@ export function buildCarsLandingHeadHtml(cars = [], opts = {}) {
     ['Inventory', `${BASE_URL}/inventory`],
     [makeName, BASE_URL + carLandingPath(makeName)]
   ];
-  if (modelName) crumbs.push([modelName, url]);
+  if (modelName) crumbs.push([modelName, BASE_URL + carLandingPath(makeName, modelName)]);
+  if (marketCopy) crumbs.push([market.country, url]);
 
   const bodyHtml =
-    `<h1>${esc(headingSubject)} from Japan — export stock &amp; pricing</h1>\n` +
-    `<p>${esc(description)}</p>\n` +
+    (marketCopy
+      ? `<h1>${esc(marketCopy.h1)}</h1>\n` +
+        `<p>${esc(marketCopy.description)}</p>\n` +
+        `<dl>${marketCopy.facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>\n`
+      : `<h1>${esc(headingSubject)} from Japan — export stock &amp; pricing</h1>\n` +
+        `<p>${esc(description)}</p>\n`) +
     (matches.length
       ? `<img src="${esc(image)}" alt="${esc(alt)}" width="820" height="550"/>\n<ul>` +
         matches.slice(0, 24).map(c => {
@@ -472,10 +506,21 @@ export function buildCarsLandingHeadHtml(cars = [], opts = {}) {
     (models.length
       ? '<p>Models: ' + models.map(m => `<a href="${esc(BASE_URL + carLandingPath(makeName, m))}">${esc(makeName)} ${esc(m)}</a>`).join(' · ') + '</p>\n'
       : '') +
+    (marketPage
+      ? `<p>${marketLive
+        ? `Ships to ${esc(market.country)} through ${esc(market.port)} — planning transit ${esc(market.transit)} (estimate). Duty and taxes are assessed by ${esc(market.country)}'s customs authority, never quoted by us.`
+        : `This model is being sourced now: fewer than ${MODEL_MARKET_MIN_CARS} are in stock, so there is no ${esc(market.country)} page to show yet. The model page lists every unit available.`}</p>\n` +
+        `<p>${esc(market.country)} import guide: <a href="${esc(BASE_URL + '/destinations/' + market.slug)}">Japan to ${esc(market.country)}</a>. Same model to: ` +
+        siblingMarkets(cars, { make: makeName, model: modelName, country: market.country })
+          .map(m => `<a href="${esc(BASE_URL + carLandingPath(makeName, modelName, m.country))}">${esc(m.country)}</a>`).join(' · ') + '</p>\n'
+      : '') +
     `<p><a href="${esc(BASE_URL + '/inventory')}">Full Japan inventory</a> · <a href="${esc(BASE_URL + '/brands')}">Explore brands</a> · <a href="${esc(BASE_URL + '/howbuy')}">How buying works</a> · <a href="${esc(BASE_URL + '/machinery')}">China machinery</a></p>\n`;
 
   return renderDocument({
-    title, description, url, image, alt, full, indexable: matches.length > 0,
+    title, description, url, image, alt, full,
+    // A market page under its gate is a real page; under the gate it is a
+    // convenience URL that must not compete with the model page.
+    indexable: matches.length > 0 && !(market && modelName && !marketLive),
     jsonLd: [itemListLd, breadcrumbJsonLd(crumbs)],
     bodyHtml
   });
@@ -488,8 +533,9 @@ export async function carsLandingHead(req, res, injected = {}) {
   }
   const make = String(req.query.carsmake || '').trim().slice(0, 60);
   const model = String(req.query.carsmodel || '').trim().slice(0, 80);
+  const market = String(req.query.carsmarket || '').trim().slice(0, 60);
   const full = String(req.query.render || '') === 'full';
-  if (!make) return sendHtml(res, 200, buildCarsLandingHeadHtml([], { make, model, full }));
+  if (!make) return sendHtml(res, 200, buildCarsLandingHeadHtml([], { make, model, market, full }));
 
   const cars = [];
   try {
@@ -509,5 +555,5 @@ export async function carsLandingHead(req, res, injected = {}) {
     console.error('cars-landing-head:', e?.message || e);
     return sendPlain(res, 503, 'Vehicle stock temporarily unavailable');
   }
-  return sendHtml(res, 200, buildCarsLandingHeadHtml(cars, { make, model, full }));
+  return sendHtml(res, 200, buildCarsLandingHeadHtml(cars, { make, model, market, full }));
 }

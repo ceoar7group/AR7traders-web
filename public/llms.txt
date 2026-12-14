@@ -70,6 +70,7 @@ Full guide: https://ar7traders.com/howbuy
 - Order: newest listed first, with the same sort and per-page controls the other catalogues use
 - Every car page carries a buyer guide, an inspection note and a landed-cost estimate to the buyer's port
 - Model and make landing pages: https://ar7traders.com/cars/<make>/<model>
+- Model-in-a-market pages answer "Toyota Harrier for sale in Kenya": https://ar7traders.com/cars/<make>/<model>/<country>, where `<country>` is a slug from `/destinations` (for example https://ar7traders.com/cars/toyota/harrier/kenya). A page exists only while at least three cars of that model are in stock; under that the URL shows the model page's stock, says the model is being sourced, and is `noindex` with a canonical to the model page. Those pages carry the port of discharge, a planning transit window (an estimate) and the same FOB basis as every other car page — duty and taxes are assessed by the importing country's customs, never quoted by us.
 
 ## China cars (left-hand drive)
 
