@@ -166,10 +166,12 @@ Effort is rough engineering time at this codebase's standard (tests included).
 
 ### 4.2 Conversion and engagement
 
-5. **Landed-cost line per card** (BE FORWARD pattern) — *medium effort.* A
-   collapsed row under the price: `≈ $X to Mombasa, all-in` with the port
-   defaulting to the visitor's saved destination. Reuses `src/tools` maths;
-   must be labelled an estimate and link to the full breakdown.
+5. ~~**Landed-cost line per card** (BE FORWARD pattern)~~ — *shipped in the
+   form the claims policy allows, 2026-12-14*, §8.18: a destination estimate
+   exists on the inventory card (CIF + ETA, "excl. import duty") and on the
+   China car page (a C&F band with the duty exclusion spelled out). It is
+   deliberately **not** an all-in landed figure — that would print a duty rate,
+   which CLAIMS-POLICY.md forbids outside the calculator.
 6. **Stock alerts for the other two lanes** — *medium effort.* `api/_stock-alerts.js`
    watches `site_listings` + `japan_dealer_stock` only. Either extend it to
    `lhd_cars` and machinery, or do not offer "save this search" on those pages —
@@ -185,11 +187,12 @@ Effort is rough engineering time at this codebase's standard (tests included).
    the inventory: model × the top 8 markets, one indexable page each, with real
    stock, real port, real transit time. Gate it on having ≥3 cars in stock so it
    is never a thin page.
-10. **Ship Swahili, French and Portuguese before Russian** — *small effort each.*
-    The i18n framework already carries 15 languages; the question is which get
-    genuinely translated copy. The buyer countries say sw/fr/pt, not ru.
-11. **Add the machinery freight enquiry to `llms.txt`** — *done this round* — and
-    keep listing `/japan-cars` (done).
+10. ~~**Ship Swahili, French and Portuguese before Russian**~~ — *shipped
+    2026-12-14*, §8.18: all three carry every one of the 705 English keys, none
+    blank, and all three are in the hreflang cluster.
+11. ~~**Add the machinery freight enquiry to `llms.txt`**~~ — *shipped and now
+    gated 2026-12-14*, §8.18: machines are "quoted on request per unit", with
+    the reason, and `/japan-cars` is named as its own catalogue.
 
 ### 4.4 Quality and process
 
@@ -744,12 +747,62 @@ robots.txt disallows it, or during a name search. Against the previous scraper
 the same test fails eleven checks, the first being "the run imports five new cars
 instead of none (got 0)".
 
+### 8.18 The list is closed — and the claims gate that keeps it closed (2026-12-14)
+
+Three lines were left open. Two of them were already built and simply never
+verified; the third cannot be built as written, and the reason is the policy, not
+the effort.
+
+**§4.3 item 10 — Swahili, French and Portuguese.** All three have full
+dictionaries: 705 keys each, exactly the English set, none blank, all three
+advertised in the language switcher and published in the hreflang cluster (which
+is generated from `LANGUAGES`, so every language the switcher offers is also an
+indexable `?lang=` page). The `test:i18n-switch` ratchet already enforces key
+parity, so the item's real deliverable was proof, not copy.
+
+**§4.3 item 11 — the machinery freight answer in `llms.txt`.** Present and
+correct: machines are "sourced to order", freight and CIF "are quoted on request
+per unit rather than printed as an estimate" — with the reason (a machine's
+freight depends on its dimensions and the sailing). `/japan-cars` is named as its
+own catalogue with its own detail-page rule. It was simply not asserted anywhere,
+so a future edit could have dropped it in silence.
+
+**§4.2 item 5 — the landed-cost line.** The site already does this, twice, in the
+only shape the claims policy permits: the inventory card shows a **CIF** figure
+with an ETA and the words "excl. import duty", and the China car page shows a
+**C&F band** under a heading that literally says "planning band — confirmed in
+writing", with "Duty and destination charges are set by your customs authority
+and are not included" beneath the total. The BE FORWARD pattern as originally
+recommended — `≈ $X to Mombasa, all-in` — is refused: an all-in figure is duty
+and tax arithmetic, and `CLAIMS-POLICY.md` (and `src/destinations.js`, for every
+market) says who assesses duty, never a rate. Machinery goes further: no
+estimate at all, because a machine has no printable CIF.
+
+**The gate.** `scripts/public-claims.test.mjs` (43) is what stops all of this
+rotting:
+- it scans 160 public files (every `src/*.js(x)`, every `src/i18n-dicts/*.js`,
+  every `public/*.txt|html|json|xml`) for a quoted duty/tax rate or a landed
+  total, by shape rather than by word — "import duty is assessed by your customs
+  authority" passes, "import duty 35%" and "≈ $14,200 landed in Mombasa" fail;
+- it asserts the card estimate says **CIF**, wears an `≈`, carries the ETA, and
+  says "excl. import duty", and that the China panel's total is **C&F** with the
+  exclusion sentence under it;
+- it asserts `llms.txt` keeps the per-unit freight answer and names
+  `/japan-cars`, and that the machinery section prints no figure or percentage;
+- it checks the three buyer-market languages have all 705 keys, none blank.
+Planted faults were verified: adding `≈ $14,200 landed in Mombasa · import duty
+35%` to a card, deleting the duty-exclusion sentence, and rewriting the llms.txt
+freight line each fail it.
+
 ### 8.12 Still on the list
 
 - ~~**Per-country, per-model landing pages** (§4.3 item 9)~~ — shipped
   2026-12-13, see §8.13.
-- **Swahili, French and Portuguese before Russian** (§4.3 item 10) — the i18n
-  framework carries 15 languages; which get genuinely translated copy is an
-  editorial decision, not a code one.
+- ~~**Swahili, French and Portuguese before Russian** (§4.3 item 10)~~ — shipped
+  and verified 2026-12-14, see §8.18.
+- ~~**Machinery freight enquiry in `llms.txt`** (§4.3 item 11)~~ — shipped and
+  gated 2026-12-14, see §8.18.
+- ~~**Landed-cost line per card** (§4.2 item 5)~~ — shipped as a CIF / C&F
+  estimate, not a duty-inclusive total, 2026-12-14, see §8.18.
 - ~~**LHD (China cars) comparison tray**~~ — shipped 2026-12-13, see §8.14.
 - ~~**Stock alerts for China cars**~~ — shipped, see §8.9.
