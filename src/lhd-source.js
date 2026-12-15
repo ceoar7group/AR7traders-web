@@ -265,6 +265,86 @@ export function lhdPhotoAttempts(src) {
 
 const BRAND_IMAGE_SHAPE = /(?:^|[-_])(?:logo|brand|crest|banner|sprite|favicon|placeholder|no-?image|spacer|avatar)(?:[-_.]|$)/i;
 
+// ---------------------------------------------------------------------------
+// Where on the page a car's own photographs live
+// ---------------------------------------------------------------------------
+// 2026-12-13 (owner, second report of the same fault: "some 3-4 unnecessary
+// images of other cars are always there"): scoping the gallery by filename
+// alone was not enough. When a product's uploads are not named after its slug
+// the scope came back empty and the fallback pool was EVERY image on the page —
+// the header carousel, the "you may also like" rail and the site's brand plate
+// among them, which is exactly what the desk was showing next to a BYD Seal.
+//
+// The page still says which block is the gallery, so the fix reads it: the
+// product gallery wrapper (WooCommerce's `.woocommerce-product-gallery`, or the
+// theme's `product-gallery` / `product-images` / `product-slider`), and, for the
+// whole-page fallback, everything EXCEPT the related/upsell rails. Both are
+// structural facts of the HTML as served — no guessing, no image decoding.
+const GALLERY_WRAPPER = /(?:woocommerce-product-gallery|product[-_]gallery|product[-_]images|product[-_]media|single[-_]product[-_]gallery|gallery[-_]slider|product[-_]slider)/i;
+const RELATED_BLOCK = /(?:^|[-_ ])(?:related|upsells?|cross[-_]?sells?|recommend\w*|suggest\w*|recently[-_]viewed|you[-_]may[-_]also)(?:[-_ ]|$)/i;
+const BLOCK_TAGS = new Set(['div', 'section', 'ul', 'ol', 'aside', 'figure', 'article']);
+
+/** Where the element that opens at `open` ends: the index after its close tag. */
+function elementEnd(source, open, tag) {
+  const re = new RegExp(`<${tag}\\b|</${tag}\\s*>`, 'gi');
+  re.lastIndex = open;
+  let depth = 0;
+  let m;
+  while ((m = re.exec(source))) {
+    if (m[0].charAt(1) === '/') { depth -= 1; if (depth === 0) return m.index + m[0].length; }
+    else depth += 1;
+  }
+  return -1;
+}
+
+/** The opening tags of `source` that carry a class attribute. */
+function classTags(source) {
+  return source.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bclass\s*=\s*["']([^"']*)["'][^>]*>/gi);
+}
+
+/**
+ * The inner HTML of the product's gallery block, or '' when the page has none.
+ *
+ * A theme that renders its gallery with JavaScript still ships the wrapper, and
+ * a wrapper with no <img> inside is fine: the declared-gallery reader follows.
+ */
+export function lhdGalleryRegion(html) {
+  const source = String(html || '');
+  for (const m of classTags(source)) {
+    const tag = m[1].toLowerCase();
+    if (!BLOCK_TAGS.has(tag)) continue;
+    if (!GALLERY_WRAPPER.test(m[2])) continue;
+    const start = m.index + m[0].length;
+    const end = elementEnd(source, m.index, tag);
+    if (end > start) return source.slice(start, end - (`</${tag}>`).length);
+  }
+  return '';
+}
+
+/**
+ * The page with its related / upsell / "you may also like" rails cut out.
+ *
+ * Only used for the last-resort whole-page sweep: those rails are other cars,
+ * and other cars must never end up in this car's gallery.
+ */
+export function stripRelatedBlocks(html) {
+  let source = String(html || '');
+  let guard = 0;
+  while (guard++ < 40) {
+    let cut = null;
+    for (const m of classTags(source)) {
+      const tag = m[1].toLowerCase();
+      if (!BLOCK_TAGS.has(tag)) continue;
+      if (!RELATED_BLOCK.test(m[2])) continue;
+      const end = elementEnd(source, m.index, tag);
+      if (end > m.index) { cut = [m.index, end]; break; }
+    }
+    if (!cut) break;
+    source = source.slice(0, cut[0]) + ' ' + source.slice(cut[1]);
+  }
+  return source;
+}
+
 /**
  * Pick the gallery for one product out of every image URL on its page.
  *
@@ -331,11 +411,23 @@ export function lhdDeclaredPhotos(html, { baseUrl = '' } = {}) {
   return out;
 }
 
-export function pickLhdGallery(urls, { slug = '', max = 12 } = {}) {
-  const { clean } = splitLhdPhotos(urls);
+export function pickLhdGallery(urls, { slug = '', max = 12, declared = [] } = {}) {
   const key = String(slug || '').trim().toLowerCase();
-  const scoped = key ? clean.filter(src => photoBasename(src).startsWith(key)) : [];
-  const pool = scoped.length ? scoped : clean.filter(src => !BRAND_IMAGE_SHAPE.test(withoutNewness(photoBasename(src))));
+  const scopedIn = list => (key ? list.filter(src => photoBasename(src).startsWith(key)) : []);
+  const declaredClean = splitLhdPhotos(declared).clean;
+  const declaredScoped = scopedIn(declaredClean);
+  const { clean } = splitLhdPhotos(urls);
+  const scannedScoped = scopedIn(clean);
+  // Order of trust (2026-12-13): what the page DECLARES its gallery to be, then
+  // the uploads named after this product, then — only when the page says
+  // nothing at all — every clean image left after the branding shapes go.
+  // The declared set is never widened by the sweep: a car's gallery is the car's
+  // photographs, so a page that states its gallery cannot pick up the header
+  // carousel or another product's shots along the way.
+  const scoped = [...declaredScoped, ...scannedScoped.filter(src => !declaredScoped.includes(src))];
+  const pool = scoped.length ? scoped
+    : declaredClean.length ? declaredClean
+    : clean.filter(src => !BRAND_IMAGE_SHAPE.test(withoutNewness(photoBasename(src))));
   const seen = new Set();
   const out = [];
   for (const src of pool) {
@@ -743,13 +835,25 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
   // Gallery: the product's own uploads, at full resolution. `data-large_image`
   // and the gallery anchor carry the original; `srcset` and `src` usually carry
   // a derivative, which lhdPhotoOriginal() maps back to the original.
-  // The page's OWN statement of its gallery comes first: a theme that renders
-  // its gallery with JavaScript leaves the <img> tags empty, and reading only
-  // those is what made every car look photograph-less.
-  const urls = [...lhdDeclaredPhotos(source, { baseUrl: url })];
+  // The page's OWN statement of its gallery (JSON-LD / gallery JSON) comes
+  // first: a theme that renders its gallery with JavaScript leaves the <img>
+  // tags empty, and reading only those is what made every car look
+  // photograph-less (2026-12-13). It is also the authoritative set — a car's
+  // gallery is what the car's page says it is. The featured image is one
+  // photograph, not a declaration, so it joins the ordinary list below rather
+  // than narrowing the gallery down to itself.
+  const declared = [...lhdDeclaredPhotos(source, { baseUrl: url })];
   const ogImage = (source.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1];
-  if (ogImage) urls.push(ogImage);
-  for (const tag of source.match(/<img\b[^>]*>/gi) || []) {
+  // The sweep below reads the gallery block, not the whole document: the
+  // header carousel, the brand plate and the "you may also like" rail are not
+  // this car's photographs (2026-12-13, owner: "3-4 unnecessary images of other
+  // cars are always there"). With no gallery wrapper the sweep reads the page
+  // minus those rails; the declared set still wins in pickLhdGallery().
+  const region = lhdGalleryRegion(source);
+  const swept = region || stripRelatedBlocks(source);
+  const urls = [];
+  if (ogImage) { try { urls.push(new URL(ogImage, url || 'https://example.invalid/').toString()); } catch { /* skip */ } }
+  for (const tag of swept.match(/<img\b[^>]*>/gi) || []) {
     const attr = tag.match(/data-large_image=["']([^"']+)["']/i)
       || tag.match(/data-original=["']([^"']+)["']/i)
       || tag.match(/data-zoom-image=["']([^"']+)["']/i)
@@ -763,11 +867,14 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
     try { urls.push(new URL(raw, url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
   // A gallery anchor wrapped around a thumbnail points at the original too.
-  for (const m of source.matchAll(/<a\b[^>]*\bhref=["']([^"']+\.(?:jpe?g|png|webp|avif))["'][^>]*>/gi)) {
+  for (const m of swept.matchAll(/<a\b[^>]*\bhref=["']([^"']+\.(?:jpe?g|png|webp|avif))["'][^>]*>/gi)) {
     try { urls.push(new URL(m[1], url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
-  const photoSet = pickLhdGallery(urls, { slug: lhdProductSlug(url) });
-  const { rejected: rejectedPhotos, dropped } = splitLhdPhotos(urls);
+  const photoSet = pickLhdGallery(urls, { slug: lhdProductSlug(url), declared });
+  // The report covers every address the page offered — the declared gallery
+  // included, so a logo inside the JSON-LD is still counted and explained
+  // rather than silently ignored.
+  const { rejected: rejectedPhotos, dropped } = splitLhdPhotos([...declared, ...urls]);
 
   const facts = parseProductFacts(text.slice(0, 6000), title);
   const priceUsd = parseUsd(text);

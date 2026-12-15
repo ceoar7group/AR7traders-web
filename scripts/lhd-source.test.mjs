@@ -15,6 +15,7 @@ import {
   lhdPhotoOriginal, lhdPhotoArea, lhdProductSlug, pickLhdGallery, lhdPhotoAttempts,
   parseProductFacts,
   lhdDeclaredPhotos, lhdSearchUrl, lhdMatchesQuery,
+  lhdGalleryRegion, stripRelatedBlocks,
   LHD_FORBIDDEN_PUBLIC_KEYS
 } from '../src/lhd-source.js';
 import {
@@ -608,6 +609,44 @@ ok(row77.images.length >= 2 && row77.images.every(u => u.startsWith('https://cdn
 ok(!row77.images.includes('https://cdn.ar7traders.com/lhd-photos/old-thumb.webp'), 'the old thumbnail is replaced, not appended');
 eq(row77.photos_mirrored, row77.images.length, 'the mirrored count follows the new gallery');
 
+// A refresh is also how the galleries that were imported BEFORE the scoping fix
+// get cleaned: the stray photographs of other cars are mirrored into the row
+// already, and re-reading the product page replaces the gallery with the car's
+// own pictures only (2026-12-13).
+{
+  const pollutedDb = memDb();
+  pollutedDb.tables.lhd_cars.push({
+    id: 91,
+    ref: 'AR7-LHD-0091',
+    source_url: 'https://bymotorcar.com/product/used-wuling-xingchi-2022-70315/',
+    title: 'Used 2022 Wuling Xingchi', brand: 'Wuling', model: 'Xingchi',
+    year: 2022, km: 10000, fuel: 'Petrol', body: 'SUV', steering: 'LHD',
+    price_usd: 5551,
+    images: ['https://cdn.ar7traders.com/lhd-photos/lhd-91-01.webp',
+             'https://cdn.ar7traders.com/lhd-photos/lhd-91-02.webp',
+             'https://cdn.ar7traders.com/lhd-photos/lhd-91-03.webp',
+             'https://cdn.ar7traders.com/lhd-photos/lhd-91-04.webp'],
+    published: true, status: 'Available', photos_mirrored: 4
+  });
+  const pollutedPage = scopedPage;  // the same car page: gallery + crest + another car
+  const pollutedFetch = async url => {
+    const u = String(url);
+    if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+    if (u.includes('/product-tag/')) return { ok: true, status: 200, text: async () => bymotorListing, headers: {} };
+    return { ok: true, status: 200, text: async () => pollutedPage, headers: {} };
+  };
+  const cleanRun = await runLhdScraper(pollutedDb, { fetch: pollutedFetch, sleep: async () => {}, budgetMs: 9000, minPhotos: 1, pages: 1, refresh: true });
+  const pollutedPreview = cleanRun.previews.find(p => /used-wuling-xingchi-2022-70315/.test(String(p.url)));
+  ok(!!pollutedPreview && pollutedPreview.refresh === true, 'the polluted car is re-read on a refresh');
+  ok(!(pollutedPreview?.images || []).some(u => /used-chery-tiggo-9|crest/i.test(u)),
+    `the re-read gallery holds no other car (${(pollutedPreview?.images || []).length} photos)`);
+  const cleaned = await importLhdPreviews(pollutedDb, [pollutedPreview], { markupPct: 0, minPhotos: 1, refresh: true, fetchImpl: imageFetch });
+  eq(cleaned.refreshed.length, 1, 'and the row is updated in place');
+  const row91 = pollutedDb.tables.lhd_cars.find(r => r.id === 91);
+  eq(row91.photos_mirrored, row91.images.length, 'the gallery follows the photographs that survived');
+  eq(row91.images.length, 3, 'exactly the three pictures of this car, no crest and no other car');
+}
+
 const skippedRefresh = await importLhdPreviews(deskDb, [{ ...knownPreview, refresh: false }], { markupPct: 0, minPhotos: 1 });
 eq(skippedRefresh.refreshed.length, 0, 'without the flag the known car is skipped, exactly as before');
 eq(skippedRefresh.skipped.length, 1, 'and it is reported as already in the desk');
@@ -906,6 +945,95 @@ eq(thinRun.previews[0].photoShort, true, 'marked as thin');
 eq(thinRun.stats.photoShort, 1, 'and counted once');
 ok(thinRun.warnings.some(w => /fewer photographs than the desk prefers/.test(w)),
   `the desk is told, in its own words (“${thinRun.warnings.find(w => /fewer/.test(w)) || ''}”)`);
+
+// ---------------------------------------------------------------------------
+// 2026-12-13 (owner, second report of the same fault: "some 3-4 unnecessary
+// images of other cars are always there"): a car's gallery is the car's own
+// photographs. The live product page carries a header carousel, the site's
+// brand plate and a "you may also like" rail of OTHER cars, and when a product's
+// uploads are not named after its slug the old code fell back to every image on
+// the page. These fixtures are that page: one gallery block, one crest, one
+// related rail.
+// ---------------------------------------------------------------------------
+const liveShapedPage = `<html><head>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-featured.webp">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Product","name":"Used 2025 BYD Seal",
+ "image":["https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-front.webp",
+          "https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-rear.webp"]}
+</script></head><body>
+<header class="site-header"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/bymotorcar-crest.jpg" alt="">
+  <div class="hero-carousel"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/chery-tiggo-9-header.webp" alt=""></div>
+</header>
+<h1 class="product_title">Used 2025 BYD Seal</h1>
+<div class="woocommerce-product-gallery woocommerce-product-gallery--with-images">
+  <div class="flex-viewport"><ul class="slides">
+    <li><img src="https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-front-768x576.webp"></li>
+    <li><img src="https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-side-1-768x576.webp"></li>
+    <li><img src="https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-rear-768x576.webp"></li>
+  </ul></div>
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/12/bymotorcar-banner-wide.jpg" class="shop-banner">
+</div>
+<div>Year 2025 · Mileage 8000 km · Fuel / Body Electric | Sedan · Steering LHD · Automatic</div>
+<div class="price"><bdi>$22,400</bdi></div>
+<section class="related products">
+  <h2>You may also like</h2>
+  <ul class="products columns-4">
+    <li><a href="https://bymotorcar.com/product/used-chery-tiggo-9-2024/"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/used-chery-tiggo-9-2024-1.webp"></a></li>
+    <li><a href="https://bymotorcar.com/product/used-geely-coolray-2023/"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/used-geely-coolray-2023-1.webp"></a></li>
+    <li><a href="https://bymotorcar.com/product/used-changan-cs75-2024/"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/used-changan-cs75-2024-1.webp"></a></li>
+  </ul>
+</section>
+<footer><img src="https://bymotorcar.com/wp-content/uploads/2026/12/bymotorcar-logo.png"></footer>
+</body></html>`;
+
+const region = lhdGalleryRegion(liveShapedPage);
+ok(!!region, 'the product page names its gallery block');
+ok(/byd-seal-2025-front-768x576\.webp/.test(region), 'and the block is the gallery itself');
+ok(!/used-chery-tiggo-9/.test(region), 'the related rail is outside it');
+ok(!/bymotorcar-crest/.test(region), 'and so is the brand plate');
+
+const stripped = stripRelatedBlocks(liveShapedPage);
+ok(!/used-chery-tiggo-9-2024-1\.webp/.test(stripped), 'the related rail is cut out of the whole-page fallback');
+ok(!/used-geely-coolray-2023-1\.webp/.test(stripped) && !/used-changan-cs75-2024-1\.webp/.test(stripped),
+  'every other car in it goes, not just the first');
+ok(/byd-seal-2025-front-768x576\.webp/.test(stripped), 'while the car’s own gallery survives');
+
+const seal = parseLhdProduct(liveShapedPage, { url: 'https://bymotorcar.com/product/byd-seal-2025/', sourceKey: 'bymotorcar' });
+eq(seal.title, 'Used 2025 BYD Seal', 'the car is parsed from its own page');
+deep(seal.images.slice(0, 2), [
+  'https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-front.webp',
+  'https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-rear.webp'
+], 'the gallery starts with the photographs the page declares');
+ok(seal.images.includes('https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-side-1.webp'),
+  'and keeps the further originals from its own gallery block');
+ok(!seal.images.some(u => /chery-tiggo|geely-coolray|changan-cs75/.test(u)),
+  `no photograph of another car reaches the gallery (${seal.images.join(', ')})`);
+ok(!seal.images.some(u => /cherry|crest|logo|banner/i.test(u)), 'no crest, logo or banner either');
+
+// A page with no declared gallery and no gallery wrapper — the fallback still
+// must not pick up the related rail (this is the case that produced the fault).
+const unlabelled = parseLhdProduct(
+  `<html><body><h1>Used 2023 Geely Coolray</h1>
+   <div class="entry-content"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/geely-coolray-2023-1.webp">
+   <img src="https://bymotorcar.com/wp-content/uploads/2026/12/geely-coolray-2023-2.webp"></div>
+   <div class="upsells"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/used-byd-seal-2025-front.webp"></div>
+   <div>Year 2023 · Mileage 15000 km · Fuel / Body Gasoline | SUV · Steering LHD</div>
+   <div class="price"><bdi>$9,800</bdi></div></body></html>`,
+  { url: 'https://bymotorcar.com/product/geely-coolray-2023/', sourceKey: 'bymotorcar' }
+);
+ok(unlabelled.images.length >= 1, `a page without a gallery wrapper still yields its photographs (${unlabelled.images.length})`);
+ok(!unlabelled.images.some(u => /byd-seal/.test(u)), 'and never the upsell rail’s other car');
+
+// The picker's own contract, stated once: declared beats scanned, and the
+// declared set is never widened by whatever else the page shows.
+deep(pickLhdGallery(
+  ['https://b.com/wp-content/uploads/2026/12/byd-seal-2025-front.webp',
+   'https://b.com/wp-content/uploads/2026/12/other-car-1.webp'],
+  { slug: 'byd-seal-2025', declared: ['https://b.com/wp-content/uploads/2026/12/byd-seal-2025-rear.webp'] }
+), ['https://b.com/wp-content/uploads/2026/12/byd-seal-2025-rear.webp',
+    'https://b.com/wp-content/uploads/2026/12/byd-seal-2025-front.webp'],
+  'the declared photographs lead, the scoped ones follow, the other car never appears');
 
 console.log(`\nlhd: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

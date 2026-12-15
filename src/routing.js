@@ -156,6 +156,7 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
   let machineType = null;
   let machineRef = null;
   let destSlug = null;
+  let lhdRef = null;
 
   if (parts[0] === 'left-hand-drive') {
     // /left-hand-drive — the LHD catalogue (China-sourced stock). Its own page,
@@ -164,6 +165,15 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
     // so a reload or a shared link lands on the same car without a second
     // route shape to keep in sync.
     page = 'lhd';
+    // The open car travels in `?ref=` (2026-12-13, owner: "from a china car
+    // page I click Inventory, then China cars, and it does not come back to the
+    // china page"). The route never read that parameter, so the shell had no
+    // idea which car was open: clicking the header link rewrote the same URL,
+    // the early-return in writeLocation skipped the history entry, and the page
+    // stayed on the car. The ref is part of the ROUTE now — read here, written
+    // in writeLocation, so the address bar, Back/Forward and a shared link all
+    // describe the same screen.
+    lhdRef = (params.get('ref') || '').trim() || null;
   } else if (parts[0] === 'inventory') {
     page = 'inventory';
     carId = carFrom(parts[1], params.get('car'), hashed.carId);
@@ -237,7 +247,10 @@ export function parseRoute(loc = {}, { restoreOnReload = false } = {}) {
   return {
     page: page || 'home', carId: carId || null, make, model,
     market, marketSlug: market ? marketSlug : null,
-    machineType, machineRef: machineRef || null, destSlug: destSlug || null
+    machineType, machineRef: machineRef || null, destSlug: destSlug || null,
+    // Only the LHD route carries it; every other page must not inherit a stale
+    // ?ref= from whatever the buyer looked at last.
+    lhdRef: page === 'lhd' ? lhdRef : null
   };
 }
 
@@ -353,9 +366,36 @@ export function rememberVehicle(carId) {
   } catch { /* private mode */ }
 }
 
-export function writeLocation(page, carId, { replace = false, make = null, model = null, market = null, machineType = null, machineRef = null, destSlug = null } = {}) {
+/** The shape of a China car's public reference (`AR7-LHD-0001`, `AR7-LHD`). */
+export function isLhdCarRef(value) {
+  return /^AR7-LHD(?:-\d+)?$/i.test(String(value ?? '').trim());
+}
+
+export function writeLocation(page, carId, { replace = false, make = null, model = null, market = null, machineType = null, machineRef = null, destSlug = null, lhdRef } = {}) {
   const params = new URLSearchParams(String(location.search || '').replace(/^\?/, ''));
   params.delete('car');
+  // Which China car is open is route state, not a leftover query parameter
+  // (2026-12-13). `lhdRef`:
+  //   • a car ref  → that car is open: `?ref=<ref>`
+  //   • null/''    → the catalogue: `ref` is removed (this is the header's
+  //                   "China cars" link, which must come back to the list)
+  //   • undefined  → not the caller's concern: keep whatever the address bar has,
+  //                   which is how boot, popstate and the canonical rewrite keep
+  //                   a reload on its car
+  // `?ref=` is ALSO the referral share-code parameter (`/?ref=AR7-7KQ2M`,
+  // main.jsx), and a share code may look exactly like a car ref, so the two are
+  // told apart by shape: an LHD car ref is `AR7-LHD` or `AR7-LHD-1234`. A code
+  // that is not one is left alone — a visitor arriving through a share link must
+  // not lose the code by clicking a menu item — while a car ref is dropped by
+  // every page that is not the China catalogue, so it can no longer ride along
+  // onto /inventory the way it did before.
+  const carriedRef = params.get('ref') || null;
+  params.delete('ref');
+  const wanted = lhdRef === undefined ? carriedRef : lhdRef;
+  const carRef = page === 'lhd' && isLhdCarRef(wanted) ? String(wanted).trim() : null;
+  const shareRef = !carRef && carriedRef && !isLhdCarRef(carriedRef) ? carriedRef : null;
+  const nextRef = carRef || shareRef;
+  if (nextRef) params.set('ref', nextRef);
   const m = makeFrom(make);
   params.delete('make');
   // A brand view lives at its landing path now, so the address bar, the

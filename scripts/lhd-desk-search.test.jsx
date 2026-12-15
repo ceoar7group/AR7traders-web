@@ -197,6 +197,41 @@ say('\n== 4. "0 cars ready" explains WHY, from the skip ledger ==');
 }
 
 // ===========================================================================
+say('\n== 4b. a preview card shows its car even when the listing photo was refused ==');
+{
+  // Owner screenshot, 2026-12-13: a preview tile reading "no photo" sitting above
+  // a gallery of twelve ticked photographs. The card read `car.image` — the
+  // listing thumbnail the watermark rule is allowed to drop — and ignored the
+  // gallery the import had just built.
+  scrapeReply = () => ({
+    ok: true,
+    previews: [{
+      url: 'https://bymotorcar.com/product/byd-seal-2025/',
+      title: 'Used 2025 BYD Seal', brand: 'BYD', model: 'Seal', year: 2025, km: 8000,
+      fuel: 'Electric', body: 'Sedan', transmission: 'Automatic', price_usd: 22400, source: 'bymotorcar',
+      images: ['https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-front.webp',
+               'https://bymotorcar.com/wp-content/uploads/2026/12/byd-seal-2025-rear.webp'],
+      image: null,
+      photos_rejected: 1,
+      photos_dropped: [{ url: 'https://bymotorcar.com/wp-content/uploads/2026/12/logo.png', code: 'logo-shape', reason: 'the site logo or a banner, not a car photo' }],
+      photoShort: false, photosPreferred: 3
+    }],
+    skipped: [], warnings: [], diagnosis: [],
+    note: 'Preview only — nothing was written.'
+  });
+  const runButton = [...host.querySelectorAll('.lhd-runbar button')].find(b => /Run scraper/.test(b.textContent || ''));
+  await click(runButton);
+  const tile = host.querySelector('.lhd-preview');
+  ok(!!tile, 'the preview renders');
+  const img = tile?.querySelector('img');
+  ok(!!img, 'the preview card carries a photograph');
+  ok((img?.getAttribute('src') || '').includes('byd-seal-2025-front.webp'),
+    `and it is the car’s own gallery cover, not a blank “no photo” (${img?.getAttribute('src') || 'none'})`);
+  ok(!/no photo/.test(tile?.textContent || ''), 'nothing on the card says “no photo”');
+  const cancel2 = [...host.querySelectorAll('button')].find(b => /Cancel preview/i.test(b.textContent || ''));
+  if (cancel2) await click(cancel2);
+}
+
 say('\n== 5. the desk stayed healthy ==');
 {
   ok(errors.length === 0, `no React errors (${errors.length})`);

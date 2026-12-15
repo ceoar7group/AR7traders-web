@@ -43,6 +43,7 @@ import './detail-v2.css';
 import './detail-responsive.css';
 import './lhd.css';
 import './lhd-motion.css';
+import { observeVisibleCarousel } from './visible-carousel.js';
 // The same full-screen viewer Japan cars and machinery use (2026-12-12: one
 // zoom behaviour across the whole site).
 import { PhotoViewer } from './photo-viewer.jsx';
@@ -152,22 +153,19 @@ function writeSaved(list) {
   } catch { /* storage full or blocked — a bookmark is not worth a crash */ }
 }
 
-/** Current ?ref= value, so a shared link opens the same car. */
-function refFromLocation() {
-  try {
-    if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('ref') || null;
-  } catch { return null; }
-}
-
-function pushRef(ref) {
-  try {
-    if (typeof window === 'undefined' || !window.history?.pushState) return;
-    const url = new URL(window.location.href);
-    if (ref) url.searchParams.set('ref', ref);
-    else url.searchParams.delete('ref');
-    window.history.pushState({ ref: ref || null }, '', url.toString());
-  } catch { /* the page still works without a URL sync */ }
+/**
+ * Does this click belong to the browser rather than to us?
+ *
+ * 2026-12-13 (owner: "ctrl click on the car does not open it in a new tab").
+ * Every China-card click called `preventDefault()` whatever the modifier keys
+ * said, so Ctrl/Cmd-click, Shift-click, middle-click and "open in new tab"
+ * from the context menu all fell into the page's own handler and just switched
+ * the current tab. These cards are real links to `/left-hand-drive?ref=…`
+ * (`lhdHref`), so the fix is to keep our hands off any click the browser can
+ * read as "somewhere else": the href is already right and the route parses it.
+ */
+function modifiedClick(e) {
+  return !!(e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +186,7 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
   const slides = useMemo(() => cars.filter(c => photosOf(c).length).slice(0, 6), [cars]);
   const [at, setAt] = useState(0);
   const [paused, setPaused] = useState(false);
+  const stageRef = useRef(null);
   const count = slides.length;
   // 2026-12-12: the inventory hero can be dragged and driven by the keyboard
   // (main.jsx dragDown/dragUp, and the arrows listen on the stage). This stage
@@ -222,17 +221,24 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
 
   useEffect(() => { if (at > count - 1) setAt(0); }, [count, at]);
 
+  // 2026-12-13 (owner: "the slides are not as smooth as the inventory ones"):
+  // the inventory stage advances ONLY while it is on screen — observeVisibleCarousel,
+  // the same helper the home stock rail uses. This one kept a plain setInterval,
+  // so every 5.2 seconds it re-rendered six slides and their captions while the
+  // buyer was scrolling the catalogue two screens below, which is work done in
+  // the middle of somebody else's animation. Same gate as inventory now: timer
+  // runs while the stage is visible, stops when it leaves, and never runs at all
+  // for a reduced-motion visitor.
   useEffect(() => {
     if (count < 2 || paused) return undefined;
     let reduced = false;
     try { reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false; } catch { reduced = false; }
     if (reduced) return undefined;
-    const id = setInterval(() => {
+    return observeVisibleCarousel(stageRef.current, () => {
       const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       if (hidden) return;
       setAt(i => (i + 1) % count);
-    }, 5200);
-    return () => clearInterval(id);
+    }, { every: 5200 });
   }, [count, paused]);
 
   if (loading) {
@@ -251,6 +257,7 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
   }
   return (
     <div
+      ref={stageRef}
       className={'lhd-stage' + (count > 1 ? ' is-draggable' : '')}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -271,9 +278,13 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
         if (off > count / 2) off -= count;
         const far = Math.abs(off);
         return (
-          <button
+          /* A real link, like the inventory hero's slides (.hero-slide): the
+             href is the car's own URL, so Ctrl/Cmd-click, middle-click and
+             "open in new tab" work — and a target=_blank is never needed
+             (2026-12-13, owner: "ctrl click does not open in a new tab"). */
+          <a
             key={car.ref}
-            type="button"
+            href={lhdHref(car.ref)}
             className={'lhd-slide' + (off === 0 ? ' active' : '')}
             style={{
               // 26% (not 52%): the slides are 430px wide inside a narrower
@@ -290,7 +301,11 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
               // are (2026-12-12).
               willChange: far > 1 ? 'auto' : 'transform, opacity'
             }}
-            onClick={() => (off === 0 ? onOpen(car) : setAt(i))}
+            onClick={e => {
+              if (modifiedClick(e)) return;            // the browser's own tab
+              e.preventDefault();
+              if (off === 0) onOpen(car); else setAt(i);
+            }}
             tabIndex={far > 1 ? -1 : 0}
             aria-hidden={far > 1 || undefined}
             aria-label={off === 0 ? `Open ${nameOf(car)}` : `Show ${nameOf(car)}`}
@@ -318,7 +333,7 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
                 {usd(car.price_usd, currency, convert)} <small>{priceNote(car.price_usd, currency)}</small>
               </span>
             </span>
-          </button>
+          </a>
         );
       })}
       {count > 1 && (
@@ -343,7 +358,6 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
           ))}
         </div>
       )}
-      {count > 1 && !paused && <span className="lhd-stage-progress" key={at} aria-hidden="true" />}
     </div>
   );
 }
@@ -358,7 +372,10 @@ function LhdCard({ car, onOpen, onOffer, onCompare, inCompare, saved, onSave, cu
     <a
       className={'car-card page-car lhd-card' + (inCompare ? ' comparing' : '')}
       href={lhdHref(car.ref)}
-      onClick={e => { e.preventDefault(); onOpen(car); }}
+      /* Ctrl/Cmd/Shift/middle-click keeps the browser's own behaviour: the href
+         is the car's URL and /left-hand-drive?ref=… renders that car, so a new
+         tab opens on the right page (2026-12-13). */
+      onClick={e => { if (modifiedClick(e)) return; e.preventDefault(); onOpen(car); }}
     >
       <div className="car-image">
         {photos[0]
@@ -693,7 +710,7 @@ function lhdCompareRows(currency, convert) {
 // ---------------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------------
-export function LhdPage({ navigate, openAuction, openChat }) {
+export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) {
   const [state, setState] = useState({ loading: true, cars: [] });
   const [query, setQuery] = useState('');
   const [body, setBody] = useState('all');
@@ -707,7 +724,12 @@ export function LhdPage({ navigate, openAuction, openChat }) {
   const [perPage, setPerPage] = useState(() => readPerPage('ar7-lhd-pp'));
   const [pageNo, setPageNo] = useState(1);
   const [layout, setLayout] = useState('grid');
-  const [openRef, setOpenRef] = useState(refFromLocation);
+  // Which car is open is a ROUTE (shell state, parsed from ?ref=), owned by the
+  // shell and handed down. The local copy lets a click open the page instantly
+  // — it is reconciled with the route below, so the header's "China cars" link
+  // (which clears the ref) really does bring the list back.
+  const [openRef, setOpenRef] = useState(() => initialRef || null);
+  const routedRef = useRef(initialRef || null);
   const [compare, setCompare] = useState([]);
   // The modal is a boolean, not a string: it is a portal, so nothing about it
   // may depend on where the page scrolls.
@@ -731,13 +753,16 @@ export function LhdPage({ navigate, openAuction, openChat }) {
     return () => { live = false; };
   }, []);
 
-  // Browser back/forward keeps the open car in step with the URL.
+  // The shell owns the URL: Back/Forward, a shared link and the header links all
+  // arrive here as a new `initialRef`. Follow it — but only when it actually
+  // changed, so the page's own click (which set the route itself) is not
+  // immediately undone by a stale prop.
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onPop = () => setOpenRef(refFromLocation());
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
+    const next = initialRef || null;
+    if (next === routedRef.current) return;
+    routedRef.current = next;
+    setOpenRef(next);
+  }, [initialRef]);
 
   useEffect(() => {
     if (openRef && detailRef.current) detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -865,9 +890,12 @@ export function LhdPage({ navigate, openAuction, openChat }) {
   // matched a car, so clicking a card did nothing. Accept both shapes.
   const go = input => {
     const next = input && typeof input === 'object' ? (input.ref || null) : (input || null);
+    routedRef.current = next;
     setOpenRef(next);
-    pushRef(next);
-    if (navigate) navigate('lhd', { lhdRef: next });
+    // The address bar is written by the shell, not behind its back: `?ref=` is
+    // route state now (routing.js), so Back/Forward, a reload and the "China
+    // cars" link in the header all agree about which screen this is.
+    if (navigate) navigate('lhd', { lhdRef: next, scroll: false });
   };
   const enquire = car => {
     if (typeof openAuction === 'function') {
@@ -913,7 +941,7 @@ export function LhdPage({ navigate, openAuction, openChat }) {
               <h2>Other LHD stock near this price</h2>
               <div className="car-grid full-grid">
                 {related.map(r => (
-                  <a key={r.ref} className="car-card page-car" href={lhdHref(r.ref)} onClick={e => { e.preventDefault(); go(r.ref); }}>
+                  <a key={r.ref} className="car-card page-car" href={lhdHref(r.ref)} onClick={e => { if (modifiedClick(e)) return; e.preventDefault(); go(r.ref); }}>
                     <div className="car-image">
                       {photosOf(r)[0]
                         ? <img src={photosOf(r)[0]} alt={nameOf(r)} loading="lazy" decoding="async" width="820" height="550" />
