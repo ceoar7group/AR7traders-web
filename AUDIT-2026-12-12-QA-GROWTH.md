@@ -823,7 +823,7 @@ photograph, not a declaration, so it no longer narrows anything. The desk's own
 preview card had a matching bug: it read `car.image` (the *listing* thumbnail the
 watermark rule may drop) and printed "no photo" above a gallery of twelve; it now
 falls back to the gallery cover (`previewPhoto`). **Tests.**
-`scripts/lhd-source.test.mjs` (+15, 297) parses a page shaped like the live one —
+`scripts/lhd-source.test.mjs` (+20, 302) parses a page shaped like the live one —
 gallery block, crest, header carousel, three related cars, footer logo — and
 asserts the gallery is the Seal's own photographs and nothing else, that the
 related rail is cut from the whole-page fallback, and that a page with no wrapper
