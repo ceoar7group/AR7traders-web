@@ -1,6 +1,6 @@
 # AR7 promotion plan
 
-Generated: 2026-12-14T08:12:51.714Z
+Generated: 2026-12-15T08:37:28.371Z
 
 19 campaigns available, 1 already run.
 

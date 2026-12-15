@@ -5,11 +5,6 @@
  * selectors to that check. Nothing here is scoped to anything — the animations
  * are only ever applied from .lhd-* rules.
  */
-@keyframes lhd-stage-run {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
 @keyframes lhd-shimmer {
   from { background-position: 120% 0; }
   to { background-position: -120% 0; }

@@ -85,15 +85,23 @@ const ok = (cond, msg) => { if (cond) { pass++; say('  ✓ ' + msg); } else { fa
 const errors = [];
 console.error = (...a) => { errors.push(a.map(String).join(' ')); };
 
+// The shell's navigate, as the page sees it: the page tells it which car is
+// open and the shell writes the address bar. Recording the calls is how this rig
+// proves the page handed the car over at all (2026-12-13 — the URL is written by
+// the shell now, never patched from inside the page).
+const routes = [];
+const navigate = (target, opts = {}) => { routes.push({ target, ...opts }); };
+
 async function mount(currency) {
   dom.window.localStorage.clear();
   if (currency) dom.window.localStorage.setItem('ar7-display-currency', currency);
+  routes.length = 0;
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   await act(async () => {
     root.render(React.createElement(CurrencyProvider, null,
-      React.createElement(LhdPage, { navigate: () => {}, openAuction: () => {} })));
+      React.createElement(LhdPage, { navigate, openAuction: () => {} })));
     await new Promise(r => setTimeout(r, 30));
   });
   await act(async () => { await new Promise(r => setTimeout(r, 30)); });
@@ -138,7 +146,8 @@ const click = async el => {
   const detail = host.querySelector('.lhd-detail');
   ok(!!detail, 'clicking the card opens the car page (this is the bug the owner hit)');
   ok((detail?.textContent || '').includes('Wuling'), 'the opened page is the car that was clicked');
-  ok(dom.window.location.search.includes('ref=AR7-LHD-0001'), 'and the URL says which car is open');
+  ok(routes.some(r => r.target === 'lhd' && r.lhdRef === 'AR7-LHD-0001'),
+    `and it hands the open car to the shell as route state (${JSON.stringify(routes[routes.length - 1] || {})})`);
 
   // 2026-12-12 (owner: "the china cars zoom pic area still not fixed"): the
   // gallery hands the photo you are looking at to the full-screen viewer, and the

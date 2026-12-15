@@ -797,6 +797,82 @@ Planted faults were verified: adding `≈ $14,200 landed in Mombasa · import du
 35%` to a card, deleting the duty-exclusion sentence, and rewriting the llms.txt
 freight line each fail it.
 
+### 8.19 The China desk's four faults — and the round trip behind them (2026-12-14)
+
+The owner sent two more screenshots and five sentences. Four of the faults were
+real, one was a perception with a real cause underneath it, and not one of them
+was where the page's styling suggested.
+
+**The scraper was still importing other cars' photographs.** The desk showed a
+BYD Seal with twelve ticked pictures: the Seal, the site's crest, a header
+carousel car, and three unrelated cars from the "you may also like" rail. The
+watermark rule was innocent — nothing was marked. The fault was *scope*:
+`pickLhdGallery()` kept only uploads whose filename starts with the product slug
+and, when that scope came back empty (a product whose uploads are named after
+something else), fell back to **every image on the page**. `og:image` narrowed
+that further to itself, which is why some cars came back with one photo and
+others with the whole page. Three changes in `src/lhd-source.js`, each provable
+from the HTML as served: `lhdGalleryRegion()` returns the product's gallery block
+(`.woocommerce-product-gallery`, `product-gallery`, `product-images`,
+`product-slider`) by balanced-tag walking, and the `<img>`/anchor sweep reads only
+that block; `stripRelatedBlocks()` cuts related/upsell/recommend rails out of the
+whole-page fallback; and `pickLhdGallery(urls, {slug, declared})` now trusts the
+page's declared gallery (JSON-LD / `data-product_gallery`) first, then the
+slug-scoped uploads, and only then the whole clean set — the featured image is a
+photograph, not a declaration, so it no longer narrows anything. The desk's own
+preview card had a matching bug: it read `car.image` (the *listing* thumbnail the
+watermark rule may drop) and printed "no photo" above a gallery of twelve; it now
+falls back to the gallery cover (`previewPhoto`). **Tests.**
+`scripts/lhd-source.test.mjs` (+20, 302) parses a page shaped like the live one —
+gallery block, crest, header carousel, three related cars, footer logo — and
+asserts the gallery is the Seal's own photographs and nothing else, that the
+related rail is cut from the whole-page fallback, and that a page with no wrapper
+and no declaration still never picks up an upsell. `scripts/lhd-desk-search.test.jsx`
+(+4, 32) mounts the desk and asserts a preview with a refused listing photo still
+shows its car.
+
+**The gold line under the slide.** `.lhd-stage-progress` (`src/lhd.jsx`,
+`src/lhd.css`) was a 600 px bar with a 5.2 s `scaleX` animation, exactly as long
+as the slide interval — a timer, drawn under the caption. Deleted, with its
+keyframe and its reduced-motion rule.
+
+**The stage moved like it was heavier than inventory's.** Same reason it looked
+it: three things no other stage does. The parent carried `perspective: 1100px`
+(a 3D rendering context over translate/scale only), the arrows and the counter
+sat on top of the moving photographs with `backdrop-filter: blur(8px)` — a blur
+re-computed by the main thread every frame — and the active slide switched
+`border-color`, a paint on a 430 px card with a 70 px shadow. All three are gone;
+the ring is the `::before` opacity it already had. The autoplay also stopped
+using a bare `setInterval`: it is `observeVisibleCarousel` now, the same helper
+the home rail uses, so six slides no longer re-render every 5.2 s while the buyer
+is scrolling the catalogue below. The slides are real `<a>` elements too (see
+below), which is what `.hero-slide` has always been.
+
+**Ctrl/Cmd-click did not open a new tab.** `LhdCard` was an anchor with the right
+`href` and an unconditional `preventDefault()`, and the hero's slides were
+`<button>`s with no href at all. Every modifier-click was swallowed and stayed in
+the same tab. Both are links to `/left-hand-drive?ref=…` now, and the click
+handler returns to the browser for any modified click (`modifiedClick`, the same
+contract as `linkClick` in `routing.js`).
+
+**"From a china car page, Inventory, then China cars, and it does not come
+back."** The open car lived in `?ref=` outside the route: `parseRoute` ignored it,
+so the shell did not know a car was open, `writeLocation` carried the parameter
+along (it also leaked onto `/inventory`) and its early return on an identical URL
+meant the header link could not move the page. `lhdRef` is route state now —
+parsed in `parseRoute`, written by `writeLocation` (set when named, removed when
+the catalogue is asked for, preserved when the caller does not care, which is how
+boot and popstate keep a reload on its car), held by the shell and handed to
+`LhdPage` as `initialRef`, which follows it. `pushRef`/`refFromLocation` are gone.
+**Tests.** `scripts/lhd-navigation.test.jsx` (40, in the `test` chain as
+`test:lhd-nav`) mounts the real app in jsdom and walks the owner's exact route:
+deep link, header link clears the car, card click sets `?ref=`, Inventory (no
+`ref` in the URL), China cars lands on the catalogue, Back closes the car, a
+reload of the shared URL reopens it — plus Ctrl, Cmd and middle-click on the card
+and on the hero slide leaving `defaultPrevented` false while a plain click is
+handled in-app. `scripts/lhd-detail-click.test.jsx` now asserts the page hands
+`{lhdRef}` to the shell instead of patching the URL itself.
+
 ### 8.12 Still on the list
 
 - ~~**Per-country, per-model landing pages** (§4.3 item 9)~~ — shipped

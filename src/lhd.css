@@ -155,7 +155,11 @@
   border-radius: 26px;
   background: transparent;
   height: 352px;
-  perspective: 1100px;
+  /* 2026-12-13 (owner: "the slides are not as smooth as inventory's"): the
+     stage no longer opens a 3D rendering context. Nothing on the slides uses
+     Z — they move with translateX/scale — and a perspective on the parent
+     makes every child its own 3D-transformed layer, which is the one thing the
+     inventory stage (.hero-stage) does not do. Same flat, composited stage now. */
   isolation: isolate;
 }
 
@@ -187,6 +191,12 @@
   overflow: hidden;
   background: #06251a;
   cursor: pointer;
+  /* The slide is an <a> now (its own /left-hand-drive?ref=… URL, so Ctrl-click
+     and "open in new tab" work), not a <button>: reset the link skin and lay it
+     out exactly as the block the button was. */
+  display: block;
+  color: #fff;
+  text-decoration: none;
   /* One shadow for every slide — the active ring is a pseudo-element (below).
      A shadow that changes with the active state has to be repainted on every
      frame of the slide transition; this one never changes. */
@@ -227,10 +237,6 @@
   opacity: var(--slide-dim, 0);
   pointer-events: none;
   transition: opacity 0.72s;
-}
-
-.lhd-slide.active {
-  border-color: rgba(240, 171, 66, 0.42);
 }
 
 .lhd-slide.active::before { opacity: 1; }
@@ -302,8 +308,12 @@
   height: 40px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(4, 28, 19, 0.55);
-  backdrop-filter: blur(8px);
+  /* 2026-12-13 (smoothness): these two chips sit ON TOP of the moving slides.
+     A backdrop-filter there re-blurs the pixels underneath on every frame of a
+     slide transition, on the main thread — the inventory stage has no such
+     overlay, and it moves like silk. Flat tint, same look on the dark hero, no
+     per-frame blur. */
+  background: rgba(4, 28, 19, 0.72);
   color: #fff;
   display: grid;
   place-items: center;
@@ -325,9 +335,8 @@
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  background: rgba(4, 26, 18, 0.66);
+  background: rgba(4, 26, 18, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(8px);
   color: #f0d9a7;
   font: 800 9.5px/1 Manrope, sans-serif;
   letter-spacing: 1.2px;
@@ -356,19 +365,6 @@
 }
 .lhd-stage-dots button:hover { background: rgba(255, 255, 255, 0.55); }
 .lhd-stage-dots button.on { width: 22px; border-radius: 4px; background: var(--lhd-gold); }
-
-.lhd-stage-progress {
-  position: absolute;
-  left: max(0px, calc(50% - min(300px, 44%)));
-  bottom: 0;
-  width: min(600px, 88%);
-  height: 3px;
-  transform-origin: left center;
-  background: linear-gradient(90deg, var(--lhd-gold), #f7d79b);
-  border-radius: 3px;
-  animation: lhd-stage-run 5.2s linear forwards;
-  z-index: 3;
-}
 
 .lhd-stage.is-loading,
 .lhd-stage.is-empty {
@@ -409,7 +405,6 @@
   .lhd-slide,
   .lhd-slide::before,
   .lhd-slide::after { transition: none; }
-  .lhd-stage-progress { display: none; }
 }
 
 /* ============================================================= catalogue = */

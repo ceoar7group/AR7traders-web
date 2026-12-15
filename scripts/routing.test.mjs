@@ -122,6 +122,35 @@ ok(writeLocation('contact', null) === '/contact?lang=ur#/contact', 'writeLocatio
 ok(writeLocation('inventory', '43') === '/inventory/43?lang=ur#/inventory/43', 'opening a car keeps the language variant too');
 location.search = '';
 
+// ---- the China car is route state (2026-12-13) ----------------------------
+// Owner: "from a china car page I click Inventory, then China cars and it does
+// not come back". The open car lives in `?ref=`; the route has to read it, the
+// write has to be able to clear it, and `?ref=` is ALSO the referral share-code
+// parameter — so the two are told apart by shape, never by position.
+const lhdRoute = parseRoute({ pathname: '/left-hand-drive', search: '?ref=AR7-LHD-0007', hash: '' });
+ok(lhdRoute.page === 'lhd' && lhdRoute.lhdRef === 'AR7-LHD-0007', 'the China route carries the open car');
+ok(parseRoute({ pathname: '/left-hand-drive', search: '', hash: '' }).lhdRef === null, 'with no ref there is no open car');
+ok(parseRoute({ pathname: '/inventory', search: '?ref=AR7-LHD-0007', hash: '' }).lhdRef === null,
+  'and no other page inherits one');
+
+location.pathname = '/left-hand-drive'; location.search = '?ref=AR7-LHD-0007'; location.hash = '';
+ok(writeLocation('lhd', null, { lhdRef: null }) === '/left-hand-drive#/left-hand-drive',
+  'China cars from a car page clears the ref (this is the dead end the owner hit)');
+location.search = '?ref=AR7-LHD-0007';
+ok(writeLocation('lhd', null, { lhdRef: 'AR7-LHD-0009' }) === '/left-hand-drive?ref=AR7-LHD-0009#/left-hand-drive',
+  'opening another car writes that car');
+location.search = '?ref=AR7-LHD-0007';
+ok(writeLocation('lhd', null, {}) === '/left-hand-drive?ref=AR7-LHD-0007#/left-hand-drive',
+  'boot and popstate keep the car they found (no lhdRef argument = not the caller’s business)');
+ok(writeLocation('inventory', null, {}) === '/inventory#/inventory',
+  'a car ref never rides along onto /inventory');
+location.search = '?ref=AR7-7KQ2M';
+ok(writeLocation('lhd', null, {}) === '/left-hand-drive?ref=AR7-7KQ2M#/left-hand-drive',
+  'a referral share code is not a car ref and is left in place');
+ok(writeLocation('inventory', null, {}) === '/inventory?ref=AR7-7KQ2M#/inventory',
+  'a visitor who arrived through a share link keeps the code when they browse');
+location.search = '';
+
 // ---- a machine's own page is a real URL, not just renderable --------------
 // Regression: clicking a machine used to write /machinery to the address bar
 // and show the catalogue, because hrefFromTarget/writeLocation only knew car

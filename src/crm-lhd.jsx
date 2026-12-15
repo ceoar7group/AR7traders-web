@@ -54,6 +54,17 @@ const api = async (token, path, options = {}) => {
 
 const money = n => (Number(n) > 0 ? `US$${Math.round(Number(n)).toLocaleString()}` : '—');
 const carName = c => c?.name || [c?.brand, c?.model].filter(Boolean).join(' ') || c?.title || 'Unnamed car';
+/**
+ * The photograph the preview card shows.
+ *
+ * 2026-12-13 (owner screenshot: a tile reading "no photo" above a gallery of
+ * twelve ticked photographs): the card read `car.image` — the LISTING's
+ * thumbnail, which the watermark rule is allowed to drop — and ignored the
+ * gallery the import had just built. A car is not photograph-less because its
+ * listing card was; fall back to the first photograph that survived.
+ */
+const previewPhoto = car => car?.image || (Array.isArray(car?.images) ? car.images.find(Boolean) : '') || '';
+
 const asArray = v => (Array.isArray(v) ? v : []);
 
 /** Any render-time surprise stays inside the desk panel. */
@@ -609,8 +620,8 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                         aria-pressed={ticked}
                         title={ticked ? 'Untick this car' : 'Tick this car'}
                       >
-                        {car?.image
-                          ? <img src={car.image} alt={carName(car)} loading="lazy" />
+                        {previewPhoto(car)
+                          ? <img src={previewPhoto(car)} alt={carName(car)} loading="lazy" />
                           : <span className="lhd-no-photo">no photo</span>}
                         <span className="lhd-tick">{ticked ? <Check size={14} /> : null}</span>
                       </button>
