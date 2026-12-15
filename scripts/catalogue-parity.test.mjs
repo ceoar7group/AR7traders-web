@@ -142,7 +142,9 @@ console.log('\n6) every detail page shows its photographs the same way');
     ok(/className="gallery-count"/.test(cat.source), `${cat.name}: showing "n / m"`);
     ok(/className="gallery-arrow prev"/.test(cat.source) && /className="gallery-arrow next"/.test(cat.source),
       `${cat.name}: with previous and next arrows`);
-    ok(/className="gallery-expand"/.test(cat.source) && /Enlarge/.test(cat.source),
+    // The label is translated since 2026-12-15, so the English word no longer
+    // appears in src/lhd.jsx; every lane must still carry the control.
+    ok(/className="gallery-expand"/.test(cat.source) && /Enlarge|t\('lhd\.enlarge'\)/.test(cat.source),
       `${cat.name}: and an Enlarge control`);
     ok(/className="[^"]*\bdetail-thumbs\b/.test(cat.source), `${cat.name}: the extra photographs sit in one strip`);
     ok(!/mch-detail-strip/.test(cat.source), `${cat.name}: no wrapping thumbnail grid of its own`);

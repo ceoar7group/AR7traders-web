@@ -885,3 +885,67 @@ handled in-app. `scripts/lhd-detail-click.test.jsx` now asserts the page hands
   estimate, not a duty-inclusive total, 2026-12-14, see §8.18.
 - ~~**LHD (China cars) comparison tray**~~ — shipped 2026-12-13, see §8.14.
 - ~~**Stock alerts for China cars**~~ — shipped, see §8.9.
+
+### 8.20 Russian, the China page, and the head it was borrowing (2026-12-15)
+
+The owner asked three things in one breath: *what gets more traffic and sales*,
+*Russian too*, and *the translations still aren't right everywhere*. The answer
+to the second was that Russian already shipped — `src/i18n-dicts/ru.js` has held
+all 705 strings since 2026-12-14 — so the work was in the third, and in the
+place where translation and traffic meet: the `<head>`.
+
+**The China catalogue was publishing the home page's title.** `PAGE_SEO` in
+`src/seo.js` had no `lhd` entry, so `applySeo()` fell through to
+`PAGE_SEO.home`: `/left-hand-drive` declared *"Car Exporter from Japan & China |
+Cars & Machinery | AR7 Traders"* — the same title as `/` — and its `?lang=`
+variants said nothing about China in any language. A page cannot win a query it
+does not name. It now has its own title and description (61 and 149 characters,
+inside the results-page budget), hand-written in all 14 non-English dictionaries
+in `src/seo-i18n.js`, plus `'japan-cars'`, which was in `PAGE_SEO` but missing
+from every language map. Both also joined the OG map, so their share cards are
+the inventory card instead of the home page's photograph.
+
+**The China page itself was English-only.** `src/lhd.jsx` had zero `t()` calls —
+the hero, the kicker, the lede, the filter toolbar, the sort list, the saved
+toggle, the empty states and the card/detail action buttons were literal JSX
+text, so a Russian buyer read a half-English catalogue. 35 new `lhd.*` keys now
+carry the hero (kicker, headline halves, lede), the three stats, the toolbar
+(search, body, budget, year, saved, clear-all), the results line with
+`{shown}`/`{total}` interpolation, all eight sort options, the empty-state
+headings, and `Make offer / Compare / Added / Enquire now / Enlarge / Back to
+stock / China → your port`. Written by hand in all 14 dictionaries — 740 keys
+each, 0 missing, 0 blank, 0 still identical to English, FOB intact. The sort
+`<option value>` values are the keys the catalogue compares against, so they
+stay English while only the label a buyer reads is translated.
+
+**Two gates so this cannot quietly regress.** `scripts/i18n-switch.test.mjs`
+pins the China page's hero, sort list, card actions and empty state to their
+`t()` call sites, and adds a hard-coded-English **ratchet**: a per-file ceiling
+(`src/lhd.jsx` 53, `src/crm-lhd.jsx` 46, `src/machinery.jsx` 83, `src/legal.jsx`
+39, `src/inner-page.jsx` 85 — measured today). Lowering a number is always
+allowed; raising one has to be a deliberate edit. `scripts/seo-render.test.mjs`
+now requires `PAGE_SEO_I18N` to cover both catalogue landings in all 14
+languages, asserts the LHD head is not the home head, and renders `?lang=ru` on
+`/left-hand-drive` to prove the Russian title, description and canonical.
+
+**One bug found on the way, by the audit itself.** Adding `PAGE_SEO.lhd` made
+`scripts/seo-agent.mjs` report `93/100 FAIL lhd — https://ar7traders.com/lhd is
+not listed in the sitemap`: the agent built its route list by concatenating
+`'/' + page`, inventing an address the site does not serve. It now calls
+`hrefFor()` from `src/sitemap-helpers.js`, the one place that mapping is
+defined. The audit is back to 100/100 with 0 failures.
+
+**Not done, and why.** The remaining hard-coded English on the China page is the
+hero stage's empty state, the freight panel, the FAQ block and the compare
+modal; `crm-lhd.jsx` is staff-only. They are recorded in the ratchet, not
+forgotten. The China desk also still has no market guides, because
+`src/destinations.js` describes Japan→RHD routes only and the freight baselines
+cannot be invented — see `GROWTH-PLAN-2026-12.md` §1, which is the traffic
+answer and starts with the six route numbers only the desk can supply.
+
+**Tests.** `test:i18n-switch` 48/0 · `test:lhd-i18n` (new) mounts the real
+provider and the real `LhdPage` at `/left-hand-drive?lang=ru` and reads the HTML
+back — hero, toolbar and sort list in Russian, no English left behind: 9/0 ·
+`test:seo-render` all pass (18 localized routes × 14 languages) ·
+`test:seo-audit` all pass · `node scripts/seo-agent.mjs audit` 100/100, 0
+failures · full `npm test` green.

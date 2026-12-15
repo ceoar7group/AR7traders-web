@@ -75,6 +75,47 @@ export const langHref = (url, code) => {
 // English is the source of truth: every key lives here.
 // ---------------------------------------------------------------------------
 const en = {
+  // China desk — the /left-hand-drive catalogue and its car page.
+  // 2026-12-15 (owner: "translations needs to be upgraded further"):
+  // the China page shipped English-only, so a Russian or Arabic buyer
+  // read a half-translated catalogue. These keys cover the hero, the
+  // filter toolbar, the sort list and the card/detail actions.
+  'lhd.kicker': 'CHINA CARS · LEFT-HAND-DRIVE STOCK',
+  'lhd.h1a': 'Left-hand-drive cars,',
+  'lhd.h1b': 'sourced from China and shipped to your port.',
+  'lhd.lede': 'China\'s domestic market is left-hand drive, so the world\'s largest car market is also the cheapest place to buy LHD stock. AR7 picks the cars worth buying, verifies the specification, and quotes you one FOB price with the export documents included.',
+  'lhd.browse': 'Browse China cars',
+  'lhd.source': 'Source a car for me',
+  'lhd.stock': 'Cars in stock',
+  'lhd.fromFob': 'From, FOB',
+  'lhd.newestYear': 'Newest model year',
+  'lhd.search': 'Search make, model, year…',
+  'lhd.allBodies': 'All body types',
+  'lhd.anyBudget': 'Any budget',
+  'lhd.anyYear': 'Any year',
+  'lhd.saved': 'Saved',
+  'lhd.clearAll': 'Clear all',
+  'lhd.sort': 'Sort',
+  'lhd.resultsLine': '{shown} of {total} China cars',
+  'lhd.yearFrom': '{y} or newer',
+  'lhd.noMatch': 'No car matches those filters',
+  'lhd.emptyTitle': 'LHD stock is arriving',
+  'lhd.sortNewest': 'Newest listed first',
+  'lhd.sortOldest': 'Oldest listed first',
+  'lhd.sortPriceLow': 'Price: low to high',
+  'lhd.sortPriceHigh': 'Price: high to low',
+  'lhd.sortKmL': 'Mileage: low to high',
+  'lhd.sortKmH': 'Mileage: high to low',
+  'lhd.sortYearNew': 'Model year: newest first',
+  'lhd.sortYearOld': 'Model year: oldest first',
+  'lhd.offer': 'Make offer',
+  'lhd.compare': 'Compare',
+  'lhd.added': 'Added',
+  'lhd.backToStock': 'Back to LHD stock',
+  'lhd.enlarge': 'Enlarge',
+  'lhd.enquire': 'Enquire now',
+  'lhd.chinaToPort': 'China → your port',
+
   // Related-stock strips (kickers + notes under every inner page)
   'rel.stockNow': 'IN STOCK NOW',
   'rel.browseAll': 'Browse all stock',

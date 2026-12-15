@@ -41,6 +41,8 @@ const { applySeo, PAGE_SEO, MACHINERY_SEO, BASE } = await import('../src/seo.js'
 const { NEWS, articleSlug } = await import('../src/news-data.js');
 const { MACHINES } = await import('../src/machinery-data.js');
 const { DEST, destinationFacts } = await import('../src/destinations.js');
+// One definition of every public path: /left-hand-drive is not '/lhd'.
+const { hrefFor } = await import('../src/sitemap-helpers.js');
 
 const args = process.argv.slice(2);
 const cmd = (args.find(a => !a.startsWith('-')) || 'audit').toLowerCase();
@@ -75,7 +77,10 @@ const STATIC_ROUTES = () => {
   const pages = Object.keys(PAGE_SEO).filter(p => p !== 'inventory');
   const routes = pages.map(p => ({
     page: p,
-    url: BASE + (p === 'home' ? '/' : '/' + p),
+    // 2026-12-15: this used to concatenate '/' + page, which invented /lhd —
+    // an address the site does not serve — while the real catalogue lives at
+    // /left-hand-drive. hrefFor() is the one place that mapping is defined.
+    url: BASE + hrefFor(p),
     label: p,
     indexable: !STAFF_PAGES.has(p)
   }));
