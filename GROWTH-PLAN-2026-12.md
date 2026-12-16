@@ -70,6 +70,14 @@ guides can be written and gated by `test:pages` the same day.
 
 ## 2. Do this week (cheap, no build)
 
+### 2.0 What changed today, so GSC sees it (see AUDIT §8.21)
+`/left-hand-drive` and `/japan-cars` now ship a prerendered HTML file with their
+own title, description and canonical instead of borrowing the home page's, and
+the "This site needs JavaScript enabled" line is gone from all 71 prerendered
+pages (it was crawlable text beside every route). Both are worth a re-crawl:
+**URL Inspection → Request indexing** on `/left-hand-drive`, `/japan-cars` and
+one market page, after the deploy.
+
 ### 2.1 Google Search Console — resubmit and request indexing
 Today's deploy changed the head of `/left-hand-drive` (it used to publish the
 home page's title and description, so it competed with `/` for every query it

@@ -949,3 +949,60 @@ back — hero, toolbar and sort list in Russian, no English left behind: 9/0 ·
 `test:seo-render` all pass (18 localized routes × 14 languages) ·
 `test:seo-audit` all pass · `node scripts/seo-agent.mjs audit` 100/100, 0
 failures · full `npm test` green.
+
+### 8.21 Checking an outside SEO read against the served HTML (2026-12-15)
+
+The owner forwarded a third-party SEO review. Two of its findings were
+checkable against what the build actually emits, so both were checked rather
+than believed — and one of them was half right in a way that mattered.
+
+**"All indexed subpages share the exact same meta description."** False as
+stated, true of two pages. The build prerenders 71 HTML files
+(`scripts/prerender-guides.jsx`), and every one already carried its own title
+and its own description — `/about` is *"About AR7 Traders | Japanese Vehicle
+Exporters"*, `/auction` is *"Japan Car Auction Access | Bid With AR7 Traders"*,
+each of the 27 market guides names its own market and port. What the review saw
+was real for **`/left-hand-drive` and `/japan-cars`**: neither had a
+prerendered file *or* an entry in `STATIC_PAGE_ROUTES`, so both fell through the
+catch-all rewrite to `dist/index.html` — the home page's title, description and
+preview text. Two of the richest pages on the site were publishing the home
+page's head to every client that does not run the app.
+
+Both are now prerendered like the other static routes
+(`emitHeadOnly('/left-hand-drive', 'lhd')`, `emitHeadOnly('/japan-cars',
+'japan-cars')`), with route-specific preview copy (stock basis, FOB price basis,
+freight, and links into the two catalogues) and explicit rewrites in
+`vercel.json` placed before the SPA catch-all. `vercel.json` is generated —
+`node scripts/generate-image-hotfix.mjs` re-emits it, which is the only edit
+path that keeps `test:image-paths` green.
+
+**"Almost every indexed snippet shows 'This site needs JavaScript enabled'."**
+True as a fact about the HTML, and worse than it sounds: `<noscript>` is not
+hidden from crawlers, so all 18 prerendered routes shipped that sentence as
+crawlable body text, right beside content a search engine could quote instead.
+It is now **removed from every prerendered page** (`emitHeadOnly` strips it, the
+same way `emit()` already did for guides and markets) because those pages carry
+their own route copy in `#ar7-static-preview`. The SPA shell keeps its
+`<noscript>` — `/`, vehicle and brand URLs served to non-bot clients still need
+a real fallback for a person without JavaScript, and `contacts.test.mjs` pins
+the email in it.
+
+**The gate.** `scripts/indexing-followup.test.mjs` now walks every
+`dist/**/index.html` and fails if any two pages share a title or a description,
+or if any prerendered page repeats the home page's pair — and fails if any
+prerendered page contains a `<noscript>`. Today: **71 pages, 71 distinct titles,
+71 distinct descriptions.**
+
+**What the review got right that is not code.** Brand-name collisions ("AR7
+Group Limited", "AR Traders") and being outranked on broad regional queries by
+established exporters are authority and naming problems, not markup problems.
+The answer to both is the backlink list and the market-page build in
+`GROWTH-PLAN-2026-12.md` §1, §4.2 — not another meta tag.
+
+**Two limits stated honestly.** A `?lang=` variant's *first* HTML pass is still
+the English head: static hosting cannot vary a file by query string without one
+prerendered file per language per route (20 routes × 15 languages), and Google
+renders the localized head that `applySeo()` sets. And vehicle/brand detail URLs
+reach crawlers through the bot-UA rewrite in `vercel.json`, not through a
+prerendered file, so a plain fetcher sees the shell for those — the head
+endpoint exists precisely for the crawlers that matter.
