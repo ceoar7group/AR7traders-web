@@ -119,7 +119,13 @@ pages just do not show them.
 
 ## 3. Build next (engineering, 1–3 weeks)
 
-### 3.1 Localized titles for the pages that actually earn the clicks
+### 3.1 ~~Localized titles for the pages that actually earn the clicks~~ — SHIPPED 2026-12-16
+Done for car pages and make/model/model×market landings, in all 14 languages
+(AUDIT §8.22): `DYN_SEO_I18N` in `src/seo-i18n.js`, filled by `applySeo()`. The
+wrapper is translated, the make/model/facts are not. Still English: machinery
+detail pages, destination pages, and the crawler head endpoint.
+
+### 3.1b What is left of the idea
 `applySeo()` localizes static routes only. Vehicle detail pages,
 `/cars/{make}/{model}` and `/cars/{make}/{model}/{market}` — the long tail, and
 the pages most likely to be found in a Russian or Urdu search — still publish an

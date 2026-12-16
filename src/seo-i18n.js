@@ -588,3 +588,134 @@ export function localizedPageSeo(page, lang) {
   const entry = PAGE_SEO_I18N[lang]?.[page];
   return Array.isArray(entry) && entry.length === 2 ? entry : null;
 }
+
+// ---------------------------------------------------------------------------
+// Dynamic pages (2026-12-16). The static routes have carried a hand-written
+// snippet per language since 2026-11-12; the *dynamic* pages — one car, one
+// brand, one model, one model in one market — composed their head from live
+// data and stayed English everywhere, so a Russian searcher saw an English
+// title for the exact car they were looking at. These are the wrappers only:
+// {name} {make} {model} {facts} {label} {market} are slotted with the same
+// data the page already renders, and the make and model are never translated.
+// FOB stays Latin in every language, like FOB/CIF/RoRo everywhere else.
+//
+//   veh    — one car:            {name} + {facts}
+//   land   — a make or model:    {label}
+//   market — a model in a market:{make} {model} {market}
+//
+// Titles stay inside a results-page width; seo.js falls back to `short` when a
+// long car name pushes the full title past it.
+export const DYN_SEO_I18N = {
+  ru: {
+    veh: { title: '{name} — экспорт из Японии | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} на экспорт из Японии. {facts} Смотрите фото и характеристики; запросите цену до вашего порта.' },
+    land: { title: '{label} — экспорт из Японии | AR7 Traders',
+      desc: '{label}: актуальный сток из Японии с пробегом, оценкой аукциона (где она есть) и ценой FOB. Запросите письменное предложение до вашего порта.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: актуальный сток из Японии с пробегом и ценой FOB. Запросите письменное предложение до вашего порта.' }
+  },
+  ar: {
+    veh: { title: '{name} — تصدير من اليابان | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} للتصدير من اليابان. {facts} شاهد الصور والمواصفات واطلب عرض سعر إلى مينائك.' },
+    land: { title: '{label} — تصدير من اليابان | AR7 Traders',
+      desc: '{label}: مخزون حالي من اليابان مع عداد المسافة ودرجة المزاد حيث تكون مسجلة وسعر FOB. اطلب عرضًا مكتوبًا إلى مينائك.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: مخزون حالي من اليابان مع عداد المسافة وسعر FOB. اطلب عرضًا مكتوبًا إلى مينائك.' }
+  },
+  ur: {
+    veh: { title: '{name} — جاپان سے برآمد | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} جاپان سے برآمد کے لیے۔ {facts} تصاویر اور اسپیکفیکیشن دیکھیں اور اپنی بندرگاہ تک قیمت طلب کریں۔' },
+    land: { title: '{label} — جاپان سے برآمد | AR7 Traders',
+      desc: '{label}: جاپان سے تازہ اسٹاک، مائلیج، جہاں ریکارڈ ہو وہاں نیلامی گریڈ، اور FOB قیمت۔ اپنی بندرگاہ تک تحریری کوٹیشن طلب کریں۔' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: جاپان سے تازہ اسٹاک، مائلیج اور FOB قیمت۔ تحریری کوٹیشن طلب کریں۔' }
+  },
+  fa: {
+    veh: { title: '{name} — صادرات از ژاپن | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} برای صادرات از ژاپن. {facts} تصاویر و مشخصات را ببینید و قیمت تا بندر خود را درخواست کنید.' },
+    land: { title: '{label} — صادرات از ژاپن | AR7 Traders',
+      desc: '{label}: موجودی روز ژاپن با کارکرد، درجه حراج (در صورت ثبت) و قیمت FOB. پیشنهاد کتبی تا بندر خود را درخواست کنید.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: موجودی روز ژاپن با کارکرد و قیمت FOB. پیشنهاد کتبی تا بندر خود را درخواست کنید.' }
+  },
+  fr: {
+    veh: { title: '{name} — export Japon | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} à l’export depuis le Japon. {facts} Voir les photos et la fiche technique ; demandez un devis pour votre port.' },
+    land: { title: '{label} — export Japon | AR7 Traders',
+      desc: '{label} : stock disponible au Japon avec kilométrage, note d’enchères lorsqu’elle est enregistrée, et prix FOB. Demandez un devis écrit pour votre port.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: stock disponible au Japon, kilométrage et prix FOB. Demandez un devis écrit pour votre port.' }
+  },
+  de: {
+    veh: { title: '{name} — Export aus Japan | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} für den Export aus Japan. {facts} Fotos und Ausstattung ansehen; Preis bis zu Ihrem Hafen anfragen.' },
+    land: { title: '{label} — Export aus Japan | AR7 Traders',
+      desc: '{label}: aktueller Bestand aus Japan mit Laufleistung, Auktionsnote (soweit erfasst) und FOB-Preis. Schriftliches Angebot bis zu Ihrem Hafen anfragen.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: aktueller Bestand aus Japan, Laufleistung und FOB-Preis. Schriftliches Angebot anfragen.' }
+  },
+  es: {
+    veh: { title: '{name} — exportación desde Japón | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} para exportación desde Japón. {facts} Vea fotos y especificaciones; solicite precio a su puerto.' },
+    land: { title: '{label} — exportación desde Japón | AR7 Traders',
+      desc: '{label}: stock actual en Japón con kilometraje, grado de subasta cuando consta y precio FOB. Solicite una cotización escrita a su puerto.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: stock actual en Japón, kilometraje y precio FOB. Solicite una cotización escrita.' }
+  },
+  pt: {
+    veh: { title: '{name} — exportação do Japão | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} para exportação do Japão. {facts} Veja fotos e especificação; peça o preço até ao seu porto.' },
+    land: { title: '{label} — exportação do Japão | AR7 Traders',
+      desc: '{label}: stock atual no Japão com quilometragem, grau de leilão quando registado e preço FOB. Peça uma cotação escrita até ao seu porto.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: stock atual no Japão, quilometragem e preço FOB. Peça uma cotação escrita.' }
+  },
+  tr: {
+    veh: { title: '{name} — Japonya’dan ihracat | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name}, Japonya’dan ihracat için. {facts} Fotoğraflara ve donanıma bakın; limanınıza fiyat isteyin.' },
+    land: { title: '{label} — Japonya’dan ihracat | AR7 Traders',
+      desc: '{label}: Japonya’daki güncel stok, kilometre, kayıtlıysa ekspertiz notu ve FOB fiyatı. Limanınıza yazılı teklif isteyin.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: Japonya’daki güncel stok, kilometre ve FOB fiyatı. Yazılı teklif isteyin.' }
+  },
+  zh: {
+    veh: { title: '{name} — 日本出口 | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} 日本出口。{facts} 查看实拍照片与配置，索取到您港口的报价。' },
+    land: { title: '{label} — 日本出口 | AR7 Traders',
+      desc: '{label}：日本在售车源，含里程、有记录时的拍卖评级，以及 FOB 价格。索取到您港口的书面报价。' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: 日本在售车源，含里程与 FOB 价格。索取书面报价。' }
+  },
+  ja: {
+    veh: { title: '{name} — 日本から輸出 | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} を日本から輸出。{facts} 実車写真と装備をご覧いただき、お客様の港までの価格をお問い合わせください。' },
+    land: { title: '{label} — 日本から輸出 | AR7 Traders',
+      desc: '{label}：日本在庫（走行距離、記録がある場合は評価点、FOB 価格付き）。お客様の港までの書面見積をご依頼ください。' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: 日本在庫、走行距離、FOB 価格。書面見積をご依頼ください。' }
+  },
+  sw: {
+    veh: { title: '{name} — mauzo ya nje kutoka Japani | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} kwa mauzo ya nje kutoka Japani. {facts} Tazama picha na vipimo; omba bei hadi bandari yako.' },
+    land: { title: '{label} — mauzo ya nje kutoka Japani | AR7 Traders',
+      desc: '{label}: hisa za sasa kutoka Japani zenye kilometa, daraja la mnada inaporekodiwa, na bei ya FOB. Omba nukuu ya maandishi hadi bandari yako.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: hisa za sasa kutoka Japani, kilometa na bei ya FOB. Omba nukuu ya maandishi.' }
+  },
+  ha: {
+    veh: { title: '{name} — fitarwa daga Japan | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} don fitarwa daga Japan. {facts} Duba hotuna da kayan aiki; nemi farashi zuwa tashar ruwa ku.' },
+    land: { title: '{label} — fitarwa daga Japan | AR7 Traders',
+      desc: '{label}: kayan da ke akwai yanzu daga Japan tare da miloli, darajar gwanjo idan an rubuta ta, da farashin FOB. Nemi tayi a rubuce zuwa tashar ruwa ku.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: kayan da ke akwai daga Japan, miloli da farashin FOB. Nemi tayi a rubuce.' }
+  },
+  ps: {
+    veh: { title: '{name} — صادرات له جاپان | AR7 Traders', short: '{name} | AR7 Traders',
+      desc: '{name} د جاپان څخه د صادراتو لپاره. {facts} عکسونه او مشخصات وګورئ؛ ستاسو بندر ته بیه وغواړئ.' },
+    land: { title: '{label} — صادرات له جاپان | AR7 Traders',
+      desc: '{label}: له جاپان څخه اوسنی ذخیره، مایلیج، د لیلام درجه چې ثبت وي، او FOB بیه. ستاسو بندر ته لیکلی وړاندیز وغواړئ.' },
+    market: { title: '{make} {model} · {market} | AR7 Traders',
+      desc: '{make} {model} — {market}: له جاپان څخه اوسنی ذخیره، مایلیج او FOB بیه. لیکلی وړاندیز وغواړئ.' }
+  }
+};

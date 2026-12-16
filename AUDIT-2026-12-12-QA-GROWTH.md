@@ -1006,3 +1006,56 @@ renders the localized head that `applySeo()` sets. And vehicle/brand detail URLs
 reach crawlers through the bot-UA rewrite in `vercel.json`, not through a
 prerendered file, so a plain fetcher sees the shell for those — the head
 endpoint exists precisely for the crawlers that matter.
+
+### 8.22 The long tail speaks Russian too — dynamic heads (2026-12-16)
+
+The static routes have carried a hand-written snippet per language since
+2026-11-12, and 2026-12-15 added the two catalogue landings. Every **dynamic**
+page still composed an English head in all fifteen languages: a car link
+opened with `<title>2023 Toyota Harrier S — Japan export | AR7 Traders` for a
+Russian buyer, and `?lang=ru` changed the canonical but not one word of the
+snippet. Those are the pages that carry the long tail — 248 live vehicles,
+88 make/model landings, up to 40 model×market pages — so this was the largest
+remaining block of untranslated copy on the site and the one a searcher meets
+first.
+
+**What changed.** `src/seo-i18n.js` gains `DYN_SEO_I18N`: three wrapper
+families per language (`veh` for one car, `land` for a make/model landing,
+`market` for a model in a market) with `{name} {facts} {label} {make} {model}
+{market}` placeholders. `src/seo.js` registers them through the same lazy
+language chunk as the static snippets (`registerDynSeoI18n`, called beside
+`registerSeoI18n` in `src/i18n.jsx`, then the existing `ar7:language` event
+re-stamps the head), and `applySeo()` fills them for a car or a landing page
+when the render is not English.
+
+**What is translated, and what is not.** Only the wrapper. The make, the model
+and the facts are never touched: `{facts}` is `vehicleFacts()` in
+`src/vehicle-seo.js` — the same function the English snippet uses, so mileage,
+fuel, transmission and price read identically in every language, and a Russian
+`<title>` still names *2023 Toyota Harrier S*. FOB stays Latin everywhere.
+
+A model×market title reads `{make} {model} · {market} | AR7 Traders` in every
+language rather than inventing a preposition: the country names in
+`src/destinations.js` are English, and "в Kenya" is not Russian. The localized
+sentence lives in the description, where it can be written properly. Doing it
+the other way would mean a second vocabulary of 27 country names × 14 languages
+that could drift from the route facts — not worth it for a separator.
+
+**Deliberately not done here.** Machinery detail pages and destination pages
+still compose English heads (machine type names are English data values; the
+market guides are being restructured for the China lane in
+`GROWTH-PLAN-2026-12.md` §1, and translating them twice is waste). The crawler
+head endpoint (`api/site-content?head=`, served to Googlebot for
+`/inventory/<ref>`) also still renders English: whether Vercel forwards a
+source `?lang=` into a rewrite whose destination already carries its own query
+string is unverified, and shipping a guess would be worse than the honest
+English. Google executes the app's own head on those URLs, which is what this
+change fixes.
+
+**Gates.** `scripts/seo-render.test.mjs` now requires all 14 languages to carry
+all three wrapper families with their placeholders intact, renders a Russian
+car page (title, facts in the description, `?lang=ru` canonical), a Russian
+model×market page and a German brand landing, and pins the English car title
+byte-for-byte so the default never drifts. The old assertion that dynamic
+landings "stay English" was replaced — it described the behaviour this round
+removes.
