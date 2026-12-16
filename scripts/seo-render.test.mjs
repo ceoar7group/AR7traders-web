@@ -475,9 +475,12 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
     auction: '/assets/og/auction.jpg', services: '/assets/og/auction.jpg', howbuy: '/assets/og/auction.jpg',
     shipping: '/assets/og/shipping.jpg', destinations: '/assets/og/shipping.jpg', world: '/assets/og/shipping.jpg',
     faq: '/assets/og/help.jpg', news: '/assets/og/help.jpg', reviews: '/assets/og/help.jpg',
-    contact: '/assets/og/help.jpg', about: '/assets/og/help.jpg', tools: '/assets/og/help.jpg'
+    contact: '/assets/og/help.jpg', about: '/assets/og/help.jpg', tools: '/assets/og/help.jpg',
+    // 2026-12-15: both catalogue landings share the inventory card rather than
+    // falling back to the home page's photo.
+    lhd: '/assets/og/inventory.jpg', 'japan-cars': '/assets/og/inventory.jpg'
   };
-  ok(Object.keys(EXPECTED).length === 15, 'the OG map covers all 15 public routes');
+  ok(Object.keys(EXPECTED).length === 17, 'the OG map covers all 17 public routes');
   ok(Object.keys(EXPECTED).every(p => PAGE_SEO[p]), 'every OG-mapped route has PAGE_SEO metadata');
   for (const [page, asset] of Object.entries(EXPECTED)) {
     applySeo(page, null);
@@ -626,7 +629,11 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
   const { PAGE_SEO_I18N, localizedPageSeo } = await import('../src/seo-i18n.js');
   const LOCALIZED_PAGES = ['home', 'inventory', 'auction', 'services', 'brands',
     'destinations', 'tools', 'world', 'howbuy', 'news', 'about', 'reviews',
-    'faq', 'contact', 'shipping', 'machinery'];
+    'faq', 'contact', 'shipping', 'machinery',
+    // 2026-12-15: the two catalogue landings shipped without a localized
+    // snippet at all — /left-hand-drive had no PAGE_SEO entry either, so its
+    // head carried the home page's copy in every language.
+    'lhd', 'japan-cars'];
   const langs = Object.keys(PAGE_SEO_I18N);
   ok(langs.length === 14, `all 14 non-English languages carry SEO strings (found ${langs.length})`);
   let holes = 0, english = 0, overlong = 0;
@@ -673,6 +680,24 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
   // …a noindex page never localizes (it is not in the index at all)…
   applySeo('crm', null);
   ok(document.title === PAGE_SEO.crm[0], 'noindex staff pages keep the English title');
+
+  // 2026-12-15: the China catalogue used to publish the home page's head —
+  // PAGE_SEO carried no 'lhd' entry, so /left-hand-drive competed with / for
+  // the same queries and its ?lang= variants said nothing about China.
+  ok(PAGE_SEO.lhd && PAGE_SEO.lhd[0] !== PAGE_SEO.home[0] && PAGE_SEO.lhd[1] !== PAGE_SEO.home[1],
+    '/left-hand-drive has its own title and description, not the home page copy');
+  ok(PAGE_SEO.lhd[0].length <= 65,
+    `the LHD title fits a results page (${PAGE_SEO.lhd[0].length} chars)`);
+  ok(PAGE_SEO.lhd[1].length <= 165,
+    `the LHD description fits (${PAGE_SEO.lhd[1].length} chars)`);
+  document.documentElement.setAttribute('data-lang', 'ru');
+  applySeo('lhd', null);
+  ok(document.title === PAGE_SEO_I18N.ru.lhd[0],
+    'the China catalogue serves its Russian title on ?lang=ru');
+  ok(meta('meta[name="description"]') === PAGE_SEO_I18N.ru.lhd[1],
+    '…and its Russian description');
+  ok(canonical() === 'https://ar7traders.com/left-hand-drive?lang=ru',
+    `…as its own canonical (${canonical()})`);
 
   // …and English stays byte-for-byte what it always was.
   document.documentElement.setAttribute('data-lang', 'en');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { auditDocument } from '../src/seo-audit.js';
 import { CATALOGUE_LINKS } from '../src/catalogue-links.js';
@@ -49,6 +49,9 @@ const staticHeadRoutes = [
   '/inventory', '/auction', '/services', '/brands', '/destinations', '/tools',
   '/world', '/howbuy', '/news', '/about', '/reviews', '/faq', '/contact',
   '/shipping', '/machinery', '/privacy', '/cookies', '/terms',
+  // 2026-12-15: the two catalogue landings were shell-served, so the first
+  // HTML pass for the richest pages on the site was the home page's head.
+  '/left-hand-drive', '/japan-cars',
   ...MACHINE_TYPES.map(t => '/machinery/' + t.toLowerCase()),
   ...MACHINES.map(machineHref)
 ];
@@ -64,6 +67,12 @@ for (const path of staticHeadRoutes) {
   assert.ok(!d.querySelector('meta[name="robots"]').content.includes('noindex'), path);
   assert.ok(d.title.length > 10 && d.querySelector('meta[name="description"]').content.length > 40, path);
   assert.ok(d.getElementById('ar7-boot'), path + ' keeps the untouched shell body (head-only prerender)');
+  // A prerendered page carries its own route copy, so the JS-less notice must
+  // not be there — it was crawlable text on every one of these pages and the
+  // line a search engine can end up quoting as the snippet.
+  assert.equal(d.querySelectorAll('noscript').length, 0, `${path} carries no JS-less notice`);
+  assert.ok(!/This site needs JavaScript enabled/.test(readFileSync('dist' + path + '/index.html', 'utf8')),
+    `${path} does not invite a crawler to quote "needs JavaScript"`);
   const nav = d.querySelector('#ar7-static-preview nav[aria-label="Browse the catalogue"]');
   assert.ok(nav, `${path} has crawlable catalogue navigation`);
   const hrefs = [...nav.querySelectorAll('a[href]')].map(a => a.getAttribute('href'));
@@ -100,3 +109,50 @@ for (const path of staticHeadRoutes) {
 }
 
 console.log(`Indexing follow-up: ${paths.length + staticHeadRoutes.length} HTML routes, sitemap alternates, sync health and editorial cadence pass.`);
+
+// ---------------------------------------------------------------------------
+// 2026-12-15 (owner forwarded an outside SEO read: "all indexed subpages share
+// the exact same meta description"). That is not true of the prerendered HTML —
+// and this block is what proves it and keeps it true. Every HTML file the build
+// emits must carry its own <title> and its own meta description: no two pages
+// may share either, and none may inherit the home page's pair. A duplicate cost
+// every one of these pages its own snippet.
+// ---------------------------------------------------------------------------
+{
+  const files = [];
+  const walk = dir => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = dir + '/' + entry.name;
+      if (entry.isDirectory()) { if (entry.name !== 'assets') walk(full); }
+      else if (entry.name === 'index.html' || entry.name === '404.html') files.push(full);
+    }
+  };
+  walk('dist');
+  assert.ok(files.length > 50, `the build emits the prerendered routes (${files.length} files)`);
+
+  const titles = new Map(), descriptions = new Map(), clashes = [], inherited = [];
+  const home = new JSDOM(readFileSync('dist/index.html', 'utf8')).window.document;
+  const homeTitle = home.title;
+  const homeDescription = home.querySelector('meta[name="description"]').content;
+  for (const file of files) {
+    const dom = new JSDOM(readFileSync(file, 'utf8'));
+    const doc = dom.window.document;
+    const title = doc.title;
+    const description = doc.querySelector('meta[name="description"]')?.content || '';
+    const route = file === 'dist/index.html' ? '/'
+      : '/' + file.replace(/^dist\//, '').replace(/\/(index\.html|404\.html)$/, '');
+    dom.window.close();
+    assert.ok(title.length > 10, `${route} has a title`);
+    assert.ok(description.length > 40, `${route} has a meta description`);
+    if (route !== '/' && route !== '/404') {
+      if (title === homeTitle && description === homeDescription) inherited.push(route);
+      if (titles.has(title)) clashes.push(`title ${route} == ${titles.get(title)}`);
+      if (descriptions.has(description)) clashes.push(`description ${route} == ${descriptions.get(description)}`);
+    }
+    titles.set(title, route);
+    descriptions.set(description, route);
+  }
+  assert.deepEqual(inherited, [], 'no prerendered page may publish the home page title and description');
+  assert.deepEqual(clashes, [], 'every prerendered page names itself');
+  console.log(`  ✓ ${files.length} prerendered pages, ${titles.size} distinct titles, ${descriptions.size} distinct descriptions`);
+}

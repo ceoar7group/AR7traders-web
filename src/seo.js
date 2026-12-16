@@ -82,6 +82,11 @@ export const PAGE_SEO = {
   // one canonical detail URL (/inventory/<ref>) rather than inventing a second.
   'japan-cars':['Japan Cars for Export | AR7 Traders',
                 'Every car our Japan desk has listed for export: photographs, mileage, grade and an FOB price, with shipping cost to your port.'],
+  // /left-hand-drive had no entry of its own, so applySeo() fell back to
+  // PAGE_SEO.home: the China catalogue published the home page's title and
+  // description, competing with / for the same query set. 2026-12-15.
+  lhd:         ['Chinese Cars for Export | Left-Hand-Drive Stock | AR7 Traders',
+                'Left-hand-drive cars sourced from vetted Chinese suppliers: photographs, specification, mileage and one FOB price with the export documents included.'],
   inventory:   ['Japanese Cars for Export | Live Stock | AR7 Traders',
                 'Browse verified Japanese vehicles ready for export: Toyota, Nissan, Honda, Lexus, Mercedes and more, with mileage, grade and shipping cost to your port.'],
   auction:     ['Japan Car Auction Access | Bid With AR7 Traders',
@@ -422,7 +427,8 @@ export const PAGE_OG = {
   shipping: OG_SET.shipping, destinations: OG_SET.shipping, world: OG_SET.shipping,
   faq: OG_SET.help, news: OG_SET.help, reviews: OG_SET.help,
   contact: OG_SET.help, about: OG_SET.help, tools: OG_SET.help,
-  machinery: OG_SET.shipping
+  machinery: OG_SET.shipping,
+  lhd: OG_SET.inventory, 'japan-cars': OG_SET.inventory
 };
 export const ogFor = page => PAGE_OG[page] || OG_DEFAULT;
 

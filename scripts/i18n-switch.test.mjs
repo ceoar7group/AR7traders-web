@@ -105,10 +105,10 @@ for (const term of TERMS) {
     `${term} survives in all 14 languages (${keysWithTerm.length} key${keysWithTerm.length === 1 ? '' : 's'}: ${keysWithTerm.join(', ')})`);
 }
 
-// ---- 3. the six translated screens actually call t() ---------------------
+// ---- 3. the pinned screens actually call t() -----------------------------
 // A dictionary can be complete while the screen still hard-codes English, so
 // this pins the call sites rather than the strings.
-console.log('\n-- the six buyer-first screens read their copy through t() --');
+console.log('\n-- the pinned buyer-first screens read their copy through t() --');
 const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.jsx'), 'utf8');
 const innerPageSrc = fs.readFileSync(path.join(ROOT, 'src/inner-page.jsx'), 'utf8');
 const machinerySrc = fs.readFileSync(path.join(ROOT, 'src/machinery.jsx'), 'utf8');
@@ -140,10 +140,52 @@ const SCREENS = [
   ['my account: password panel', 'src/customer-portal.jsx',
     fs.readFileSync(path.join(ROOT, 'src/customer-portal.jsx'), 'utf8'), 'ma.pwTitle'],
   ['enquiry form: referral code field', 'src/enquiry-form.jsx',
-    fs.readFileSync(path.join(ROOT, 'src/enquiry-form.jsx'), 'utf8'), 'enq.refLabel']
+    fs.readFileSync(path.join(ROOT, 'src/enquiry-form.jsx'), 'utf8'), 'enq.refLabel'],
+  // 2026-12-15 (owner: "translations needs to be upgraded further"): the China
+  // catalogue was English-only in all fifteen languages — no t() call in the
+  // file at all. Hero, sort list and card actions are pinned so it cannot
+  // slide back.
+  ['china catalogue: hero', 'src/lhd.jsx',
+    fs.readFileSync(path.join(ROOT, 'src/lhd.jsx'), 'utf8'), 'lhd.h1a'],
+  ['china catalogue: sort list', 'src/lhd.jsx',
+    fs.readFileSync(path.join(ROOT, 'src/lhd.jsx'), 'utf8'), 'lhd.sortNewest'],
+  ['china catalogue: card actions', 'src/lhd.jsx',
+    fs.readFileSync(path.join(ROOT, 'src/lhd.jsx'), 'utf8'), 'lhd.offer'],
+  ['china catalogue: empty state', 'src/lhd.jsx',
+    fs.readFileSync(path.join(ROOT, 'src/lhd.jsx'), 'utf8'), 'lhd.noMatch']
 ];
 for (const [name, file, src, key] of SCREENS) {
   ok(src.includes(`t('${key}')`), `${name} calls t('${key}') (${file})`);
+}
+
+// ---- 3b. the hard-coded-English ledger -----------------------------------
+// Translating a screen is not a one-off: a new English string is invisible in
+// every other language until someone re-reads the file. This counts the copy
+// that still bypasses t() — JSX text nodes and placeholder/aria-label/title
+// attributes that start with a capital letter — and fails when a screen grows
+// past its recorded debt. Lowering a number is always allowed; raise one only
+// with an edit that really adds English copy, and say why here.
+console.log('\n-- hard-coded English still to translate (ratchet) --');
+{
+  // Measured 2026-12-15, after the China catalogue's hero, toolbar, sort list
+  // and card/detail actions moved into the dictionaries (lhd.jsx was 80+).
+  const LEDGER = {
+    'src/lhd.jsx': 53,          // remaining: hero stage empty state, freight panel, FAQ, compare modal
+    'src/crm-lhd.jsx': 46,      // internal desk: staff-only screens, lowest priority
+    'src/machinery.jsx': 83,
+    'src/legal.jsx': 39,
+    'src/inner-page.jsx': 85
+  };
+  const count = src => {
+    let n = 0;
+    for (const _ of src.matchAll(/(?:placeholder|aria-label|title)="([A-Z][^"<>{}]{2,60})"/g)) n++;
+    for (const _ of src.matchAll(/>\s*([A-Z][A-Za-z0-9 ,.'’&/!?()\-–—:]{2,70})\s*</g)) n++;
+    return n;
+  };
+  for (const [file, ceiling] of Object.entries(LEDGER)) {
+    const n = count(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    ok(n <= ceiling, `${file}: ${n} hard-coded English string(s), ceiling ${ceiling}`);
+  }
 }
 
 // ---- 4. every t('key') in the source resolves ----------------------------

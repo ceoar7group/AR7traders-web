@@ -885,3 +885,124 @@ handled in-app. `scripts/lhd-detail-click.test.jsx` now asserts the page hands
   estimate, not a duty-inclusive total, 2026-12-14, see §8.18.
 - ~~**LHD (China cars) comparison tray**~~ — shipped 2026-12-13, see §8.14.
 - ~~**Stock alerts for China cars**~~ — shipped, see §8.9.
+
+### 8.20 Russian, the China page, and the head it was borrowing (2026-12-15)
+
+The owner asked three things in one breath: *what gets more traffic and sales*,
+*Russian too*, and *the translations still aren't right everywhere*. The answer
+to the second was that Russian already shipped — `src/i18n-dicts/ru.js` has held
+all 705 strings since 2026-12-14 — so the work was in the third, and in the
+place where translation and traffic meet: the `<head>`.
+
+**The China catalogue was publishing the home page's title.** `PAGE_SEO` in
+`src/seo.js` had no `lhd` entry, so `applySeo()` fell through to
+`PAGE_SEO.home`: `/left-hand-drive` declared *"Car Exporter from Japan & China |
+Cars & Machinery | AR7 Traders"* — the same title as `/` — and its `?lang=`
+variants said nothing about China in any language. A page cannot win a query it
+does not name. It now has its own title and description (61 and 149 characters,
+inside the results-page budget), hand-written in all 14 non-English dictionaries
+in `src/seo-i18n.js`, plus `'japan-cars'`, which was in `PAGE_SEO` but missing
+from every language map. Both also joined the OG map, so their share cards are
+the inventory card instead of the home page's photograph.
+
+**The China page itself was English-only.** `src/lhd.jsx` had zero `t()` calls —
+the hero, the kicker, the lede, the filter toolbar, the sort list, the saved
+toggle, the empty states and the card/detail action buttons were literal JSX
+text, so a Russian buyer read a half-English catalogue. 35 new `lhd.*` keys now
+carry the hero (kicker, headline halves, lede), the three stats, the toolbar
+(search, body, budget, year, saved, clear-all), the results line with
+`{shown}`/`{total}` interpolation, all eight sort options, the empty-state
+headings, and `Make offer / Compare / Added / Enquire now / Enlarge / Back to
+stock / China → your port`. Written by hand in all 14 dictionaries — 740 keys
+each, 0 missing, 0 blank, 0 still identical to English, FOB intact. The sort
+`<option value>` values are the keys the catalogue compares against, so they
+stay English while only the label a buyer reads is translated.
+
+**Two gates so this cannot quietly regress.** `scripts/i18n-switch.test.mjs`
+pins the China page's hero, sort list, card actions and empty state to their
+`t()` call sites, and adds a hard-coded-English **ratchet**: a per-file ceiling
+(`src/lhd.jsx` 53, `src/crm-lhd.jsx` 46, `src/machinery.jsx` 83, `src/legal.jsx`
+39, `src/inner-page.jsx` 85 — measured today). Lowering a number is always
+allowed; raising one has to be a deliberate edit. `scripts/seo-render.test.mjs`
+now requires `PAGE_SEO_I18N` to cover both catalogue landings in all 14
+languages, asserts the LHD head is not the home head, and renders `?lang=ru` on
+`/left-hand-drive` to prove the Russian title, description and canonical.
+
+**One bug found on the way, by the audit itself.** Adding `PAGE_SEO.lhd` made
+`scripts/seo-agent.mjs` report `93/100 FAIL lhd — https://ar7traders.com/lhd is
+not listed in the sitemap`: the agent built its route list by concatenating
+`'/' + page`, inventing an address the site does not serve. It now calls
+`hrefFor()` from `src/sitemap-helpers.js`, the one place that mapping is
+defined. The audit is back to 100/100 with 0 failures.
+
+**Not done, and why.** The remaining hard-coded English on the China page is the
+hero stage's empty state, the freight panel, the FAQ block and the compare
+modal; `crm-lhd.jsx` is staff-only. They are recorded in the ratchet, not
+forgotten. The China desk also still has no market guides, because
+`src/destinations.js` describes Japan→RHD routes only and the freight baselines
+cannot be invented — see `GROWTH-PLAN-2026-12.md` §1, which is the traffic
+answer and starts with the six route numbers only the desk can supply.
+
+**Tests.** `test:i18n-switch` 48/0 · `test:lhd-i18n` (new) mounts the real
+provider and the real `LhdPage` at `/left-hand-drive?lang=ru` and reads the HTML
+back — hero, toolbar and sort list in Russian, no English left behind: 9/0 ·
+`test:seo-render` all pass (18 localized routes × 14 languages) ·
+`test:seo-audit` all pass · `node scripts/seo-agent.mjs audit` 100/100, 0
+failures · full `npm test` green.
+
+### 8.21 Checking an outside SEO read against the served HTML (2026-12-15)
+
+The owner forwarded a third-party SEO review. Two of its findings were
+checkable against what the build actually emits, so both were checked rather
+than believed — and one of them was half right in a way that mattered.
+
+**"All indexed subpages share the exact same meta description."** False as
+stated, true of two pages. The build prerenders 71 HTML files
+(`scripts/prerender-guides.jsx`), and every one already carried its own title
+and its own description — `/about` is *"About AR7 Traders | Japanese Vehicle
+Exporters"*, `/auction` is *"Japan Car Auction Access | Bid With AR7 Traders"*,
+each of the 27 market guides names its own market and port. What the review saw
+was real for **`/left-hand-drive` and `/japan-cars`**: neither had a
+prerendered file *or* an entry in `STATIC_PAGE_ROUTES`, so both fell through the
+catch-all rewrite to `dist/index.html` — the home page's title, description and
+preview text. Two of the richest pages on the site were publishing the home
+page's head to every client that does not run the app.
+
+Both are now prerendered like the other static routes
+(`emitHeadOnly('/left-hand-drive', 'lhd')`, `emitHeadOnly('/japan-cars',
+'japan-cars')`), with route-specific preview copy (stock basis, FOB price basis,
+freight, and links into the two catalogues) and explicit rewrites in
+`vercel.json` placed before the SPA catch-all. `vercel.json` is generated —
+`node scripts/generate-image-hotfix.mjs` re-emits it, which is the only edit
+path that keeps `test:image-paths` green.
+
+**"Almost every indexed snippet shows 'This site needs JavaScript enabled'."**
+True as a fact about the HTML, and worse than it sounds: `<noscript>` is not
+hidden from crawlers, so all 18 prerendered routes shipped that sentence as
+crawlable body text, right beside content a search engine could quote instead.
+It is now **removed from every prerendered page** (`emitHeadOnly` strips it, the
+same way `emit()` already did for guides and markets) because those pages carry
+their own route copy in `#ar7-static-preview`. The SPA shell keeps its
+`<noscript>` — `/`, vehicle and brand URLs served to non-bot clients still need
+a real fallback for a person without JavaScript, and `contacts.test.mjs` pins
+the email in it.
+
+**The gate.** `scripts/indexing-followup.test.mjs` now walks every
+`dist/**/index.html` and fails if any two pages share a title or a description,
+or if any prerendered page repeats the home page's pair — and fails if any
+prerendered page contains a `<noscript>`. Today: **71 pages, 71 distinct titles,
+71 distinct descriptions.**
+
+**What the review got right that is not code.** Brand-name collisions ("AR7
+Group Limited", "AR Traders") and being outranked on broad regional queries by
+established exporters are authority and naming problems, not markup problems.
+The answer to both is the backlink list and the market-page build in
+`GROWTH-PLAN-2026-12.md` §1, §4.2 — not another meta tag.
+
+**Two limits stated honestly.** A `?lang=` variant's *first* HTML pass is still
+the English head: static hosting cannot vary a file by query string without one
+prerendered file per language per route (20 routes × 15 languages), and Google
+renders the localized head that `applySeo()` sets. And vehicle/brand detail URLs
+reach crawlers through the bot-UA rewrite in `vercel.json`, not through a
+prerendered file, so a plain fetcher sees the shell for those — the head
+endpoint exists precisely for the crawlers that matter.

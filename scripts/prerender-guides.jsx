@@ -150,6 +150,29 @@ const STATIC_BODY_COPY = {
   },
   privacy: { h1: 'Privacy Policy — AR7 Traders', points: [['Data minimisation', 'AR7 Traders collects only the details needed to prepare export quotations, vehicle reservations and shipping documentation.']], links: [['/cookies', 'Cookie policy'], ['/terms', 'Terms & export policy'], ['/contact', 'Contact us']] },
   cookies: { h1: 'Cookie & Browser Storage Policy — AR7 Traders', points: [['No advertising cookies', 'Only functional local preferences (theme, language, currency, saved vehicles) and cookieless analytics are used.']], links: [['/privacy', 'Privacy policy'], ['/terms', 'Terms & export policy'], ['/inventory', 'Return to inventory']] },
+  // 2026-12-15: the two catalogue landings had no prerendered file at all, so
+  // the first HTML pass for /left-hand-drive and /japan-cars was the SPA shell
+  // — the home page's title, description and preview text. Every crawler that
+  // does not run the app (and every SEO tool quoting one) read the two richest
+  // pages on the site as duplicates of the home page.
+  lhd: {
+    h1: 'Left-Hand-Drive Cars from China for Export',
+    points: [
+      ['Left-hand-drive stock', 'Cars sourced from vetted suppliers in China for buyers in left-hand-drive markets, with photographs and the full specification per car.'],
+      ['One FOB price per car', 'The written quotation states the FOB price and the export documents included, so the basis of the figure is never in doubt.'],
+      ['Freight to your port', 'RoRo or container space from Chinese ports; the shipping cost for your route is quoted separately and in writing.'],
+    ],
+    links: [['/japan-cars', 'Japan cars (RHD)'], ['/machinery', 'Machinery from China'], ['/destinations', 'Shipping destinations'], ['/tools', 'Import cost calculator'], ['/contact', 'Request a quotation']]
+  },
+  'japan-cars': {
+    h1: 'Japan Cars for Export',
+    points: [
+      ['Published stock only', 'Every car the Japan desk has listed for export, with photographs, mileage and auction grade where the record carries one.'],
+      ['FOB and CIF quotation', 'Ask for either basis in writing; RoRo and container options are quoted for your destination port.'],
+      ['Documents handled', 'De-registration, Export Certificate, commercial invoice and Bill of Lading are prepared for the shipment.'],
+    ],
+    links: [['/inventory', 'Live Japan stock'], ['/left-hand-drive', 'China cars (LHD)'], ['/auction', 'Auction bidding'], ['/destinations', 'Shipping destinations'], ['/contact', 'Request a quotation']]
+  },
   terms: { h1: 'Terms & Vehicle Export Policy — AR7 Traders', points: [['Export terms', 'Written proforma invoices, T/T bank settlement, FOB/CIF definitions and pre-shipment inspection responsibilities.']], links: [['/howbuy', 'How buying works'], ['/shipping', 'Shipping & insurance'], ['/contact', 'Export desk contact']] }
 };
 
@@ -263,6 +286,12 @@ function emitHeadOnly(path, page, opts = {}) {
   const dom = new JSDOM(template, {url: BASE + path});
   const doc = dom.window.document;
   applySeo(page, null, null, { ...opts, doc });
+  // 2026-12-15: "This site needs JavaScript enabled" was crawlable text on all
+  // 18 prerendered routes. A prerendered page already carries route-specific
+  // content in #ar7-static-preview, so the notice is noise at best and the line
+  // a search engine quotes at worst. The shell (/ and client-rendered routes)
+  // keeps it.
+  doc.querySelector('noscript')?.remove();
   const preview = doc.getElementById('ar7-static-preview');
   if (preview) {
     preview.innerHTML = renderToStaticMarkup(<>{renderStaticRoutePreview(page, opts)}<nav aria-label="Browse the catalogue"><h2>Browse the catalogue</h2><ul>{CATALOGUE_LINKS.filter(([href]) => href !== path).map(([href, label]) => <li key={href}><a href={href}>{label}</a></li>)}</ul></nav></>);
@@ -279,6 +308,9 @@ export const STATIC_PAGE_ROUTES = [
   'shipping', 'machinery', 'privacy', 'cookies', 'terms'
 ];
 for (const page of STATIC_PAGE_ROUTES) emitHeadOnly('/' + page, page);
+// The two catalogue landings: their URLs are not their page ids.
+emitHeadOnly('/left-hand-drive', 'lhd');
+emitHeadOnly('/japan-cars', 'japan-cars');
 for (const type of MACHINE_TYPES) {
   const slug = String(type).toLowerCase();
   emitHeadOnly('/machinery/' + slug, 'machinery', { machineType: slug });

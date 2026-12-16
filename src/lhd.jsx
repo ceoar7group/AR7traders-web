@@ -37,6 +37,10 @@ import { useShareAction } from './share-action.js';
 // catalogues were missing the options the Japan page has).
 import { BuyerGuide } from './buyer-guide.jsx';
 import { InspectionBadge } from './inspection-badge.jsx';
+// The catalogue's own copy (hero, toolbar, card and detail actions) reads
+// from the dictionaries since 2026-12-15 — the China page used to be
+// English-only in every language.
+import { useLang } from './i18n.jsx';
 import './pages.css';
 import './inner-page.css';
 import './detail-v2.css';
@@ -366,6 +370,7 @@ function HeroStage({ cars, currency, convert, loading, onOpen }) {
 // Catalogue card — the inventory card, with LHD's own facts
 // ---------------------------------------------------------------------------
 function LhdCard({ car, onOpen, onOffer, onCompare, inCompare, saved, onSave, currency, convert, waNumber, layout }) {
+  const { t } = useLang();
   const photos = photosOf(car);
   const waMsg = `Hello AR7, I'm interested in the ${car.year ? car.year + ' ' : ''}${nameOf(car)} (ref ${car.ref}) — left-hand drive, China stock. Please send the FOB quotation.`;
   return (
@@ -446,7 +451,7 @@ function LhdCard({ car, onOpen, onOffer, onCompare, inCompare, saved, onSave, cu
               else onOpen(car);
             }}
           >
-            <BadgePercent size={14} /> Make offer
+            <BadgePercent size={14} /> {t('lhd.offer')}
           </button>
           <button
             type="button"
@@ -454,10 +459,10 @@ function LhdCard({ car, onOpen, onOffer, onCompare, inCompare, saved, onSave, cu
             aria-pressed={!!inCompare}
             onClick={e => { e.preventDefault(); e.stopPropagation(); onCompare(car.ref); }}
           >
-            <Scale size={13} /> {inCompare ? 'Added' : 'Compare'}
+            <Scale size={13} /> {inCompare ? t('lhd.added') : t('lhd.compare')}
           </button>
         </div>
-        <div className="loc"><MapPin size={12} /> China → your port</div>
+        <div className="loc"><MapPin size={12} /> {t('lhd.chinaToPort')}</div>
       </div>
     </a>
   );
@@ -500,6 +505,7 @@ function FreightPanel({ car, currency, convert }) {
 // Car page — the inventory detail page's exact grammar
 // ---------------------------------------------------------------------------
 function LhdDetail({ car, cars, onBack, onOpen, onNavigate, onEnquire, onChat, settings, onOffer, waNumber, currency, convert, saved, onSave, onCompare, compare }) {
+  const { t } = useLang();
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState(false);
   const photos = car ? photosOf(car) : [];
@@ -531,7 +537,7 @@ function LhdDetail({ car, cars, onBack, onOpen, onNavigate, onEnquire, onChat, s
     <section className="inner-page detail-page lhd-page lhd-detail">
       <div className="shell">
         <div className="detail-topbar">
-          <button className="back-btn" onClick={onBack} type="button"><ChevronLeft /><span>Back to LHD stock</span></button>
+          <button className="back-btn" onClick={onBack} type="button"><ChevronLeft /><span>{t('lhd.backToStock')}</span></button>
           <nav className="detail-vehicle-nav" aria-label="Browse LHD stock">
             <button type="button" aria-label="Previous car" disabled={!prev} onClick={() => onOpen(prev)}><ChevronLeft /><span className="nav-word">Previous car</span></button>
             <span><b>{index + 1}</b> of {cars.length} <small>LHD cars</small></span>
@@ -563,7 +569,7 @@ function LhdDetail({ car, cars, onBack, onOpen, onNavigate, onEnquire, onChat, s
                   <button className="gallery-arrow next" onClick={() => setActive(i => (i + 1) % photos.length)} aria-label="Next photo" type="button"><ChevronRight /></button>
                 </>
               )}
-              <button className="gallery-expand" onClick={() => setZoom(true)} type="button" disabled={!photos.length}><Maximize2 /> Enlarge</button>
+              <button className="gallery-expand" onClick={() => setZoom(true)} type="button" disabled={!photos.length}><Maximize2 /> {t('lhd.enlarge')}</button>
             </div>
             {photos.length > 1 && (
               <div className="detail-thumbs">
@@ -667,7 +673,7 @@ function LhdDetail({ car, cars, onBack, onOpen, onNavigate, onEnquire, onChat, s
           {waNumber ? (
             <a className="dmc-enquire" href={waLink(waNumber, `Hello AR7, I am interested in ${car.ref} — ${nameOf(car)} (LHD). Please send the FOB quotation and photos.`)} target="_blank" rel="noreferrer">WhatsApp</a>
           ) : (
-            <button className="dmc-enquire" type="button" onClick={() => onEnquire(car)}>Enquire now</button>
+            <button className="dmc-enquire" type="button" onClick={() => onEnquire(car)}>{t('lhd.enquire')}</button>
           )}
         </div>
 
@@ -711,6 +717,7 @@ function lhdCompareRows(currency, convert) {
 // The page
 // ---------------------------------------------------------------------------
 export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) {
+  const { t } = useLang();
   const [state, setState] = useState({ loading: true, cars: [] });
   const [query, setQuery] = useState('');
   const [body, setBody] = useState('all');
@@ -973,23 +980,19 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
             {/* 2026-12-12 (owner): the Inventory menu names this category "China cars",
                so the page it opens says the same thing. The headline keeps the
                spelled-out left-hand-drive wording for search. */}
-            <p className="lhd-kicker"><span className="live-dot" aria-hidden="true" /> CHINA CARS · LEFT-HAND-DRIVE STOCK</p>
-            <h1>Left-hand-drive cars,<br />sourced from China and shipped to your port.</h1>
-            <p className="lhd-hero-lede">
-              China's domestic market is left-hand drive, so the world's largest car market is also the
-              cheapest place to buy LHD stock. AR7 picks the cars worth buying, verifies the specification,
-              and quotes you one FOB price with the export documents included.
-            </p>
+            <p className="lhd-kicker"><span className="live-dot" aria-hidden="true" /> {t('lhd.kicker')}</p>
+            <h1>{t('lhd.h1a')}<br />{t('lhd.h1b')}</h1>
+            <p className="lhd-hero-lede">{t('lhd.lede')}</p>
             <div className="lhd-hero-actions">
-              <a className="primary" href="#lhd-stock"><CarFront size={16} /> Browse {state.cars.length || 'the'} China cars</a>
+              <a className="primary" href="#lhd-stock"><CarFront size={16} /> {t('lhd.browse')}</a>
               <button className="ghost-btn" onClick={() => openAuction?.({ kind: 'lhd', source: 'lhd-hero' })} type="button">
-                <MessageCircle size={16} /> Source a car for me
+                <MessageCircle size={16} /> {t('lhd.source')}
               </button>
             </div>
             <dl className="lhd-hero-stats">
-              <div><dt>Cars in stock</dt><dd>{state.loading ? '—' : state.cars.length}</dd></div>
-              <div><dt>From, FOB</dt><dd>{cheapest ? usd(cheapest, currency, convert) : '—'}</dd></div>
-              <div><dt>Newest model year</dt><dd>{newest || '—'}</dd></div>
+              <div><dt>{t('lhd.stock')}</dt><dd>{state.loading ? '—' : state.cars.length}</dd></div>
+              <div><dt>{t('lhd.fromFob')}</dt><dd>{cheapest ? usd(cheapest, currency, convert) : '—'}</dd></div>
+              <div><dt>{t('lhd.newestYear')}</dt><dd>{newest || '—'}</dd></div>
             </dl>
           </div>
           <HeroStage
@@ -1006,17 +1009,17 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
         <div className="lhd-toolbar" aria-label="Filter LHD stock">
           <label className="lhd-search">
             <Search size={16} />
-            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search make, model, year…" aria-label="Search LHD stock" />
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('lhd.search')} aria-label="Search LHD stock" />
             {query && <button onClick={() => setQuery('')} type="button" aria-label="Clear search"><X size={14} /></button>}
           </label>
           <select value={body} onChange={e => setBody(e.target.value)} aria-label="Body type">
-            {bodies.map(b => <option key={b} value={b}>{b === 'all' ? 'All body types' : b}</option>)}
+            {bodies.map(b => <option key={b} value={b}>{b === 'all' ? t('lhd.allBodies') : b}</option>)}
           </select>
           <select value={fuel} onChange={e => setFuel(e.target.value)} aria-label="Fuel">
             {fuels.map(f => <option key={f} value={f}>{f === 'all' ? 'All fuels' : f}</option>)}
           </select>
           <select value={budget} onChange={e => setBudget(e.target.value)} aria-label="Budget">
-            <option value="all">Any budget</option>
+            <option value="all">{t('lhd.anyBudget')}</option>
             {budgets.map(b => (
               <option key={b.key} value={b.key}>
                 {usd(b.lo, currency, convert)} – {usd(b.hi, currency, convert)}
@@ -1024,8 +1027,8 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
             ))}
           </select>
           <select value={yearFrom} onChange={e => setYearFrom(e.target.value)} aria-label="Model year from">
-            <option value="all">Any year</option>
-            {years.map(y => <option key={y} value={y}>{y} or newer</option>)}
+            <option value="all">{t('lhd.anyYear')}</option>
+            {years.map(y => <option key={y} value={y}>{t('lhd.yearFrom', { y })}</option>)}
           </select>
           <button
             className={onlySaved ? 'lhd-saved-toggle on' : 'lhd-saved-toggle'}
@@ -1034,12 +1037,12 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
             aria-pressed={onlySaved}
             title="Show only the cars you saved"
           >
-            <Sparkles size={14} /> Saved {saved.length ? `(${saved.length})` : ''}
+            <Sparkles size={14} /> {t('lhd.saved')} {saved.length ? `(${saved.length})` : ''}
           </button>
         </div>
 
         <div className="results-line lhd-results">
-          <span><b>{cars.length}</b> of {state.cars.length} car{state.cars.length === 1 ? '' : 's'}{state.loading ? ' · loading…' : ''}</span>
+          <span>{t('lhd.resultsLine', { shown: cars.length, total: state.cars.length })}{state.loading ? ' · loading…' : ''}</span>
           {sort === 'Newest listed' && cars.length > 0 && (
             <em className="sort-hint">{hasListingDates(cars) ? 'Newest listings first' : 'Newest additions first'}</em>
           )}
@@ -1048,7 +1051,7 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
               {activeFilters.map(f => (
                 <button key={f.label} onClick={f.clear} type="button">{f.label} <X size={12} /></button>
               ))}
-              <button className="lhd-clear-all" onClick={clearAll} type="button">Clear all</button>
+              <button className="lhd-clear-all" onClick={clearAll} type="button">{t('lhd.clearAll')}</button>
             </div>
           )}
           <div className="lhd-results-right">
@@ -1057,16 +1060,19 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
                 count says which order it actually produced — listing dates when
                 the records carry them, reference order when they do not. */}
             <label className="lhd-sort">
-              <span>Sort</span>
+              <span>{t('lhd.sort')}</span>
               <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort by">
-                <option value="Newest listed">Newest listed first</option>
-                <option value="Oldest listed">Oldest listed first</option>
-                <option value="Price: low to high">Price: low to high</option>
-                <option value="Price: high to low">Price: high to low</option>
-                <option value="Mileage: low to high">Mileage: low to high</option>
-                <option value="Mileage: high to low">Mileage: high to low</option>
-                <option value="Year: newest first">Model year: newest first</option>
-                <option value="Year: oldest first">Model year: oldest first</option>
+                {/* The option VALUES are the sort keys the catalogue compares
+                    against, so they stay English; only the label a buyer reads
+                    is translated. */}
+                <option value="Newest listed">{t('lhd.sortNewest')}</option>
+                <option value="Oldest listed">{t('lhd.sortOldest')}</option>
+                <option value="Price: low to high">{t('lhd.sortPriceLow')}</option>
+                <option value="Price: high to low">{t('lhd.sortPriceHigh')}</option>
+                <option value="Mileage: low to high">{t('lhd.sortKmL')}</option>
+                <option value="Mileage: high to low">{t('lhd.sortKmH')}</option>
+                <option value="Year: newest first">{t('lhd.sortYearNew')}</option>
+                <option value="Year: oldest first">{t('lhd.sortYearOld')}</option>
               </select>
             </label>
             <label className="lhd-sort pp-select">
@@ -1124,7 +1130,7 @@ export function LhdPage({ navigate, initialRef = null, openAuction, openChat }) 
         ) : cars.length === 0 ? (
           <div className="lhd-empty">
             <CarFront size={30} />
-            <h2>{state.cars.length ? 'No car matches those filters' : 'LHD stock is arriving'}</h2>
+            <h2>{state.cars.length ? t('lhd.noMatch') : t('lhd.emptyTitle')}</h2>
             <p>
               {state.cars.length
                 ? 'Clear the search or choose another body type. The desk can also watch for the exact car you want.'

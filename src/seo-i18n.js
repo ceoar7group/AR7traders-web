@@ -19,6 +19,12 @@
 
 export const PAGE_SEO_I18N = {
   ar: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['سيارات صينية للتصدير | مخزون بمقود يسار | AR7 Traders',
+      'سيارات بمقود يسار من موردين صينيين موثوقين: صور ومواصفات وعداد مسافة وسعر FOB واحد شامل مستندات التصدير.'],
+    'japan-cars': ['سيارات يابانية للتصدير | AR7 Traders',
+      'كل سيارة أدرجها مكتبنا الياباني للتصدير: صور وعداد المسافة والدرجة وسعر FOB مع تكلفة الشحن إلى مينائك.'],
     home: ['مُصدِّر سيارات من اليابان والصين | سيارات ومعدات | AR7 Traders',
       'سيارات يابانية من المزادات بمقود يمين، وسيارات بمقود يسار من الصين، ومعدات ثقيلة — مفحوصة وتُشحن إلى مينائك بسعر واحد واضح.'],
     inventory: ['سيارات يابانية للتصدير | المخزون المباشر | AR7 Traders',
@@ -53,6 +59,12 @@ export const PAGE_SEO_I18N = {
       'حفارات ولوادر وقلابات ورافعات من موردين صينيين موثوقين، تُفحص وتُشحن إلى مينائك بأسعار FOB تقريبية.'],
   },
   ps: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['چیني موټرې د صادراتو لپاره | کیڼ‌لاس ذخیره | AR7 Traders',
+      'له باوري چیني عرضه کوونکو څخه کیڼ‌لاس موټرې: عکسونه، مشخصات، مایلیج او د صادراتو اسنادو سره یو FOB بیه.'],
+    'japan-cars': ['جاپاني موټرې د صادراتو لپاره | AR7 Traders',
+      'هره موټر چې زموږ د جاپان څانګې د صادراتو لپاره لست کړی: عکسونه، مایلیج، درجه او FOB بیه د ستاسو بندر تر لېږد لګښت سره.'],
     home: ['له جاپان او چین څخه د موټرو صادروونکی | موټرې او ماشینري | AR7 Traders',
       'د جاپاني لیلامونو ښي‌لاس موټرې، له چین څخه کیڼ‌لاس موټرې او درنې ماشینرۍ — کتل شوي او ستاسو بندر ته په یوه روښانه بیه لېږدول کېږي.'],
     inventory: ['د صادراتو لپاره جاپاني موټرې | ژوندی سټاک | AR7 Traders',
@@ -87,6 +99,12 @@ export const PAGE_SEO_I18N = {
       'حفارې، لودرې، ټیپرې او کرینونه له باوري چینايي پلورونکو — کتل کېږي او ستاسو بندر ته لېږدول کېږي. اټکلي FOB بیې.'],
   },
   ur: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['چینی گاڑیاں برآمد کے لیے | بائیں ہاتھ کا اسٹاک | AR7 Traders',
+      'تصدیق شدہ چینی سپلائرز سے بائیں ہاتھ کی گاڑیاں: تصاویر، اسپیکفیکیشن، مائلیج اور ایکسپورٹ دستاویزات کے ساتھ ایک FOB قیمت۔'],
+    'japan-cars': ['جاپانی گاڑیاں برآمد کے لیے | AR7 Traders',
+      'ہمارے جاپان ڈیسک کی ہر برآمدی گاڑی: تصاویر، مائلیج، گریڈ اور FOB قیمت، آپ کی بندرگاہ تک شپنگ لاگت کے ساتھ۔'],
     home: ['جاپان اور چین سے گاڑیوں کے ایکسپورٹر | گاڑیاں اور مشینری | AR7 Traders',
       'جاپانی نیلامیوں سے رائٹ ہینڈ ڈرائیو گاڑیاں، چین سے لیفٹ ہینڈ ڈرائیو گاڑیاں اور بھاری مشینری — معائنہ شدہ، ایک واضح قیمت پر آپ کی بندرگاہ تک۔'],
     inventory: ['ایکسپورٹ کے لیے جاپانی گاڑیاں | لائیو اسٹاک | AR7 Traders',
@@ -121,6 +139,12 @@ export const PAGE_SEO_I18N = {
       'قابل اعتماد چینی سپلائرز سے ایکسکیویٹر، وہیل لوڈر، ٹپر اور کرینیں — معائنہ شدہ اور آپ کی بندرگاہ تک۔ تخمینی FOB قیمتیں۔'],
   },
   fa: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['خودروهای چینی برای صادرات | موجودی فرمان‌چپ | AR7 Traders',
+      'خودروهای فرمان‌چپ از تأمین‌کنندگان معتبر چین: تصاویر، مشخصات، کارکرد و یک قیمت FOB همراه با اسناد صادرات.'],
+    'japan-cars': ['خودروهای ژاپنی برای صادرات | AR7 Traders',
+      'همه خودروهایی که میز ژاپن ما برای صادرات ثبت کرده است: تصاویر، کارکرد، درجه و قیمت FOB با هزینه ارسال به بندر شما.'],
     home: ['صادرکننده خودرو از ژاپن و چین | خودرو و ماشین‌آلات | AR7 Traders',
       'خودروهای فرمان‌راست از حراجی‌های ژاپن، فرمان‌چپ از چین و ماشین‌آلات سنگین — بازرسی‌شده و با یک قیمت شفاف تا بندر شما.'],
     inventory: ['خودروهای ژاپنی برای صادرات | موجودی زنده | AR7 Traders',
@@ -155,6 +179,12 @@ export const PAGE_SEO_I18N = {
       'بیل مکانیکی، لودر، کمپرسی و جرثقیل از تأمین‌کنندگان معتبر چینی — بازرسی‌شده و تا بندر شما. قیمت‌های تقریبی FOB.'],
   },
   fr: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['Voitures chinoises à l’export | Stock volant à gauche | AR7 Traders',
+      'Voitures à volant à gauche issues de fournisseurs chinois vérifiés : photos, spécification, kilométrage et un seul prix FOB, documents d’exportation inclus.'],
+    'japan-cars': ['Voitures japonaises à l’export | AR7 Traders',
+      'Toutes les voitures que notre bureau japonais propose à l’export : photos, kilométrage, note d’état et prix FOB, avec le coût d’acheminement vers votre port.'],
     home: ['Exportateur de voitures du Japon et de Chine | Autos & engins | AR7 Traders',
       'Voitures japonaises des enchères (direction à droite), voitures de Chine (direction à gauche) et engins lourds — inspectés et expédiés vers votre port à un prix clair.'],
     inventory: ['Voitures japonaises à exporter | Stock en direct | AR7 Traders',
@@ -189,6 +219,12 @@ export const PAGE_SEO_I18N = {
       'Pelles, chargeuses, bennes et grues sourcées auprès de fournisseurs chinois vérifiés, inspectées et expédiées vers votre port. Prix FOB indicatifs.'],
   },
   de: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['China-Autos für den Export | Linkslenker-Bestand | AR7 Traders',
+      'Linkslenker von geprüften chinesischen Lieferanten: Fotos, Ausstattung, Laufleistung und ein FOB-Preis inklusive Exportdokumenten.'],
+    'japan-cars': ['Japan-Autos für den Export | AR7 Traders',
+      'Alle Fahrzeuge, die unser Japan-Desk zum Export gelistet hat: Fotos, Laufleistung, Zustandsnote und ein FOB-Preis mit Frachtkosten zu Ihrem Hafen.'],
     home: ['Autoexporteur aus Japan & China | Autos & Maschinen | AR7 Traders',
       'Rechtslenker aus japanischen Auktionen, Linkslenker aus China und schwere Maschinen — geprüft und zu einem klaren Preis in Ihren Hafen geliefert.'],
     inventory: ['Japanische Autos für den Export | Live-Bestand | AR7 Traders',
@@ -223,6 +259,12 @@ export const PAGE_SEO_I18N = {
       'Bagger, Radlader, Kipper und Krane von geprüften chinesischen Lieferanten — inspiziert und in Ihren Hafen verschifft. Indikative FOB-Preise.'],
   },
   ru: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['Китайские автомобили с левым рулём на экспорт | AR7 Traders',
+      'Автомобили с левым рулём от проверенных поставщиков из Китая: фото, комплектация, пробег и одна цена FOB с экспортными документами.'],
+    'japan-cars': ['Японские автомобили на экспорт | AR7 Traders',
+      'Все автомобили нашего японского отдела: фотографии, пробег, оценка состояния и цена FOB с расчётом доставки до вашего порта.'],
     home: ['Экспорт автомобилей из Японии и Китая | Авто и спецтехника | AR7 Traders',
       'Праворульные авто с японских аукционов, леворульные из Китая и тяжёлая техника — с проверкой и доставкой в ваш порт по одной прозрачной цене.'],
     inventory: ['Японские автомобили на экспорт | Актуальный сток | AR7 Traders',
@@ -257,6 +299,12 @@ export const PAGE_SEO_I18N = {
       'Экскаваторы, погрузчики, самосвалы и краны от проверенных китайских поставщиков — с инспекцией и доставкой в ваш порт. Ориентировочные цены FOB.'],
   },
   es: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['Coches chinos para exportación | Stock con volante a la izquierda | AR7 Traders',
+      'Coches con volante a la izquierda de proveedores chinos verificados: fotos, especificación, kilometraje y un único precio FOB con los documentos de exportación.'],
+    'japan-cars': ['Coches japoneses para exportación | AR7 Traders',
+      'Todos los coches que nuestro equipo de Japón tiene listados para exportación: fotos, kilometraje, grado y un precio FOB con el coste de envío a su puerto.'],
     home: ['Exportador de autos de Japón y China | Autos y maquinaria | AR7 Traders',
       'Autos japoneses de subasta (volante a la derecha), autos de China (volante a la izquierda) y maquinaria pesada — inspeccionados y enviados a su puerto con un precio claro.'],
     inventory: ['Autos japoneses para exportar | Stock en vivo | AR7 Traders',
@@ -291,6 +339,12 @@ export const PAGE_SEO_I18N = {
       'Excavadoras, cargadores, volquetes y grúas de proveedores chinos verificados, inspeccionadas y enviadas a su puerto. Precios FOB orientativos.'],
   },
   pt: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['Carros chineses para exportação | Stock com volante à esquerda | AR7 Traders',
+      'Carros com volante à esquerda de fornecedores chineses verificados: fotos, especificação, quilometragem e um único preço FOB com os documentos de exportação.'],
+    'japan-cars': ['Carros japoneses para exportação | AR7 Traders',
+      'Todos os carros que o nosso departamento do Japão tem listados para exportação: fotos, quilometragem, grau e um preço FOB com o custo de envio para o seu porto.'],
     home: ['Exportador de carros do Japão e da China | Carros e máquinas | AR7 Traders',
       'Carros japoneses de leilão (volante à direita), carros da China (volante à esquerda) e máquinas pesadas — inspecionados e enviados ao seu porto por um preço claro.'],
     inventory: ['Carros japoneses para exportação | Estoque ao vivo | AR7 Traders',
@@ -325,6 +379,12 @@ export const PAGE_SEO_I18N = {
       'Escavadeiras, pás-carregadeiras, caçambas e guindastes de fornecedores chineses verificados, inspecionados e enviados ao seu porto. Preços FOB indicativos.'],
   },
   tr: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['İhracat İçin Çin Araçları | Sol Direksiyon Stoğu | AR7 Traders',
+      'Doğrulanmış Çinli tedarikçilerden sol direksiyonlu araçlar: fotoğraflar, donanım, kilometre ve ihracat evrakları dahil tek bir FOB fiyatı.'],
+    'japan-cars': ['İhracat İçin Japon Araçları | AR7 Traders',
+      'Japonya masamızın ihracat için listelediği tüm araçlar: fotoğraflar, kilometre, ekspertiz notu ve limanınıza nakliye dahil FOB fiyatı.'],
     home: ['Japonya ve Çin\u2019den Araç İhracatçısı | Araçlar ve İş Makineleri | AR7 Traders',
       'Japon müzayedelerinden sağdan direksiyonlu araçlar, Çin\u2019den soldan direksiyonlu araçlar ve ağır iş makineleri — denetlenir ve tek net fiyatla limanınıza gönderilir.'],
     inventory: ['İhracatlık Japon Araçlar | Canlı Stok | AR7 Traders',
@@ -359,6 +419,12 @@ export const PAGE_SEO_I18N = {
       'Doğrulanmış Çinli tedarikçilerden ekskavatör, yükleyici, damperli kamyon ve vinçler — denetlenir ve limanınıza gönderilir. Yaklaşık FOB fiyatları.'],
   },
   zh: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['中国车出口 | 左舵现车 | AR7 Traders',
+      '来自经审核中国供应商的左舵车：实拍照片、配置、里程，以及包含出口单据的一个 FOB 价格。'],
+    'japan-cars': ['日本车出口 | AR7 Traders',
+      '日本部门已上架出口的每一台车：照片、里程、车况评级和 FOB 价格，并附到您港口的运费。'],
     home: ['日本与中国汽车出口商 | 汽车与工程机械 | AR7 Traders',
       '来自日本拍卖会的右舵车、来自中国的左舵车以及重型机械——经检验后以一个透明价格运抵您的港口。'],
     inventory: ['出口日本汽车 | 实时库存 | AR7 Traders',
@@ -393,6 +459,12 @@ export const PAGE_SEO_I18N = {
       '来自经审核中国供应商的挖掘机、装载机、自卸车和起重机,经检验后运抵您的港口。FOB 参考价。'],
   },
   ja: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['中国車の輸出 | 左ハンドル在庫 | AR7 Traders',
+      '審査済みの中国サプライヤーから仕入れた左ハンドル車：実車写真、仕様、走行距離、輸出書類込みの FOB 価格をひとつ提示します。'],
+    'japan-cars': ['日本車の輸出 | AR7 Traders',
+      '日本デスクが輸出向けに掲載しているすべての車：写真、走行距離、評価、FOB 価格とお客様の港までの輸送費。'],
     home: ['日本・中国発の自動車輸出業者 | 車両と建設機械 | AR7 Traders',
       '日本のオークションの右ハンドル車、中国の左ハンドル車、大型機械を検査のうえ、明朗なワンプライスでお客様の港までお届けします。'],
     inventory: ['輸出用日本車 | 在庫一覧 | AR7 Traders',
@@ -427,6 +499,12 @@ export const PAGE_SEO_I18N = {
       '審査済み中国サプライヤーの油圧ショベル、ホイールローダー、ダンプ、クレーンを検査のうえ港までお届け。FOB参考価格。'],
   },
   sw: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['Magari ya China kwa Mauzo ya Nje | Hisa za Usukani wa Kushoto | AR7 Traders',
+      'Magari ya usukani wa kushoto kutoka kwa wasambazaji wa China waliothibitishwa: picha, vipimo, kilometa na bei moja ya FOB pamoja na nyaraka za usafirishaji.'],
+    'japan-cars': ['Magari ya Japani kwa Mauzo ya Nje | AR7 Traders',
+      'Kila gari ambalo dawati letu la Japani limeorodhesha kwa mauzo ya nje: picha, kilometa, daraja na bei ya FOB pamoja na gharama ya usafirishaji hadi bandari yako.'],
     home: ['Msafirishaji wa Magari kutoka Japani na China | Magari na Mitambo | AR7 Traders',
       'Magari ya usukani wa kulia kutoka minada ya Japani, ya usukani wa kushoto kutoka China na mitambo mizito — yamekaguliwa na kusafirishwa hadi bandari yako kwa bei moja iliyo wazi.'],
     inventory: ['Magari ya Kijapani ya Kuuzwa Nje | Stoo ya Moja kwa Moja | AR7 Traders',
@@ -461,6 +539,12 @@ export const PAGE_SEO_I18N = {
       'Vichimbaji, vipakiaji, malori ya kujimwaga na kreni kutoka kwa wasambazaji wa China waliothibitishwa — vikaguliwa na kusafirishwa hadi bandari yako. Bei elekezi za FOB.'],
   },
   ha: {
+    // The two catalogue landings (2026-12-15): both are named slices
+    // of the stock, so each gets its own localized snippet.
+    lhd: ['Motocin China don Fitarwa | Kayan Diriya Hagu | AR7 Traders',
+      'Motoci na diriya hagu daga tabbatarurru sanannen masu samar da China: hotuna, kayan aiki, miloli da farashin FOB ɗaya tare da takardun fitarwa.'],
+    'japan-cars': ['Motocin Japan don Fitarwa | AR7 Traders',
+      'Duk motocin da teburinmu na Japan ya jera don fitarwa: hotuna, miloli, daraja da farashin FOB tare da kuɗin jigila zuwa tashar ruwa ku.'],
     home: ['Mai Fitar da Motoci daga Japan da China | Motoci da Manyan Injuna | AR7 Traders',
       'Motocin sitiyarin dama daga gwanjon Japan, na sitiyarin hagu daga China da manyan injuna — an duba su kuma ana kai su tashar jirgin ruwanka kan farashi guda bayyananne.'],
     inventory: ['Motocin Japan don Fitarwa | Kaya na Yanzu | AR7 Traders',
