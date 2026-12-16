@@ -1059,3 +1059,23 @@ model×market page and a German brand landing, and pins the English car title
 byte-for-byte so the default never drifts. The old assertion that dynamic
 landings "stay English" was replaced — it described the behaviour this round
 removes.
+
+**Verified live, not just in the test.** PR #263 squash-merged as `561f5ac`;
+production `dpl_4KFSgxBGGZXcgLLUmsfMS5QikDm3` READY/PROMOTED on that commit
+(28 s build). Fetched from `ar7traders.com`:
+
+- `/inventory/43?lang=ru` → `<title>2014 Nissan Note — экспорт из Японии | AR7 Traders`
+- `/cars/toyota/harrier?lang=ru` → `<title>Toyota Harrier — экспорт из Японии | AR7 Traders`
+
+`?lang=` in the URL is read by `langFromSearch()` in `src/i18n.jsx:85`, so a
+shared link opens in the sender's language rather than a stored preference —
+the localized head is what a Russian buyer sees on arrival, and it is the head
+Google indexes for the `?lang=ru` variant.
+
+Reading that Russian Harrier page in full also shows where the next slice is:
+the head, the hero, the count line and the card price label are Russian, but
+the toolbar still prints *Newest listings first*, *Show … per page*, *Explore
+brands*, *How buying works*, *All stock — newest listed first*, and the
+`AlsoListedBand` headline and both of its cards are English. That is UI copy
+in `src/inner-page.jsx`, not the head — a separate job, and the honest next
+increment rather than something this round claims to have finished.
