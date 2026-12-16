@@ -626,7 +626,7 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
 {
   console.log('\n-- localized titles & descriptions --');
   const canonical = () => document.head.querySelector('link[rel="canonical"]')?.href;
-  const { PAGE_SEO_I18N, localizedPageSeo } = await import('../src/seo-i18n.js');
+  const { PAGE_SEO_I18N, DYN_SEO_I18N, localizedPageSeo } = await import('../src/seo-i18n.js');
   const LOCALIZED_PAGES = ['home', 'inventory', 'auction', 'services', 'brands',
     'destinations', 'tools', 'world', 'howbuy', 'news', 'about', 'reviews',
     'faq', 'contact', 'shipping', 'machinery',
@@ -656,14 +656,17 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
 
   // The strings ride the lazy language chunk (first-load JS budget): until
   // the provider registers them, a non-English render serves English.
-  const { registerSeoI18n } = await import('../src/seo.js');
+  const { registerSeoI18n, registerDynSeoI18n } = await import('../src/seo.js');
   document.documentElement.setAttribute('data-lang', 'de');
   applySeo('about', null);
   ok(document.title === PAGE_SEO.about[0],
     'before the lazy chunk registers, the English snippet serves (no half-loaded state)');
 
   // Rendering: German /about shows the German snippet…
+  // Both maps ride the same lazy chunk in the app, so the test registers both —
+  // the dynamic wrappers arrived 2026-12-16.
   registerSeoI18n(PAGE_SEO_I18N);
+  registerDynSeoI18n(DYN_SEO_I18N);
   applySeo('about', null);
   ok(document.title === PAGE_SEO_I18N.de.about[0], 'German /about serves the German title');
   ok(meta('meta[name="description"]') === PAGE_SEO_I18N.de.about[1], '…and the German description');
@@ -672,10 +675,11 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
     'og:/twitter: titles follow the localized title');
   ok(canonical() === 'https://ar7traders.com/about?lang=de', 'the localized render keeps its ?lang= canonical');
 
-  // …a dynamic page (brand landing) stays English rather than half-mixed…
+  // …a dynamic page (brand landing) keeps its own facts but takes the wrapper
+  // from the dictionary (2026-12-16): "Toyota — Export aus Japan".
   applySeo('inventory', null, null, { make: 'Toyota', vehicleCount: 12 });
-  ok(/Toyota/.test(document.title) && !/^\u200f?ماركات/.test(document.title),
-    'dynamic landing pages keep their data-driven English text');
+  ok(/Toyota/.test(document.title) && /Export aus Japan/.test(document.title),
+    `a German brand landing names the brand and reads German (${document.title})`);
 
   // …a noindex page never localizes (it is not in the index at all)…
   applySeo('crm', null);
@@ -690,6 +694,49 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
     `the LHD title fits a results page (${PAGE_SEO.lhd[0].length} chars)`);
   ok(PAGE_SEO.lhd[1].length <= 165,
     `the LHD description fits (${PAGE_SEO.lhd[1].length} chars)`);
+  // ---- dynamic wrappers (2026-12-16) --------------------------------------
+  // One car, a brand, a model and a model×market used to compose an English
+  // head in every language. The wrapper is translated; the make, the model and
+  // the facts are not.
+  console.log('\n-- localized heads for the dynamic pages --');
+  {
+    const dynLangs = Object.keys(DYN_SEO_I18N);
+    ok(dynLangs.length === 14, `all 14 languages carry the dynamic wrappers (found ${dynLangs.length})`);
+    let holes = 0, broken = 0;
+    for (const l of dynLangs) {
+      for (const kind of ['veh', 'land', 'market']) {
+        const pat = DYN_SEO_I18N[l][kind];
+        if (!pat || !pat.title || !pat.desc) { holes++; continue; }
+        const need = kind === 'veh' ? ['{name}', '{facts}'] : kind === 'land' ? ['{label}'] : ['{make}', '{model}', '{market}'];
+        if (!need.every(t => pat.title.includes(t) || pat.desc.includes(t))) broken++;
+      }
+    }
+    ok(holes === 0, `no language is missing a dynamic wrapper (${holes} hole(s))`);
+    ok(broken === 0, `every wrapper keeps its placeholders (${broken} broken)`);
+
+    registerDynSeoI18n(DYN_SEO_I18N);
+    document.documentElement.setAttribute('data-lang', 'ru');
+    applySeo('inventory', '43', car43);
+    ok(document.title === '2023 Toyota Harrier S — экспорт из Японии | AR7 Traders',
+      `a Russian car page gets a Russian title (${document.title})`);
+    ok(/экспорт/.test(meta('meta[name="description"]')) && /24,204 km/.test(meta('meta[name="description"]')),
+      '…whose description keeps the listing facts');
+    ok(canonical() === 'https://ar7traders.com/inventory/43?lang=ru',
+      '…and its own ?lang=ru canonical');
+
+    applySeo('inventory', null, null, { make: 'Toyota', model: 'harrier', market: 'kenya', vehicleCount: 7 });
+    ok(/Toyota Harrier/.test(document.title),
+      `a model×market page still names the model (${document.title})`);
+
+    // English is untouched: the same titles as before the change.
+    document.documentElement.setAttribute('data-lang', 'en');
+    applySeo('inventory', '43', car43);
+    ok(document.title === '2023 Toyota Harrier S — Japan export | AR7 Traders',
+      'English keeps the car title it always had');
+    registerDynSeoI18n(null);
+    document.documentElement.setAttribute('data-lang', 'de');
+  }
+
   document.documentElement.setAttribute('data-lang', 'ru');
   applySeo('lhd', null);
   ok(document.title === PAGE_SEO_I18N.ru.lhd[0],

@@ -19,7 +19,7 @@
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { LANGUAGES, DEFAULT_LANG, LANG_KEY, LANG_PARAM, langFromSearch, translate, isRtl, langMeta, registerDicts, loadedLangs } from './i18n.js';
-import { registerSeoI18n } from './seo.js';
+import { registerSeoI18n, registerDynSeoI18n } from './seo.js';
 
 /** One dynamic import per language, so Vite emits one chunk per language.
  *  Before this, `import('./i18n-dicts.js')` was a single 637 kB chunk (201 KiB
@@ -55,7 +55,12 @@ async function loadLanguageAssets(code) {
     import('./seo-i18n.js'),
   ]);
   if (dicts.status === 'fulfilled') registerDicts({ [code]: dicts.value.default });
-  if (seo.status === 'fulfilled') registerSeoI18n(seo.value.PAGE_SEO_I18N);
+  if (seo.status === 'fulfilled') {
+    registerSeoI18n(seo.value.PAGE_SEO_I18N);
+    // The dynamic pages' wrappers (one car, a brand, a model, a model in a
+    // market) ride the same chunk: 2026-12-16.
+    registerDynSeoI18n(seo.value.DYN_SEO_I18N);
+  }
   if (dicts.status !== 'fulfilled') throw dicts.reason;   // caller keeps current language
 }
 import { Globe2, Check } from 'lucide-react';

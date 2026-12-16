@@ -15,8 +15,8 @@
 //   • the FAQPage markup is scoped to /faq only (it used to sit in the static
 //     shell where every route inherited it).
 import {useEffect} from 'react';
-import { vehicleSeo } from './vehicle-seo.js';
-export { vehicleSeo } from './vehicle-seo.js';
+import { vehicleSeo, vehicleFacts } from './vehicle-seo.js';
+export { vehicleSeo, vehicleFacts } from './vehicle-seo.js';
 import { hrefFor, slugify } from './routing.js';
 import { articleBySlug, articleSeo } from './news-data.js';
 import { listPriceUSD, machineYear, machineHours } from './machinery-data.js';
@@ -35,6 +35,19 @@ import { SHARE_CARD, shareCardUrl, machineCardUrl } from './share-card.js';
 // the localized text is available; until then the English snippet serves.
 let SEO_I18N = null;
 export function registerSeoI18n(map) { SEO_I18N = map || null; }
+// The dynamic pages' translated wrappers (one car, a brand, a model, a model in
+// a market). Registered by the same lazy language chunk as the static snippets
+// — src/i18n.jsx calls both when the dictionary lands. 2026-12-16: before this,
+// a car page's <title> was English in all fifteen languages.
+let DYN_SEO_I18N = null;
+export function registerDynSeoI18n(dict) { DYN_SEO_I18N = dict || null; }
+/** Fill a dynamic wrapper for `lang`, or null when this language has none. */
+export function dynamicSeoI18n(lang, kind, vars = {}) {
+  const pattern = DYN_SEO_I18N?.[lang]?.[kind];
+  if (!pattern) return null;
+  const fill = s => String(s).replace(/\{(\w+)\}/g, (_, k) => (vars[k] == null ? '' : String(vars[k])).trim());
+  return { title: fill(pattern.title), short: pattern.short ? fill(pattern.short) : null, desc: fill(pattern.desc) };
+}
 
 export const BASE = 'https://ar7traders.com';
 
@@ -659,8 +672,31 @@ export function applySeo(page, carId, car, opts = {}) {
   const i18nEntry = usedPageSeo && lang !== DEFAULT_LANG
     ? SEO_I18N?.[lang]?.[PAGE_SEO[page] ? page : 'home'] : null;
   const i18nSeo = Array.isArray(i18nEntry) && i18nEntry.length === 2 ? i18nEntry : null;
-  const title2 = i18nSeo ? i18nSeo[0] : title;
-  const description2 = i18nSeo ? i18nSeo[1] : description;
+  // Dynamic pages (2026-12-16): the wrapper is translated, the facts and the
+  // names are not. A car keeps its make and model exactly as the listing spells
+  // them; {facts} carries the mileage/fuel/transmission/price the card shows.
+  const dynSeo = (() => {
+    if (lang === DEFAULT_LANG || i18nSeo) return null;
+    if (isVehiclePage && car && !vehicleMissing) {
+      return dynamicSeoI18n(lang, 'veh', {
+        name: [car.year, car.make, car.model].filter(Boolean).join(' ').trim() || 'AR7 Traders',
+        facts: vehicleFacts(car)
+      });
+    }
+    if (landing) {
+      const where = opts.market ? marketBySlug(opts.market) : null;
+      if (where && opts.model) {
+        return dynamicSeoI18n(lang, 'market', {
+          make: landing.label.split(' ')[0], model: String(opts.model).replace(/\b\w/g, c => c.toUpperCase()), market: where.country
+        });
+      }
+      return dynamicSeoI18n(lang, 'land', { label: landing.label });
+    }
+    return null;
+  })();
+  const title2 = dynSeo ? (dynSeo.title.length <= 65 ? dynSeo.title : (dynSeo.short || dynSeo.title))
+    : i18nSeo ? i18nSeo[0] : title;
+  const description2 = dynSeo ? dynSeo.desc : i18nSeo ? i18nSeo[1] : description;
 
   doc.title = title2;
   setMeta('meta[name="description"]', 'content', description2, doc);
