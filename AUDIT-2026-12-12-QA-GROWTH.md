@@ -1229,3 +1229,95 @@ Full suite green, build green (71 pages).
 already sitting in the desk were produced by the old read and keep their one
 photograph; running the crawl again (with "Refresh cars already in the desk"
 ticked, to re-read cars already imported) replaces them.
+
+## 8.26 Addendum 4 — why the SEO engine never produced an article (2026-12-18)
+
+Owner screenshot: CRM → Growth studio → SEO workspace, four cards reading
+`failed · no provider used · 05 Dec, 22:08` for the import guides to Jamaica,
+Botswana, DR Congo and Mozambique, and a question that had been asked before:
+*why is SEO failing to generate approved articles?*
+
+**The answer was not the key.** `GEMINI_API_KEY` has been set in Vercel
+production since October. Reading the production data rather than guessing
+showed three separate faults, none of them "the key is missing":
+
+1. **Nothing to write from, ever.** `runSeoAgent` refuses to draft without at
+   least 80 characters of verified facts — the right rail, because an article
+   written from nothing is invention. But `keywordIdeas()` is a list of
+   phrasings built from destination names: every idea arrived with `facts: ''`.
+   Production held **100 research briefs and 0 article drafts** — the provider
+   was never asked for a single article, and the four cards in the screenshot
+   were filed by the "not enough evidence" branch, which is why they carried no
+   provider and no error.
+2. **The agents never used the model chain.** The fallback chain, the 40-second
+   budget and the ListModels discovery already existed — inside
+   `_seo-content.js`'s `generateWithGemini()`, which serves the SEO desk's
+   one-shot generator and Topic Scout. The growth agents called the bare
+   `geminiGenerate()`, so for them `gemini-3.8-flash` was the only model.
+   Production shows 29 of 39 social drafts failing
+   `provider-unavailable: Gemini returned HTTP 503` on that one model between
+   2026-11-07 and 2026-12-17, plus 4 timeouts and 4 truncations.
+3. **The failures then poisoned the queue and the desk.** The 50 briefs wedged
+   at `failed` counted as "this topic is already covered", so their ideas could
+   never be worked again, and they were invisible to the backlog counter. The
+   desk rendered all of it as one wall of `failed · no provider used`, a status
+   that named no cause, and the overview returned only the newest 40 rows, so a
+   draft waiting for review could fall outside the window entirely.
+
+**The fix, in five parts.**
+
+1. **`api/_seo-facts.js`** assembles verified facts for an idea from what AR7
+   already publishes: each market's own guide (`/destinations/<slug>`) states
+   its discharge port, planning transit window, commonly requested models,
+   pre-shipment steps and arrival steps, and `DESTINATION_DOCS` states the
+   document pack, the inspection and the authority that decides duty. The module
+   quotes those strings verbatim, names the page each one came from, and says
+   plainly which figures are planning estimates. It invents nothing; when there
+   is nothing to quote it returns `null` and the agent files a brief as before.
+2. **`geminiDraft()` in `api/_gemini.js`** — the chain, the budget and the
+   discovery moved into the client, so every caller gets the plan B: one attempt
+   per model (the next model IS the retry), a 40-second budget, no fallbacks
+   burned on a bad key, and ListModels when every static id is unavailable.
+   `generateWithGemini()` now delegates to it; the agents, the deal scout, the
+   lead assist and the prospect scout call it directly. A draft records the
+   model that actually answered, whether it was a fallback, and the chain tried.
+3. **An idea whose page already answers the query is not duplicated.** Every
+   `import guide` idea targets a `/destinations/*` page that already publishes
+   that answer (and those guides are code-owned, so no article row can improve
+   them). Those ideas file a *refresh brief* that carries the real facts and
+   names what to verify; the buyer-question ideas for the same page produce the
+   article. Article-eligible ideas are worked first, one article per page per
+   run.
+4. **The rails stop poisoning themselves.** A `failed` (or reopened) draft no
+   longer counts as coverage; every human decision still does. The backlog rail
+   now pauses *research briefs* only — five unreviewed briefs used to stop the
+   whole engine, which is exactly the state production was in — and
+   article-eligible ideas keep moving. The overview fetches open drafts
+   separately, so review work can never hide behind history. Approving a
+   failed draft is refused: it holds the failure note, not an article.
+5. **The desk says why.** A card now reads `failed · provider-unavailable: Gemini
+   returned HTTP 503 …` or `brief · /destinations/jamaica already answers this
+   query — refresh brief, not a duplicate article`, with the facts' provenance
+   underneath; `no provider used` is gone. Open work is listed first and closed
+   work collapses into history, with **Reopen topic** (a new `agents=reopen`
+   action) for a topic closed on the strength of a broken brief — reopening
+   generates nothing, it puts the topic back on the queue.
+
+**Verification.** `scripts/ai-growth.test.mjs` grew 22 assertions (322
+passing): a market guide yields quotable facts and no duty rate; an idea with no
+supplied facts produces an ARTICLE draft from the published guide with its
+provenance recorded; a 503 on the primary model moves to the next model and the
+draft records which one answered; an import-guide idea for an existing page
+files a refresh brief instead; a failed brief no longer blocks its topic; a
+failed draft cannot be approved; five waiting briefs pause research but not
+article work; open drafts come first with a real count; a closed topic can be
+reopened. Full suite green, build green (71 pages).
+
+**What the owner will see.** The next SEO run works the ideas that can become
+finished articles — starting with the document/clearance guides for Tanzania,
+Australia, USA, Uganda, Zambia and the rest — one draft per page, each marked
+`[EDITOR REVIEW]` and unpublished until the desk publishes it. The five markets
+whose briefs were cancelled (Pakistan, Kenya, UAE, UK, New Zealand) stay off the
+queue until someone presses **Reopen topic** on one of those cards, because a
+human decision is still honoured. The four cards in the screenshot will read
+`failed` in the history with the reason attached, not as open work.

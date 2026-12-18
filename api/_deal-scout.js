@@ -29,7 +29,7 @@
 //     model produced; if it is unconfigured, slow, or returns rubbish, the
 //     deterministic answer stands unchanged.
 import { carPriceJpy } from '../scripts/goonet-core.mjs';
-import { geminiConfigured, geminiGenerate, geminiModelFor, parseJsonLoose } from './_gemini.js';
+import { geminiConfigured, geminiDraft, geminiModelFor, parseJsonLoose } from './_gemini.js';
 
 /** Baseline FOB value, in JPY, of a five-year-old used example per segment. */
 export const SEGMENT_BASE_JPY = {
@@ -372,7 +372,7 @@ export async function aiShortlist(cars, {
   ].join('\n');
 
   try {
-    const res = await geminiGenerate(prompt, {
+    const res = await geminiDraft(prompt, {
       env,
       fetch: fetchImpl,
       model: model || geminiModelFor('goonet', { env }),

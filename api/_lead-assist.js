@@ -26,7 +26,7 @@
 //     details come from the database, never from the model.
 
 import { readinessScore, sanitiseUntrusted, matchStock, READINESS_RUBRIC_VERSION } from './_agents.js';
-import { geminiConfigured, geminiGenerate, geminiModelFor, parseJsonLoose } from './_gemini.js';
+import { geminiConfigured, geminiDraft, geminiModelFor, parseJsonLoose } from './_gemini.js';
 
 // Owner-confirmed defaults (src/site-settings.js PUBLIC_CONTACTS) — used only
 // if the site_settings rows are missing, so a draft always names a real inbox.
@@ -161,7 +161,7 @@ export async function leadAssist(db, leadId, { env = process.env, fetch: fetchIm
         matching_machines: machines.matches,
         contact: { whatsapp: contacts.whatsapp_number || FALLBACK_CONTACTS.whatsapp_number, email: contacts.contact_email || FALLBACK_CONTACTS.contact_email }
       });
-      const out = await geminiGenerate(
+      const out = await geminiDraft(
         [
           'Draft follow-up outreach for AR7 Traders, a Japan-based used-vehicle exporter.',
           'Use ONLY the facts in the FACTS block. Never invent stock, prices, discounts or delivery promises. If matching_cars is empty, offer auction sourcing instead of stock.',
