@@ -1404,3 +1404,65 @@ fully covered site. `scripts/ai-growth.test.mjs` (322) was corrected: its clash
 fixture seeded a fake `slug` column — i.e. it tested the bug. Full `npm test`
 green, `npm run build` green, `test:motion-audit` green (25 animated sheets, each
 with a reduced-motion guard).
+
+## 8.28 Addendum 6 — "the AI was busy": the desk that could not say why (2026-11-25)
+
+**The report.** A screenshot of the first topic the new Topic Scout produced
+("Used Nissan Note from Japan: years, mileage and what's in stock", 8 verified
+facts) with one click of **Approve & publish** answering: *"Google's AI was busy
+for a moment (it happens at peak times). Nothing was saved or published. Just
+press 'Approve & publish' again…"* The topic generator was working; the
+generation was not.
+
+**Three faults behind one sentence.** The server was already honest — a provider
+failure returns `{error, state, provider, ownerAction, saved:false,
+published:false}` and `geminiDraft` appends the models it tried. The desk threw
+all of that away:
+
+1. **The reason was discarded.** One regex collapsed every 5xx, gateway timeout
+   and rate limit into "busy at peak times" — so a spent daily quota, a rejected
+   key or an unavailable model id all looked like a hiccup, and each of those
+   needs a different fix (and two of them can never be fixed by pressing again).
+2. **The operator did the retrying.** "Just press the button again" is a to-do,
+   not a behaviour. The free tier is shared with the nightly AI Growth run, so a
+   burst of 429s is a *normal* Tuesday, not an incident.
+3. **The time budget punished thinking models.** The shared chain allows 18s per
+   model, and this is the only *interactive* drafting path — a Gemini 3.x model
+   that spends 25s reasoning was cut off as a `timeout`, which then read on the
+   desk as "busy".
+
+**What changed.**
+
+* `src/seo-provider-failure.js` (new, pure): one vocabulary for every failure —
+  `describeProviderFailure()` keeps the server's `state`, the provider's own words
+  and the models tried, adds the specific next step per state, and always ends
+  with "Nothing was saved or published."
+  `withProviderRetry()` retries **only** states a later attempt can fix
+  (`provider-unavailable`, `timeout`, `rate-limited`, `empty-output`) — never a
+  spent quota, a rejected key, an unknown model, a truncated draft, or a 409
+  "this is the same article as …", which is a decision, not an outage.
+* `src/seo-desk.jsx`: Topic Scout's autopilot now retries the generate call twice
+  (2s, then 8s) and shows "The AI provider was busy — retrying automatically
+  (2 of 3)…" on the card. If it still fails, the card carries the real reason,
+  the provider's words and the named fix. The manual **Generate AI draft** path
+  uses the same vocabulary. The "peak times" sentence is gone from the codebase.
+* `api/_seo-content.js`: the interactive drafting path gets a 35s per-model
+  window inside a 55s chain budget — room for a thinking model to finish, one
+  alternative still tried, and the whole request inside the 60s execution limit
+  Vercel has killed this function at before (`scripts/growth-fixes.test.mjs`).
+  The cron agents keep the tight shared defaults.
+
+**Verification.** New `scripts/seo-provider-failure.test.mjs` (42 assertions, in
+`npm test`): a 503 across four models is retried and reported with the model
+list; a spent quota, a rejected key and an unknown model are tried **once** and
+flagged as the operator's to fix; a 409 duplicate refusal is never retried and
+its named twin is shown; a legacy error with no `state` but a 504 is still
+treated as transient; the desk source no longer contains the "peak times" copy
+and routes both failure paths through the helper. `scripts/growth-fixes.test.mjs`
+(46) still proves the chain stops early under a slow provider. Full `npm test`
+green, `npm run build` green.
+
+**What the owner will see.** Pressing **Approve & publish** now either publishes,
+or tells them exactly which of the six possible reasons applies — with the
+provider's own sentence attached — after the desk has already retried on their
+behalf.
