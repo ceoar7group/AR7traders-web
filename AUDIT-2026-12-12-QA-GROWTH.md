@@ -1120,3 +1120,52 @@ defects came out of it:
 trims up to the base model is a product decision about which pages we want to
 rank, not a bug, and it belongs in the growth plan rather than a Friday fix. The
 crawler head endpoint still serves English for `?lang=` variants (see §8.22).
+
+> **Update 2026-12-18:** the owner asked for the trim roll-up after all — it is
+> §8.24.
+
+### 8.24 "1 vehicles", and thirty-five models that were really eight (2026-12-18)
+
+Two follow-ups left open by §8.23, both first seen by the owner on the live site.
+
+1. **"1 vehicles".** The Aston Martin page counted its one car in the plural.
+   Four places in `src/inner-page.jsx` printed a number beside a fixed label —
+   the results line, both section headings ("Showroom cars", "Japan cars") and
+   the compare tray's heading. Each now picks `inv.vehicle` or `inv.vehicles`,
+   two keys that already existed in all fourteen dictionaries, so nothing was
+   retranslated and no page is left half-English by the fix.
+   The same page also said **"1 of 35 vehicles match"**: the toolbar's facet
+   count took its total from `cars.length` — the whole catalogue — instead of
+   the stock the page is about, and it had no singular. It now reads "1 vehicle"
+   when one matches, "N vehicles" when nothing is filtered, and
+   "N of M vehicles match" only when the facets really have narrowed the page,
+   with M counted inside the page's own make/model scope.
+   Pinned in the route sweep: no rendered page may contain "1 vehicles" or
+   "1 of N vehicles".
+
+2. **Trim pages.** `topVehicleModels()` in `src/sitemap-helpers.js` returned each
+   model string *and its first word*. Every trim therefore got a landing page of
+   its own — `/cars/toyota/alphard-z`,
+   `/cars/toyota/alphard-2-5s-c-package`,
+   `/cars/toyota/harrier-z-leather-package` — and, where the first word was not a
+   model at all, an invented one: "Land Cruiser Prado TX" produced
+   `/cars/toyota/land`. Those links sat on every car page and on every make page,
+   so the site was pointing search engines at thin pages that competed with one
+   another and with the model page they belonged to.
+   A model now rolls up into the family the stock itself shows: two models whose
+   names open with the same word belong to one family, and a family's name is the
+   longest run of words every member starts with — `Harrier` + `Harrier S` +
+   `Harrier Z Leather Package` → `Harrier`; `Land Cruiser Prado TX` +
+   `Land Cruiser 250 VX` → `Land Cruiser`. Nothing is invented: a car whose model
+   has no sibling keeps its whole listed name, which is why a bare "Land" can no
+   longer appear. Families are ranked by all of their cars, so a trim-heavy model
+   is not pushed below a one-car model.
+   In the sweep this is 27 model landings instead of 35, no page a hyphen
+   extension of another, and no `/cars/toyota/land`. Pinned in
+   `scripts/sitemap-vehicles.test.mjs` (six assertions) and in the sweep.
+
+**Not changed, on purpose.** The old trim URLs still answer and still
+self-canonicalise — a redirect map built from trim names that no longer exist
+would be guesswork — but nothing links them any more, so they leave the crawl as
+the new internal linking is picked up. The crawler's own count line already said
+"unit/units" correctly; only the client-rendered pages were wrong.
