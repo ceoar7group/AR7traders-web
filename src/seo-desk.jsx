@@ -24,7 +24,7 @@ import { NEWS_CATEGORIES, articleBySlug, articleSlug, MAX_SLUG_LENGTH, getPublis
 import { updateSettingsCache } from './site-settings.js';
 import { campaignIsLive } from './offers.js';
 import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverSceneOf } from './seo-topic-scout.js';
-import { withProviderRetry, describeProviderFailure } from './seo-provider-failure.js';
+import { withProviderRetry, describeProviderFailure, describeProviderProbe } from './seo-provider-failure.js';
 import { MACHINES } from './machinery-data.js';
 import { DEST } from './destinations.js';
 import './pages.css';
@@ -824,6 +824,31 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
     finally { setNewsScanBusy(false); }
   };
 
+  // ---- Live provider probe (2026-11-25) ------------------------------------
+  // "Timed out" alone is not a diagnosis: it can be a slow model, a slow
+  // request, or a server that cannot reach Google at all — and only the last of
+  // those is pointless to retry. The probe is the smallest possible request
+  // with thinking switched off, so its latency and state separate the cases.
+  const [providerProbe, setProviderProbe] = useState(null);
+  const [probeBusy, setProbeBusy] = useState(false);
+  const runProviderProbe = async () => {
+    if (!token || !canPublish || probeBusy) return providerProbe;
+    setProbeBusy(true);
+    try {
+      const response = await fetch('/api/site-content?seo=ai-status&test=1', {
+        method: 'GET', cache: 'no-store', headers: { Authorization: `Bearer ${token}` }
+      });
+      const payload = await response.json().catch(() => ({}));
+      const probe = payload.connectionTest || (response.ok ? null : { ok: false, state: payload.state || 'unknown', message: payload.error });
+      setProviderProbe(probe);
+      return probe;
+    } catch (error) {
+      const probe = { ok: false, state: 'unreachable', message: error.message };
+      setProviderProbe(probe);
+      return probe;
+    } finally { setProbeBusy(false); }
+  };
+
   const runTopicAutopilot = async topic => {
     if (!canPublish || !token) { notify('Your role cannot publish website guides. Ask a website editor.'); return; }
     setScoutBusy(topic.id);
@@ -844,9 +869,17 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
       );
       if (!attempt.ok) {
         const failure = attempt.failure;
-        log('failed', failure.text, { state: failure.state || undefined, needsOwner: failure.needsOwner });
+        // Ask the provider one single question before telling the operator
+        // anything: "can you answer at all, and how fast?" That is the
+        // difference between "the draft was too big" and "Google is not
+        // reachable from this server" — and only one of those is worth
+        // pressing again for.
+        const probe = failure.retryable ? await runProviderProbe() : null;
+        const diagnosis = describeProviderProbe(probe);
+        log('failed', [failure.text, diagnosis].filter(Boolean).join(' '),
+          { state: failure.state || undefined, needsOwner: failure.needsOwner, probe: probe || undefined });
         notify(failure.retryable
-          ? 'The AI provider was busy — the desk retried three times. Nothing was saved or published.'
+          ? 'The AI provider did not answer — the desk retried three times and ran a live provider test. Nothing was saved or published.'
           : `${failure.headline}. Nothing was saved or published.`);
         return;
       }
@@ -1016,6 +1049,19 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
 
         <section className="seo-card seo-topic-scout" aria-label="Topic scout">
           <div className="seo-hub-title"><Sparkles size={18}/><div><h2>Topic Scout</h2><p>Article topics proposed from your live stock, machinery catalogue and shipping markets — with the verified facts the AI draft is allowed to use. <b>Approve &amp; publish</b> runs the whole pipeline: generate → validate → save → publish. If the AI flags anything for editorial checking, the run stops at an unpublished draft instead.</p></div></div>
+          {/* 2026-11-25 (owner: "still nothing published"): one click that asks
+              the provider the smallest possible question, with thinking off.
+              It answers the question a failure message cannot: is Google
+              reachable from this server right now, and how fast? */}
+          <div className="seo-scout-probe">
+            <button type="button" className="seo-link-btn" disabled={!token || !canPublish || probeBusy}
+              onClick={runProviderProbe}>
+              {probeBusy ? <><RefreshCw size={12} className="seo-spin"/> Testing the AI provider…</> : <>Test AI provider</>}
+            </button>
+            {providerProbe && <span className={'seo-scout-probe-line' + (providerProbe.ok ? ' ok' : ' bad')} role="status">
+              {describeProviderProbe(providerProbe)}
+            </span>}
+          </div>
           {/* 2026-11-25 (owner screenshot: "i dont see any new articles to be
               published here"). The old line — "every current suggestion already
               exists as a published guide" — was true and useless: the generator

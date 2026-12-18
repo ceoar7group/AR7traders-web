@@ -64,6 +64,65 @@ export const GEMINI_MAX_OUTPUT_CEILING = 32768;
 /** Per-request timeout. A hung provider must not hold a serverless function. */
 export const GEMINI_TIMEOUT_MS = 30000;
 
+/**
+ * Thinking budget for FAST, interactive work (2026-11-25).
+ *
+ * Gemini 3.x models are thinking models: unless told otherwise they reason
+ * before writing. That reasoning is billed against maxOutputTokens and, more
+ * importantly here, it is TIME. With nothing set, a Topic Scout draft spent
+ * longer than the per-model window and came back as "The Gemini request timed
+ * out" — twice, on two models, three attempts in a row (owner screenshot,
+ * named reason on the card). Nothing was ever published.
+ *
+ * A buyer guide written from six supplied catalogue facts does not need the
+ * model to think for half a minute. Callers that want speed pass
+ * `thinkingBudget` (0 disables thinking on Flash models); the request also
+ * carries `generationConfig.thinkingConfig`, so a model that does NOT accept
+ * the field answers 400 and this client retries the same request without it
+ * and remembers that for the life of the process — one fast 400 instead of a
+ * broken feature, and never a silently dropped setting.
+ */
+export const GEMINI_NO_THINKING = 0;
+
+/** What each model accepted for thinkingConfig, learned once per process.
+ *  value: 0 = thinkingBudget, 1 = thinkingLevel, -1 = the model takes neither. */
+const THINKING_SUPPORT = new Map();
+
+/** Test seam: forget what was learned about thinkingConfig support. */
+export function resetThinkingSupport() {
+  THINKING_SUPPORT.clear();
+}
+
+/**
+ * The variants to try, best first.
+ *
+ * Gemini 2.5 speaks `thinkingConfig.thinkingBudget`; Gemini 3 replaced it with
+ * `thinkingConfig.thinkingLevel`, and which one a given id accepts is not
+ * something this repo can know for a model it has never called. Rather than
+ * pin a guess, both are tried and the answer is remembered. An unknown field is
+ * a 400 that arrives in milliseconds — cheap; a silently ignored field would be
+ * expensive, because the request then thinks for its whole window and times out.
+ */
+function thinkingVariants(budget, model) {
+  const wantsZero = !(budget > 0);
+  const level = wantsZero ? 'low' : 'high';
+  const byBudget = { thinkingBudget: budget };
+  const byLevel = { thinkingLevel: level };
+  // 3.x ids are assumed to speak thinkingLevel, older ids thinkingBudget.
+  const order = /^gemini-([3-9]|[1-9]\d)/i.test(String(model || '')) ? [byLevel, byBudget] : [byBudget, byLevel];
+  return [...order, null]; // null = send no thinkingConfig at all
+}
+
+/** Does this provider answer mean "I do not know that field"?
+ *  A 400 is ambiguous, so it is read generously: either the message names the
+ *  thinking field, or it is a bare INVALID_ARGUMENT (which is what a model that
+ *  does not know the field typically answers). Dropping the field and retrying
+ *  the same model once is cheap; leaving a rejected field in place would break
+ *  every draft. */
+const rejectsThinking = (status, message, providerStatus = '') =>
+  status === 400 && (/thinking|thought|budget/i.test(String(message || ''))
+    || /INVALID_ARGUMENT/i.test(String(providerStatus || '')));
+
 /** Retry policy: transient failures only, bounded, with backoff. */
 export const GEMINI_MAX_ATTEMPTS = 3;
 export const GEMINI_BACKOFF_MS = [600, 1800];
@@ -109,7 +168,9 @@ export async function geminiGenerate(prompt, {
   json = false,
   maxAttempts = GEMINI_MAX_ATTEMPTS,
   sleep: sleepImpl = sleep,
-  feature = 'seo'
+  feature = 'seo',
+  /** null = send nothing (provider default); 0 = do not think (fast). */
+  thinkingBudget = null
 } = {}) {
   const key = String(env.GEMINI_API_KEY || '').trim();
   if (!key) {
@@ -123,16 +184,28 @@ export async function geminiGenerate(prompt, {
   }
 
   const configured = model || geminiModelFor(feature, { env });
-  const body = {
-    contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
-    generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: Math.max(64, Math.min(GEMINI_MAX_OUTPUT_CEILING, Number(maxOutputTokens) || GEMINI_MAX_OUTPUT_TOKENS)),
-      ...(json ? { responseMimeType: 'application/json' } : {})
-    },
-    // The free tier has no safety-filter override; the defaults are kept.
-    ...(system ? { systemInstruction: { parts: [{ text: String(system) }] } } : {})
+  const budget = thinkingBudget == null ? null : Math.max(0, Number(thinkingBudget) || 0);
+  const variants = budget == null ? [null] : thinkingVariants(budget, configured);
+  const learned = THINKING_SUPPORT.get(configured);
+  let variantIndex = learned === undefined ? 0
+    : learned === -1 ? variants.length - 1
+      : Math.max(0, variants.findIndex(v => v && Object.keys(v)[0] === learned));
+  const currentVariant = () => variants[Math.min(variantIndex, variants.length - 1)];
+  const buildBody = () => {
+    const cfg = currentVariant();
+    return {
+      contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: Math.max(64, Math.min(GEMINI_MAX_OUTPUT_CEILING, Number(maxOutputTokens) || GEMINI_MAX_OUTPUT_TOKENS)),
+        ...(json ? { responseMimeType: 'application/json' } : {}),
+        ...(cfg ? { thinkingConfig: cfg } : {})
+      },
+      // The free tier has no safety-filter override; the defaults are kept.
+      ...(system ? { systemInstruction: { parts: [{ text: String(system) }] } } : {})
+    };
   };
+  let body = buildBody();
 
   let lastError = null;
   for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt++) {
@@ -149,6 +222,18 @@ export async function geminiGenerate(prompt, {
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
+        // A model that does not accept this thinkingConfig answers 400. Move to
+        // the next variant, remember it for this process and retry the SAME
+        // model at once — this must never cost the operator a failed run.
+        if (variantIndex < variants.length - 1
+          && rejectsThinking(response.status, payload?.error?.message, payload?.error?.status)) {
+          variantIndex++;
+          const next = currentVariant();
+          THINKING_SUPPORT.set(configured, next ? Object.keys(next)[0] : -1);
+          body = buildBody();
+          attempt--; // this attempt did not count: it never reached the model
+          continue;
+        }
         const error = classifyGeminiFailure({ status: response.status, payload, model: configured, env });
         error.attempt = attempt + 1;
         // Only transient states are retried; a bad key or a quota block is not.
@@ -246,7 +331,8 @@ export async function geminiDraft(prompt, {
   now = Date.now,
   budgetMs = GEMINI_CHAIN_BUDGET_MS,
   perModelTimeoutMs = GEMINI_PER_MODEL_TIMEOUT_MS,
-  sleep: sleepImpl = sleep
+  sleep: sleepImpl = sleep,
+  thinkingBudget = null
 } = {}) {
   const primary = model || geminiModelFor(feature, { env });
   const chain = [...new Set([primary, ...GEMINI_FALLBACK_MODELS].filter(Boolean))];
@@ -256,7 +342,7 @@ export async function geminiDraft(prompt, {
 
   const attempt = candidate => geminiGenerate(prompt, {
     env, fetch: fetchImpl, system, json, feature, model: candidate, maxOutputTokens,
-    maxAttempts: 1, sleep: sleepImpl,
+    maxAttempts: 1, sleep: sleepImpl, thinkingBudget,
     timeoutMs: Math.max(1000, Math.min(perModelTimeoutMs, deadline - now()))
   });
 
@@ -341,7 +427,11 @@ export async function geminiConnectionTest({
   try {
     const out = await geminiGenerate('Reply with the single word: ok', {
       env, fetch: fetchImpl, model: chosen, feature, timeoutMs,
-      maxOutputTokens: 16, maxAttempts: 1, json: false
+      maxOutputTokens: 16, maxAttempts: 1, json: false,
+      // A one-word reply needs no reasoning: without this the "Test provider"
+      // button sat for the whole timeout on a thinking model and reported a
+      // timeout for a key that works (2026-11-25).
+      thinkingBudget: GEMINI_NO_THINKING
     });
     return {
       ok: true, state: 'connected', model: out.model, keyHint: hint.hint,
@@ -369,7 +459,8 @@ export async function geminiConnectionTest({
         try {
           const retry = await geminiGenerate('Reply with the single word: ok', {
             env, fetch: fetchImpl, model: discovered, feature, timeoutMs,
-            maxOutputTokens: 16, maxAttempts: 1, json: false
+            maxOutputTokens: 16, maxAttempts: 1, json: false,
+            thinkingBudget: GEMINI_NO_THINKING
           });
           return {
             ok: true, state: 'connected', model: retry.model, keyHint: hint.hint,

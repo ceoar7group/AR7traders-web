@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateEditorialDraft, generateWithGemini } from '../api/_seo-content.js';
-import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, pickGeminiModel } from '../api/_gemini.js';
+import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, pickGeminiModel, resetThinkingSupport } from '../api/_gemini.js';
 import { parseRssItems, filterNewsItems, scanIndustryNews, NEWS_FEEDS } from '../api/_news-scout.js';
 import { articleSeo, NEWS } from '../src/news-data.js';
 import { PAGE_SEO } from '../src/seo.js';
@@ -182,10 +182,58 @@ say('\n1c) Thinking-token truncation no longer kills a Topic Scout run');
       return good();
     }
   });
-  ok(bodies[0].generationConfig.maxOutputTokens === 16384,
-    `editorial drafts request a thinking-sized output budget (got ${bodies[0].generationConfig.maxOutputTokens})`);
+  // 2026-11-25 (second owner report: "still nothing published"): 16,384 was a
+  // THINKING-sized budget, and a thinking model happily spends the whole
+  // per-model window reasoning instead of writing — the exact request that
+  // timed out on the desk. The editorial path now asks for a body-sized budget
+  // and tells the model not to think.
+  ok(bodies[0].generationConfig.maxOutputTokens === 8192,
+    `editorial drafts request a body-sized output budget (got ${bodies[0].generationConfig.maxOutputTokens})`);
+  {
+    const tc = bodies[0].generationConfig.thinkingConfig || {};
+    ok(tc.thinkingLevel === 'low' || tc.thinkingBudget === 0,
+      'and they cap reasoning: no draft may spend its window thinking');
+  }
   ok(call === 2 && out.fallbackUsed,
     'a truncated model falls through to the next model instead of failing the whole run');
+
+  // Gemini 2.5 speaks thinkingBudget, Gemini 3 speaks thinkingLevel, and this
+  // repo cannot know which one a given id accepts. Both are tried: a rejected
+  // field is a 400 that arrives in milliseconds, the client moves to the next
+  // variant, retries the SAME model at once and remembers the answer — the
+  // operator never sees the 400, and no call is ever left thinking by accident.
+  resetThinkingSupport();
+  const sent = [];
+  const rejectBudget = async (url, opts) => {
+    const body = JSON.parse(opts.body); sent.push(body.generationConfig.thinkingConfig);
+    if (body.generationConfig.thinkingConfig?.thinkingLevel) {
+      return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'unknown field thinkingLevel' } }) };
+    }
+    return good();
+  };
+  const healed = await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' }, fetchImpl: rejectBudget });
+  ok(sent.length === 2 && sent[0].thinkingLevel === 'low' && sent[1].thinkingBudget === 0,
+    'a rejected thinkingLevel falls back to thinkingBudget on the same model, immediately');
+  ok(healed && healed.model, 'and the draft still comes back — the operator never sees the 400');
+  const again = [];
+  await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
+    fetchImpl: async (url, opts) => { again.push(JSON.parse(opts.body).generationConfig.thinkingConfig); return good(); } });
+  ok(again[0] && again[0].thinkingBudget === 0,
+    'the next call remembers which field that model takes, so it costs no extra round trip');
+
+  // A model that accepts NEITHER must still draft, without the field at all.
+  resetThinkingSupport();
+  const none = [];
+  const healed2 = await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
+    fetchImpl: async (url, opts) => {
+      const cfg = JSON.parse(opts.body).generationConfig.thinkingConfig;
+      none.push(cfg || null);
+      if (cfg) return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'unknown field in thinkingConfig' } }) };
+      return good();
+    } });
+  ok(none.length === 3 && none[2] === null, 'a model that takes no thinkingConfig is sent none');
+  ok(healed2 && healed2.model, 'and it still drafts — a tuning field must never block the article');
+  resetThinkingSupport();
 }
 
 say('\n2) The scout-strippable boilerplate stays a stable contract');
