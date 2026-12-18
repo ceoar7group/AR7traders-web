@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T13:43:22.341Z",
+  "generatedAt": "2026-12-18T14:20:50.677Z",
   "summary": {
     "total": 18,
     "pass": 17,
@@ -53,7 +53,7 @@
       "area": "security",
       "name": "No secrets in the client source",
       "status": "pass",
-      "detail": "116 source file(s) scanned",
+      "detail": "117 source file(s) scanned",
       "fix": "Move the value to a serverless env var (Vercel → Settings → Environment Variables)"
     },
     {
