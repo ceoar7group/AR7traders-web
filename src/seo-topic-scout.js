@@ -13,9 +13,17 @@
 // Both functions are deterministic and side-effect free (tested in
 // scripts/seo-topic-scout.test.mjs).
 
+import { duplicateOf } from './article-dedupe.js';
+
 const text = v => String(v ?? '').trim();
 const usdOf = car => Number(String(car?.price || '').replace(/[^0-9.]/g, '')) || null;
 const fmtUsd = n => '$' + Math.round(n).toLocaleString('en-US');
+/** "SUV" → "SUVs", "Coupe" → "Coupes", "Hatchback" → "Hatchbacks". */
+const pluralOf = word => {
+  const w = text(word);
+  if (!w) return '';
+  return /s$/i.test(w) ? w : (w === w.toUpperCase() ? w + 'S' : w + 's');
+};
 
 /** Published-slug set so the scout never proposes a duplicate. */
 const slugOf = title => text(title).toLowerCase()
@@ -309,7 +317,14 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
     return best;
   };
   const ideas = [];
-  const push = idea => { if (!taken.has(slugOf(idea.title))) ideas.push(idea); };
+  // Exact-slug AND word-order/alias dedupe: the UK checklist shipped twice
+  // because "…to the UK" and "…to United Kingdom" are two slugs but one article.
+  const publishedTitles = published.map(a => ({ title: a?.title || '', body: '' })).filter(a => a.title);
+  const push = idea => {
+    if (taken.has(slugOf(idea.title))) return;
+    if (duplicateOf({ title: idea.title, body: '' }, publishedTitles)) return;
+    ideas.push(idea);
+  };
 
   // ---- 1. Brand guides from the LIVE stock (top makes with real depth) ----
   const live = cars.filter(c => c && c.published !== false);
@@ -382,6 +397,141 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
         'Machinery is sourced to order from vetted suppliers, quoted FOB with freight to the buyer\'s port on request.',
         'Each machine listing shows the inspection photos available to AR7; buyers can request additional condition documentation before committing.',
         'The machinery desk is at ar7traders.com/machinery, with one page per equipment type.'
+      ]
+    });
+  }
+
+  // ---- 4. Model guides from live stock ------------------------------------
+  // 2026-12-18 owner screenshot: Topic Scout said "Every current suggestion
+  // already exists as a published guide". It was telling the truth — the
+  // generator only knew four makes, the eight destination markets and one
+  // machinery piece, and all of those were written. The stock itself carries
+  // far more subjects than that: models, body types, fuels and budget bands,
+  // each with real live counts. These families are derived from the live
+  // inventory, so they refresh themselves as stock moves.
+  const byModel = new Map();
+  for (const c of live) {
+    const model = text(c.model);
+    if (!model || !c.make) continue;
+    const key = `${c.make} ${model}`;
+    if (!byModel.has(key)) byModel.set(key, []);
+    byModel.get(key).push(c);
+  }
+  const models = [...byModel.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 4);
+  for (const [label, stock] of models) {
+    if (stock.length < 3) continue;
+    if (covered(label)) continue;
+    const years = stock.map(c => Number(c.year)).filter(Boolean);
+    const prices = stock.map(usdOf).filter(Boolean);
+    const kms = stock.map(c => Number(String(c.km || '').replace(/[^0-9]/g, ''))).filter(n => n > 0);
+    const fuels = [...new Set(stock.map(c => text(c.fuel)).filter(Boolean))];
+    const bodies = [...new Set(stock.map(c => text(c.body)).filter(Boolean))];
+    push({
+      id: 'model-' + slugOf(label),
+      title: `Used ${label} from Japan: years, mileage and what's in stock`,
+      cat: 'BUYING GUIDE', kind: 'guide',
+      img: pickCover(BRAND_COVERS[String(stock[0].make).toLowerCase()] || [], GENERIC_COVERS),
+      why: `${stock.length} ${label} units are listed right now; the model name is what buyers actually search, and no page on the site owns it yet.`,
+      facts: [
+        `AR7 Traders currently lists ${stock.length} ${label} ${stock.length === 1 ? 'vehicle' : 'vehicles'} for export on ar7traders.com.`,
+        ...(years.length ? [`The listed ${label} stock spans model years ${Math.min(...years)} to ${Math.max(...years)}.`] : []),
+        ...(kms.length ? [`Recorded odometer readings on the listed ${label} stock run from ${Math.min(...kms).toLocaleString('en-US')} km to ${Math.max(...kms).toLocaleString('en-US')} km.`] : []),
+        ...(prices.length ? [`Listed ${label} FOB asking prices currently range from ${fmtUsd(Math.min(...prices))} to ${fmtUsd(Math.max(...prices))} USD.`] : []),
+        ...(fuels.length ? [`Fuel types in the current ${label} stock: ${fuels.join(', ')}.`] : []),
+        ...(bodies.length ? [`Body styles in the current ${label} stock: ${bodies.join(', ')}.`] : []),
+        'AR7 Traders sources vehicles through Japanese auctions and dealer stock; website prices are indicative FOB figures and the binding figure is always the written quotation.',
+        `Live ${label} listings are on ar7traders.com/inventory with photos, grade and auction sheet where available.`
+      ]
+    });
+  }
+
+  // ---- 5. Body-style guides -------------------------------------------------
+  const byBody = new Map();
+  for (const c of live) {
+    const body = text(c.body);
+    if (!body) continue;
+    if (!byBody.has(body)) byBody.set(body, []);
+    byBody.get(body).push(c);
+  }
+  const bodies = [...byBody.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 3);
+  for (const [body, stock] of bodies) {
+    if (stock.length < 5) continue;
+    if (covered(`${body} cars`) || covered(body)) continue;
+    const makes = [...new Set(stock.map(c => text(c.make)).filter(Boolean))];
+    const prices = stock.map(usdOf).filter(Boolean);
+    const years = stock.map(c => Number(c.year)).filter(Boolean);
+    push({
+      id: 'body-' + slugOf(body),
+      title: `Used ${pluralOf(body).toLowerCase()} from Japan: what's in stock and what they cost`,
+      cat: 'BUYING GUIDE', kind: 'guide',
+      img: pickCover(GENERIC_COVERS),
+      why: `"used ${body.toLowerCase()} from japan" is a body-style query; ${stock.length} units are live, so the page can answer it with real listings.`,
+      facts: [
+        `AR7 Traders currently lists ${stock.length} ${body.toLowerCase()} ${stock.length === 1 ? 'vehicle' : 'vehicles'} for export.`,
+        ...(makes.length ? [`Makes represented in the current ${body.toLowerCase()} stock: ${makes.slice(0, 8).join(', ')}.`] : []),
+        ...(years.length ? [`Model years present: ${Math.min(...years)} to ${Math.max(...years)}.`] : []),
+        ...(prices.length ? [`Listed FOB asking prices range from ${fmtUsd(Math.min(...prices))} to ${fmtUsd(Math.max(...prices))} USD.`] : []),
+        'AR7 Traders sources vehicles through Japanese auctions and dealer stock; website prices are indicative FOB figures and the binding figure is always the written quotation.',
+        'Every listing carries the inspection photos AR7 holds; an auction sheet is supplied where one exists for that car.'
+      ]
+    });
+  }
+
+  // ---- 6. Fuel guides -------------------------------------------------------
+  const byFuel = new Map();
+  for (const c of live) {
+    const fuel = text(c.fuel);
+    if (!fuel) continue;
+    if (!byFuel.has(fuel)) byFuel.set(fuel, []);
+    byFuel.get(fuel).push(c);
+  }
+  const fuels = [...byFuel.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 3);
+  for (const [fuel, stock] of fuels) {
+    if (stock.length < 5) continue;
+    if (covered(`${fuel} cars`) || covered(fuel)) continue;
+    const makes = [...new Set(stock.map(c => text(c.make)).filter(Boolean))];
+    const prices = stock.map(usdOf).filter(Boolean);
+    push({
+      id: 'fuel-' + slugOf(fuel),
+      title: `Used ${fuel.toLowerCase()} cars from Japan: live stock, models and prices`,
+      cat: 'BUYING GUIDE', kind: 'guide',
+      img: pickCover(GENERIC_COVERS),
+      why: `Fuel choice is a filter buyers use before they pick a make; ${stock.length} ${fuel.toLowerCase()} units are live and no guide covers them.`,
+      facts: [
+        `AR7 Traders currently lists ${stock.length} ${fuel.toLowerCase()} ${stock.length === 1 ? 'vehicle' : 'vehicles'} for export.`,
+        ...(makes.length ? [`Makes represented in the current ${fuel.toLowerCase()} stock: ${makes.slice(0, 8).join(', ')}.`] : []),
+        ...(prices.length ? [`Listed FOB asking prices range from ${fmtUsd(Math.min(...prices))} to ${fmtUsd(Math.max(...prices))} USD.`] : []),
+        'AR7 Traders sources vehicles through Japanese auctions and dealer stock; website prices are indicative FOB figures and the binding figure is always the written quotation.',
+        'The live inventory filters by make, body type, fuel and budget at ar7traders.com/inventory.'
+      ]
+    });
+  }
+
+  // ---- 7. Budget guides -----------------------------------------------------
+  // Bands come from the stock that exists, never from a wish list: a band is
+  // only proposed when at least four live cars sit inside it.
+  const priced = live.map(c => ({ car: c, usd: usdOf(c) })).filter(x => x.usd);
+  const BANDS = [[0, 6000, 'under $6,000'], [6000, 10000, 'between $6,000 and $10,000'],
+    [10000, 15000, 'between $10,000 and $15,000'], [15000, 25000, 'between $15,000 and $25,000']];
+  for (const [lo, hi, label] of BANDS) {
+    const band = priced.filter(x => x.usd >= lo && x.usd < hi).map(x => x.car);
+    if (band.length < 4) continue;
+    if (covered(`cars ${label}`) || covered(label)) continue;
+    const makes = [...new Set(band.map(c => text(c.make)).filter(Boolean))];
+    const bodies = [...new Set(band.map(c => text(c.body)).filter(Boolean))];
+    push({
+      id: 'band-' + String(hi),
+      title: `Used cars from Japan ${label}: what a buyer actually gets`,
+      cat: 'BUYING GUIDE', kind: 'guide',
+      img: pickCover(GENERIC_COVERS),
+      why: `Budget-led searches ("cheap used cars from japan ${label.replace(/[^0-9,]/g, ' ').trim()}") convert well and ${band.length} live cars answer them.`,
+      facts: [
+        `AR7 Traders currently lists ${band.length} vehicles with FOB asking prices ${label} USD.`,
+        ...(makes.length ? [`Makes in this band right now: ${makes.slice(0, 8).join(', ')}.`] : []),
+        ...(bodies.length ? [`Body styles in this band right now: ${bodies.slice(0, 8).join(', ')}.`] : []),
+        `The cheapest and dearest cars inside this band are ${fmtUsd(Math.min(...band.map(c => usdOf(c)).filter(Boolean)))} and ${fmtUsd(Math.max(...band.map(c => usdOf(c)).filter(Boolean)))} FOB.`,
+        'FOB is the price at the Japanese port; sea freight, insurance and destination duty are quoted separately and depend on the port and the destination country.',
+        'Website prices are indicative; the written quotation is the binding figure.'
       ]
     });
   }

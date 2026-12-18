@@ -1321,3 +1321,86 @@ whose briefs were cancelled (Pakistan, Kenya, UAE, UK, New Zealand) stay off the
 queue until someone presses **Reopen topic** on one of those cards, because a
 human decision is still honoured. The four cards in the screenshot will read
 `failed` in the history with the reason attached, not as open work.
+
+## 8.27 Addendum 5 — the same article twice, and the Topic Scout that had nothing left (2026-11-25)
+
+**The report.** Two screenshots in one message: Topic Scout with an empty card
+("Every current suggestion already exists as a published guide") and the demand
+that *no duplicate article or duplicate cover is ever generated or published
+again*, that the duplicates already live be fixed, and that the graphics of the
+CRM and the website be upgraded — some 2D motion turned into 3D and higher
+quality — **without losing speed**.
+
+**Why the card was empty.** It was telling the truth. `buildTopicIdeas()` knew
+exactly three families of topic: the four makes with the deepest stock, the eight
+destination markets, and one machinery overview. Every one of them was
+published, so a genuinely covered site produced zero topics for ever — no matter
+how much stock arrived. The generator now also mines what the live inventory
+actually contains: **model guides** (a make+model with 3+ units), **body-style
+guides**, **fuel guides** and **price-band guides** (a band is only proposed when
+four live cars sit inside it). Each carries the counts, year range, odometer
+range and price range read from stock, so the AI contract — *use ONLY supplied
+verified facts* — still holds. The empty-state text now says which of the two
+true reasons applies (no live stock, or every supported subject already written).
+
+**Why duplicates got through.** `site_articles` has **no `slug` column**. The
+canonical URL is derived from the title by `articleSlug()`. Three code paths
+asked the database for a slug that does not exist, and Postgres answered 42703:
+
+* `api/_agents.js` coverage read (`select('title,slug')`) — the error was caught
+  by a blanket `catch`, so the entire article history silently dropped out of
+  dedupe on every run;
+* `api/_agents.js` `executeDraft` (`select('*').eq('slug', slug)`) — the lookup
+  could never match, so the published-conflict guard could never fire, and a
+  retitled draft always inserted a **second row**;
+* `api/site-content.js` news-head render — it fell back to built-in copy only.
+
+All three now derive the slug from the title. On top of that,
+`src/article-dedupe.js` adds a **subject** test that folds word order, country
+abbreviations (UK ↔ United Kingdom), plurals and -ing/-ed endings, and refuses
+to merge two titles aimed at different markets ("Japan to Kenya" vs "Japan to
+the UK" share six of eight words and are **not** one article). It is applied at
+every write: the agent's `executeDraft` (new `state: 'duplicate'`, draft returns
+to review with the twin named), the desk's article POST/PATCH (409 with the
+reason), and the Topic Scout's own `push()`.
+
+**What was repaired in production (39 rows, all published).** Four pieces were
+live twice — the UK checklist ("…to the UK: Pre-Order Checklist" and "…to
+United Kingdom: the pre-order checklist"), the NZ checklist, the Pakistan
+commercial-import-rules story and the gift-scheme story. The weaker copy of each
+was **unpublished** (row kept, `published = false`, reversible), leaving one live
+page per subject: 35 published, 0 duplicates. Covers were then de-duplicated by
+**scene**, not filename: `japan-car-auction-hall-1.jpg` was on three articles,
+`japan-vehicle-export-port-aerial-1.jpg` on two, `og/inventory.jpg`,
+`og/shipping.jpg` and `og/help.jpg` (generic social cards) were standing in as
+covers, and `…shipping-3.jpg` / `…shipping-3.webp` were one photograph in two
+containers. Eight covers were reassigned to unused scenes; the published library
+is now **35 articles / 35 distinct cover scenes**, verified by SQL.
+
+**Graphics: 2D → 3D, without a millisecond of new JavaScript.** `src/depth3d.css`
+(new, pure CSS, imported once by the site and once by the CRM):
+
+* the hero showroom is a real 3D stage — `perspective: 1600px` on `.hero-stage`,
+  and each slide now travels in X, **recedes in Z and turns in Y** (the inline
+  transform in `main.jsx`), with a gold rim that fades in on the centre card and
+  a static floor light under the stack;
+* vehicle cards, shop-by columns, KPI cards, vehicle cards and growth cards lift
+  in 3D under the pointer (`translate3d` + 1.8° `rotateX`) with one composited
+  sheen sweep, replacing the flat `translateY` lift;
+* the CRM sidebar's active tab now sits forward of the rail (`translateZ`);
+  table rows lift a single pixel;
+* every rule is **transform/opacity only** — no filter, no backdrop blur on an
+  animated layer, no box-shadow animation, `will-change` granted only under
+  `(hover: hover)`;
+* `prefers-reduced-motion` shortens every duration — and deliberately does **not**
+  flatten `.hero-slide`, because that inline transform *is* the carousel layout.
+
+**Verification.** `scripts/article-dedupe.test.mjs` (new, 40 assertions, in
+`npm test`): the real UK pair is one finding, Kenya is never merged into it, a
+restated headline needs a shared body to count, a different year is a different
+article, `.webp`/`.jpg` twins are one cover scene while two frames of one shoot
+are two, and the Topic Scout still proposes model/body/fuel/band topics on a
+fully covered site. `scripts/ai-growth.test.mjs` (322) was corrected: its clash
+fixture seeded a fake `slug` column — i.e. it tested the bug. Full `npm test`
+green, `npm run build` green, `test:motion-audit` green (25 animated sheets, each
+with a reduced-motion guard).

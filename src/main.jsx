@@ -10,6 +10,11 @@ import './motion-account.css';
 import './landing-v2.css';
 import './expanded.css';
 import './landing-anim.css';
+// 2026-11-25 (owner: "some 2d animations can be upgraded to 3d and high
+// quality ... and make sure the performance remains high"): the dimensional
+// pass — hero stage perspective, card tilt and sheen, CRM depth. Pure CSS,
+// transform/opacity only, GPU-composited, reduced-motion aware.
+import './depth3d.css';
 // The globe is the single heaviest thing on the public site and it is never
 // above the fold — the hero has its own lightweight visual and the header has
 // the world-time ribbon. Loading network.jsx on demand keeps it out of the
@@ -875,9 +880,16 @@ function HeroVisual({navigate,discounts,topBar,bottomBar}){
      // above the car is cut away; MACHINE slides keep blur-fill contain so a
      // tall machine is never cropped. See .hero-slide/.is-machine CSS.
      const responsive=showroomSrcSet(x.image);
+     // 2026-11-25 (owner: "some 2d animations can be upgraded to 3d"): the
+     // slide is a real 3D card now. It travels in X, recedes in Z and turns in
+     // Y, so the stack reads as a turntable instead of a row of photographs —
+     // the perspective itself lives on .hero-stage (depth3d.css). Transform
+     // only: the compositor animates it, and the reduced-motion rule shortens
+     // the duration WITHOUT touching the transform, because that transform is
+     // the carousel's layout.
      return <a key={x.id} href={x.href}
       className={'hero-slide'+(off===0?' active':'')+(x.kind==='machine'?' is-machine':'')}
-      style={{transform:`translateX(${off*56}%) scale(${Math.max(1-a*.14,.5)})`,opacity:a>1?0:1-a*.22,zIndex:10-a,'--slide-dim':a?Math.min(a*.35,.55):0,pointerEvents:a>1?'none':'auto',transition:a>1?'none':undefined}}
+      style={{transform:`translate3d(${off*52}%,0,${-a*120}px) rotateY(${off*-15}deg) scale(${Math.max(1-a*.12,.55)})`,opacity:a>1?0:1-a*.22,zIndex:10-a,'--slide-dim':a?Math.min(a*.35,.55):0,pointerEvents:a>1?'none':'auto',transition:a>1?'none':undefined}}
       tabIndex={a>1?-1:0} aria-hidden={a>1||undefined}
       onClick={e=>{if(off!==0){e.preventDefault();jumpTo(i)}else linkClick(x.href,navigate)(e)}}>
       {/* No aria-label (WCAG 2.5.3): the visible caption + image alt name

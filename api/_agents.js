@@ -43,7 +43,8 @@ import { playbookDigest } from '../src/social-playbooks.js';
 // drops unpublished rows, rows with no clean photograph and every supplier
 // field, so an agent can never draft a post that names where the car came from.
 import { toPublicLhd } from '../src/lhd-source.js';
-import { NEWS } from '../src/news-data.js';
+import { NEWS, articleSlug } from '../src/news-data.js';
+import { duplicateOf } from '../src/article-dedupe.js';
 // Undo-capable history: every config change and every executed draft is
 // snapshotted to automation_log so an administrator can review and undo it
 // from CRM → AI Growth → History (api/_activity.js).
@@ -669,13 +670,18 @@ const NON_COVERING_STATUSES = new Set(['failed', 'superseded']);
 const topicKey = value => String(value || '')
     .replace(/^\s*(research brief|post|guide|article)\s*[\u2013\u2014-]\s*/i, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 60);
+  const publishedTitles = [];        // every article title, for word-order dedupe
   const seenTopics = new Set();      // every topic already briefed or written, ever
   const briefedTargets = new Set();  // target pages that already have research
   let awaitingBriefs = 0;            // unreviewed research already in the queue
   try {
     const [draftRows, articleRows] = await Promise.all([
       db.from('ai_agent_drafts').select('title,target,kind,status').limit(1000),
-      db.from('site_articles').select('title,slug').limit(1000)
+      // site_articles has NO slug column (2026-12-18: asking for one made
+      // Postgres answer 42703 and the whole history read failed silently, which
+      // is why dedupe kept "forgetting" published guides). The canonical slug
+      // is derived from the title, exactly as the sitemap and article URLs do.
+      db.from('site_articles').select('title').limit(1000)
     ]);
     for (const row of (draftRows && draftRows.data) || []) {
       if (row.kind !== 'brief' && row.kind !== 'article') continue;
@@ -694,8 +700,11 @@ const topicKey = value => String(value || '')
       if (row.kind === 'brief' && row.status === 'awaiting_review') awaitingBriefs++;
     }
     for (const row of (articleRows && articleRows.data) || []) {
-      if (row.title) seenTopics.add(topicKey(row.title));
-      if (row.slug) seenTopics.add(topicKey(String(row.slug).replace(/-/g, ' ')));
+      if (!row.title) continue;
+      seenTopics.add(topicKey(row.title));
+      publishedTitles.push({ title: row.title, body: '' });
+      const slug = articleSlug(row.title);
+      if (slug) seenTopics.add(topicKey(slug.replace(/-/g, ' ')));
     }
   } catch { /* an unreadable history only disables dedupe for this run */ }
   for (const a of NEWS) if (a && a.title) seenTopics.add(topicKey(a.title));
@@ -704,6 +713,13 @@ const topicKey = value => String(value || '')
     const key = topicKey(i.topic || i.query);
     if (key && seenTopics.has(key)) return false;
     if (i.target && briefedTargets.has(String(i.target))) return false;
+    // Same piece, different word order: "Shipping a Car from Japan to the UK:
+    // Pre-Order Checklist" and "Shipping a car from Japan to United Kingdom:
+    // the pre-order checklist" are one article, and both went live because an
+    // exact-key test saw two. titleSimilarity folds word order, abbreviations
+    // and plurals, and keeps different destinations apart.
+    const title = i.topic || i.title || i.query || '';
+    if (title && duplicateOf({ title, body: '' }, publishedTitles)) return false;
     return true;
   });
   // A backlog is not progress: five unreviewed briefs is already more research
@@ -1525,16 +1541,26 @@ export async function executeDraft(db, draftId, actor, { env = process.env, now 
         .replace(/\s*[|\u2013\u2014-]\s*AR7\s*Traders\s*$/i, '')
         .replace(/\s+I\s+AR7\s*Traders\s*$/i, '')
         .trim();
-      const slug = (cleanTitle || 'draft').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+      const slug = articleSlug(cleanTitle || draft.title) || 'draft';
       // NOTE: maybeSingle() resolves to { data, error }. Reading `.id` off the
       // wrapper silently made this lookup always "not found", so an agent draft
       // for an existing slug always inserted a second row and the published-
       // article conflict below could never fire. Caught by scripts/ai-growth.test.mjs.
       // select('*'): the full row doubles as the undo snapshot in the history
       // log below (restoring id,published,slug alone would lose the body).
-      const { data: existing } = await db.from('site_articles').select('*').eq('slug', slug).maybeSingle();
+      // site_articles has no `slug` column: the canonical URL is derived from
+      // the title (see articleSlug). Reading `.eq('slug', …)` made EVERY lookup
+      // miss, so the duplicate and published-conflict guards below could never
+      // fire — the exact hole that let the same guide go live twice. Read the
+      // titles once and match on the derived slug instead.
+      const { data: articleRows, error: readError } = await db.from('site_articles').select('*').limit(1000);
+      if (readError) {
+        throw Object.assign(new Error(`Could not read the article library before writing: ${readError.message}`), { status: 500 });
+      }
+      const library = Array.isArray(articleRows) ? articleRows : [];
+      const existing = library.find(r => r && r.title && articleSlug(r.title) === slug) || null;
       const row = {
-        slug, title: cleanTitle || draft.title, excerpt: draft.meta?.excerpt || null,
+        title: cleanTitle || draft.title, excerpt: draft.meta?.excerpt || null,
         body: draft.body, category: draft.agent === 'seo' ? 'Guide' : 'News',
         read_min: Math.max(2, Math.ceil(String(draft.body || '').split(/\s+/).length / 200)),
         published: false, updated_at: new Date().toISOString()
@@ -1543,6 +1569,22 @@ export async function executeDraft(db, draftId, actor, { env = process.env, now 
       // editor default downstream — duplicate covers across half the catalogue.
       // A NEW article (or one still coverless) gets a scene-unique cover here.
       if (!existing?.image) row.image = await pickUnusedCover(db, row);
+      // Duplicate guard, independent of the slug: a model that retitles the
+      // same piece (word order, abbreviation, plural) would otherwise sail past
+      // an exact-slug test and publish article #2 on the same subject.
+      if (!(existing?.id && existing.published === true)) {
+        const dupe = duplicateOf(
+          { title: cleanTitle || draft.title, body: draft.body },
+          library.filter(r => !existing || r.id !== existing.id)
+        );
+        if (dupe) {
+          const conflict = { action: 'duplicate', slug, duplicateOf: dupe.of ? { id: dupe.of.id, title: dupe.of.title } : null,
+            note: `Not written: this draft is the same article as “${dupe.of?.title || 'an existing guide'}” — ${dupe.reason}. Nothing was created or overwritten.` };
+          await finishDraft(db, draft, { status: 'awaiting_review', result: { ...conflict, approved: false } }, actor);
+          await audit(db, actor, `AI Growth: draft ${draft.id.slice(0, 8)} not executed — duplicate of “${dupe.of?.title || 'an existing article'}”`, draft.id);
+          return { state: 'duplicate', draft: { ...draft, status: 'awaiting_review' }, result: conflict };
+        }
+      }
       if (existing?.id && existing.published === true) {
         // A live article already owns this slug. Overwriting it would quietly
         // unpublish published work, so execution stops and the draft goes back
