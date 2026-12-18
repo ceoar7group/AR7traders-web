@@ -73,6 +73,26 @@ async function callApi(token, path, { method = 'GET', body = null } = {}) {
   return payload;
 }
 
+/** What actually produced this draft — or, when nothing did, WHY.
+ *
+ * 2026-12-18 (owner screenshot: four cards reading "failed · no provider used").
+ * That line was a fallback string for a draft with no recorded provider, so it
+ * said nothing: a failed brief caused by missing facts, a provider outage and a
+ * deliberately provider-free brief all looked identical. The card now names the
+ * model that answered (and whether it was a fallback), or the stored reason.
+ */
+const draftProvider = draft => {
+  const provider = draft.meta?.provider;
+  if (provider?.model) {
+    const fallback = provider.fallbackUsed ? ` (fallback; tried ${(provider.tried || []).length || 2})` : '';
+    return `${provider.model}${fallback}${provider.discovered ? ' · discovered from the key' : ''}`;
+  }
+  const reason = String(draft.meta?.error || draft.meta?.reason || '').trim();
+  if (reason) return reason.length > 110 ? `${reason.slice(0, 107)}…` : reason;
+  if (draft.kind === 'brief') return 'research brief — no draft was generated';
+  return 'no provider call was needed';
+};
+
 const when = value => {
   if (!value) return '—';
   try { return new Date(value).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
@@ -169,6 +189,10 @@ export default function AiGrowth({ token, canWrite = false, notify = () => {}, n
 
   const executeDraftById = id => act('Draft executed', '/api/site-content?agents=execute', { method: 'POST', body: { id } });
   const cancelDraftById = id => act('Draft cancelled', '/api/site-content?agents=cancel', { method: 'POST', body: { id, reason: 'cancelled in AI Growth' } });
+  // 2026-12-18: coverage honours every human decision, so a topic closed on the
+  // strength of a broken brief needs a way back. Reopening generates nothing —
+  // it puts the topic back on the next run's queue.
+  const reopenDraftById = id => act('Topic reopened', '/api/site-content?agents=reopen', { method: 'POST', body: { id } });
 
   const openDetail = async id => {
     setBusy('draft');
@@ -233,7 +257,7 @@ export default function AiGrowth({ token, canWrite = false, notify = () => {}, n
         <span>
           {settings.emergencyStop
             ? 'No agent will run and nothing may execute until it is switched off.'
-            : `Provider: ${overview?.provider?.name || 'unknown'} · model ${overview?.provider?.model || '—'} · tier ${overview?.provider?.tier || '—'}. Drafts are never presented as published.`}
+            : `Provider: ${overview?.provider?.name || 'unknown'} · model ${overview?.provider?.model || '—'}${overview?.providerLastModel && overview.providerLastModel !== overview?.provider?.model ? ` · last model that answered ${overview.providerLastModel}` : ''} · tier ${overview?.provider?.tier || '—'}. Drafts are never presented as published.`}
         </span>
         {!settings.emergencyStop && (
           <div className="ai-banner-actions">
@@ -484,6 +508,7 @@ export default function AiGrowth({ token, canWrite = false, notify = () => {}, n
           onReject={id => reviewDraft(id, false, 'rejected in workspace')}
           onExecute={executeDraftById}
           onCancel={cancelDraftById}
+          onReopen={reopenDraftById}
           onCopy={copyText}
           busy={busy}
           navigate={navigate}
@@ -570,7 +595,7 @@ export default function AiGrowth({ token, canWrite = false, notify = () => {}, n
 }
 
 /** The three review workspaces — each shows the evidence behind the draft. */
-function AgentWorkspace({ agent, drafts, onOpen, onApprove, onReject, onExecute, onCancel, onCopy, busy, navigate }) {
+function AgentWorkspace({ agent, drafts, onOpen, onApprove, onReject, onExecute, onCancel, onCopy, onReopen, busy, navigate }) {
   const meta = AGENT_META[agent] || {};
   if (!drafts.length) {
     return (
@@ -581,98 +606,133 @@ function AgentWorkspace({ agent, drafts, onOpen, onApprove, onReject, onExecute,
       </div>
     );
   }
+  // 2026-12-18 (owner screenshot: the workspace was a wall of "failed" cards):
+  // work that is waiting for a decision comes first; failed, cancelled and
+  // dismissed drafts are history — kept, but collapsed, so a stale failure can
+  // never be mistaken for current work.
+  const OPEN_STATUSES = new Set(['awaiting_review', 'approved']);
+  const live = drafts.filter(d => OPEN_STATUSES.has(d.status));
+  const history = drafts.filter(d => !OPEN_STATUSES.has(d.status));
+  const renderDraft = draft => (
+    <li key={draft.id}>
+      <div className="ai-draft-head">
+        <em className={'crm-status ' + (draft.meta?.provider ? 'active' : 'dormant')}>{draft.kind}</em>
+        <b>{draft.title}</b>
+        <small>{draft.status} · {draftProvider(draft)} · {when(draft.created_at)}</small>
+      </div>
+
+      {agent === 'seo' && draft.kind === 'brief' && (
+        <p className="crm-hint ai-brief-reason">
+          <b>{draft.status === 'failed' ? 'Why it failed' : 'Why this is a brief, not an article'}</b>{' '}
+          {String(draft.meta?.error || draft.meta?.reason || 'a research brief was filed — the engine writes an article only from verified facts, never from nothing')}
+          {draft.meta?.factsFrom ? ` · facts: ${draft.meta.factsFrom}` : ''}
+        </p>
+      )}
+
+      {agent === 'leads' && draft.meta?.score && (
+        <div className="ai-lead">
+          <div className="ai-score">
+            <b>{draft.meta.score.score}/10</b>
+            <span>readiness ({draft.meta.score.rubric})</span>
+          </div>
+          <p>{draft.meta.enquirySummary}</p>
+          <ul>
+            {(draft.meta.score.evidence || []).map((e, i) => <li key={i}>+{e.points} — {e.reason}</li>)}
+          </ul>
+          {draft.meta.score.missing?.length > 0 && <p className="ai-missing">Still needed: {draft.meta.score.missing.join('; ')}</p>}
+          <p className="crm-hint">Consent: {draft.meta.score.consent?.state} · {draft.meta.score.disclaimer}</p>
+          <p className="crm-hint">CIF: {draft.meta.cif?.available ? `USD ${Math.round(draft.meta.cif.cif).toLocaleString('en-US')} (indicative)` : `quotation required — missing ${draft.meta.cif?.missing?.join(', ')}`}</p>
+          {(draft.meta.stock?.matches || []).length > 0 && (
+            <ul className="ai-stock">
+              {draft.meta.stock.matches.map(m => (
+                <li key={m.ref}>
+                  <a href={m.href} target="_blank" rel="noreferrer">{m.ref} — {m.name}</a>
+                  <small>{m.priceBasis} · checked {when(m.checkedAt)}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {agent === 'seo' && (
+        <div className="ai-evidence">
+          <p><b>Intent</b> {draft.meta?.opportunity?.intent || '—'} · <b>Evidence</b> {draft.meta?.measured ? 'measured (Search Console)' : 'catalogue-derived idea — no volume claimed'}</p>
+          {(draft.meta?.sources || []).length > 0 && (
+            <ul>{draft.meta.sources.map((s, i) => <li key={i}>{s.url} — {s.note}</li>)}</ul>
+          )}
+        </div>
+      )}
+
+      {agent === 'social' && (
+        <div className="ai-social">
+          <p><b>Selection</b> {draft.meta?.selection?.rationale}</p>
+          {Object.keys(draft.meta?.captions || { instagram: 1, linkedin: 1, whatsapp: 1 }).map(channel => (
+            <details key={channel} open={channel === 'facebook' || channel === 'instagram'}>
+              <summary>{channel} caption</summary>
+              <pre>{draft.meta?.captions?.[channel] || '—'}</pre>
+              <button type="button" onClick={() => onCopy(draft.meta?.captions?.[channel] || '', `${channel} caption copied`)}><Copy size={12} /> Copy</button>
+            </details>
+          ))}
+          <p className="crm-hint">Spec card, alt text and hashtags: {draft.meta?.hashtagBasis}</p>
+          <pre className="ai-spec">{draft.meta?.specCard}</pre>
+          {(draft.meta?.media || []).length > 0 && (
+            <div className="ai-media">
+              {draft.meta.media.map(src => (
+                <figure key={src}>
+                  <img src={src} alt={draft.meta.altText || ''} loading="lazy" />
+                  <figcaption><a href={src} download target="_blank" rel="noreferrer"><Download size={12} /> Download</a></figcaption>
+                </figure>
+              ))}
+            </div>
+          )}
+          <p className="crm-hint">Accounts: {Object.entries(draft.meta?.accounts || {}).map(([k, v]) => `${k} ${v}`).join(' · ')}</p>
+          {draft.meta?.publicationBlockers?.length > 0 && (
+            <ul className="ai-warnings">{draft.meta.publicationBlockers.map((b, i) => <li key={i}><AlertTriangle size={12} /> {b}</li>)}</ul>
+          )}
+        </div>
+      )}
+
+      <div className="ai-draft-actions">
+        <button type="button" onClick={() => onOpen(draft.id)}><Eye size={13} /> Open</button>
+        <button type="button" onClick={() => onCopy(draft.body, 'Draft copied')}><Copy size={13} /> Copy</button>
+        {navigate && agent === 'seo' && <button type="button" onClick={() => navigate('articles')}><ExternalLink size={13} /> News &amp; guides</button>}
+        {draft.status === 'awaiting_review' && <>
+          <button className="save" type="button" disabled={!!busy} onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</button>
+          <button className="crm-del" type="button" disabled={!!busy} onClick={() => onReject(draft.id)}><X size={13} /> Reject</button>
+        </>}
+        {draft.status === 'approved' && <>
+          <button className="save" type="button" disabled={!!busy} onClick={() => onExecute(draft.id)}><Play size={13} /> Execute</button>
+          <button className="crm-del" type="button" disabled={!!busy} onClick={() => onCancel(draft.id)}><Ban size={13} /> Cancel</button>
+        </>}
+        {onReopen && ['failed', 'cancelled', 'dismissed', 'rejected', 'superseded'].includes(draft.status) && (
+          <button type="button" disabled={!!busy} onClick={() => onReopen(draft.id)} title="Put this topic back on the queue — reopening generates nothing"><RefreshCw size={13} /> Reopen topic</button>
+        )}
+      </div>
+    </li>
+  );
   return (
     <div className="ai-workspace">
       <p className="crm-hint">{meta.blurb}</p>
-      <ul className="ai-drafts">
-        {drafts.map(draft => (
-          <li key={draft.id}>
-            <div className="ai-draft-head">
-              <em className={'crm-status ' + (draft.meta?.provider ? 'active' : 'dormant')}>{draft.kind}</em>
-              <b>{draft.title}</b>
-              <small>{draft.status} · {draft.meta?.provider?.model || 'no provider used'} · {when(draft.created_at)}</small>
-            </div>
-
-            {agent === 'leads' && draft.meta?.score && (
-              <div className="ai-lead">
-                <div className="ai-score">
-                  <b>{draft.meta.score.score}/10</b>
-                  <span>readiness ({draft.meta.score.rubric})</span>
-                </div>
-                <p>{draft.meta.enquirySummary}</p>
-                <ul>
-                  {(draft.meta.score.evidence || []).map((e, i) => <li key={i}>+{e.points} — {e.reason}</li>)}
-                </ul>
-                {draft.meta.score.missing?.length > 0 && <p className="ai-missing">Still needed: {draft.meta.score.missing.join('; ')}</p>}
-                <p className="crm-hint">Consent: {draft.meta.score.consent?.state} · {draft.meta.score.disclaimer}</p>
-                <p className="crm-hint">CIF: {draft.meta.cif?.available ? `USD ${Math.round(draft.meta.cif.cif).toLocaleString('en-US')} (indicative)` : `quotation required — missing ${draft.meta.cif?.missing?.join(', ')}`}</p>
-                {(draft.meta.stock?.matches || []).length > 0 && (
-                  <ul className="ai-stock">
-                    {draft.meta.stock.matches.map(m => (
-                      <li key={m.ref}>
-                        <a href={m.href} target="_blank" rel="noreferrer">{m.ref} — {m.name}</a>
-                        <small>{m.priceBasis} · checked {when(m.checkedAt)}</small>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            {agent === 'seo' && (
-              <div className="ai-evidence">
-                <p><b>Intent</b> {draft.meta?.opportunity?.intent || '—'} · <b>Evidence</b> {draft.meta?.measured ? 'measured (Search Console)' : 'catalogue-derived idea — no volume claimed'}</p>
-                {(draft.meta?.sources || []).length > 0 && (
-                  <ul>{draft.meta.sources.map((s, i) => <li key={i}>{s.url} — {s.note}</li>)}</ul>
-                )}
-              </div>
-            )}
-
-            {agent === 'social' && (
-              <div className="ai-social">
-                <p><b>Selection</b> {draft.meta?.selection?.rationale}</p>
-                {Object.keys(draft.meta?.captions || { instagram: 1, linkedin: 1, whatsapp: 1 }).map(channel => (
-                  <details key={channel} open={channel === 'facebook' || channel === 'instagram'}>
-                    <summary>{channel} caption</summary>
-                    <pre>{draft.meta?.captions?.[channel] || '—'}</pre>
-                    <button type="button" onClick={() => onCopy(draft.meta?.captions?.[channel] || '', `${channel} caption copied`)}><Copy size={12} /> Copy</button>
-                  </details>
-                ))}
-                <p className="crm-hint">Spec card, alt text and hashtags: {draft.meta?.hashtagBasis}</p>
-                <pre className="ai-spec">{draft.meta?.specCard}</pre>
-                {(draft.meta?.media || []).length > 0 && (
-                  <div className="ai-media">
-                    {draft.meta.media.map(src => (
-                      <figure key={src}>
-                        <img src={src} alt={draft.meta.altText || ''} loading="lazy" />
-                        <figcaption><a href={src} download target="_blank" rel="noreferrer"><Download size={12} /> Download</a></figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                )}
-                <p className="crm-hint">Accounts: {Object.entries(draft.meta?.accounts || {}).map(([k, v]) => `${k} ${v}`).join(' · ')}</p>
-                {draft.meta?.publicationBlockers?.length > 0 && (
-                  <ul className="ai-warnings">{draft.meta.publicationBlockers.map((b, i) => <li key={i}><AlertTriangle size={12} /> {b}</li>)}</ul>
-                )}
-              </div>
-            )}
-
-            <div className="ai-draft-actions">
-              <button type="button" onClick={() => onOpen(draft.id)}><Eye size={13} /> Open</button>
-              <button type="button" onClick={() => onCopy(draft.body, 'Draft copied')}><Copy size={13} /> Copy</button>
-              {navigate && agent === 'seo' && <button type="button" onClick={() => navigate('articles')}><ExternalLink size={13} /> News &amp; guides</button>}
-              {draft.status === 'awaiting_review' && <>
-                <button className="save" type="button" disabled={!!busy} onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</button>
-                <button className="crm-del" type="button" disabled={!!busy} onClick={() => onReject(draft.id)}><X size={13} /> Reject</button>
-              </>}
-              {draft.status === 'approved' && <>
-                <button className="save" type="button" disabled={!!busy} onClick={() => onExecute(draft.id)}><Play size={13} /> Execute</button>
-                <button className="crm-del" type="button" disabled={!!busy} onClick={() => onCancel(draft.id)}><Ban size={13} /> Cancel</button>
-              </>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      <p className="crm-hint">
+        {live.length} open · {history.length} earlier (failed, cancelled or dismissed — kept as a record, not as work).
+      </p>
+      {live.length > 0 && (
+        <ul className="ai-drafts">
+          {live.map(renderDraft)}
+        </ul>
+      )}
+      {!live.length && (
+        <p className="crm-hint">Nothing is waiting for review — the earlier drafts below were all failed, cancelled or dismissed. Press Run now to work the queue again.</p>
+      )}
+      {history.length > 0 && (
+        <details className="ai-draft-history">
+          <summary>{history.length} earlier draft{history.length === 1 ? '' : 's'} — nothing here is waiting for you</summary>
+          <ul className="ai-drafts">
+            {history.map(renderDraft)}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

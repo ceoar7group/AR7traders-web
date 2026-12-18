@@ -1037,5 +1037,220 @@ say('\n-- AI Growth storage preflight names partial migrations before a run writ
   ok(permission.state === 'permission' && /service role/i.test(permission.ownerAction), 'a permission failure is not mislabelled as a missing migration');
 }
 
+
+// ---------------------------------------------------------------------------
+say('\n-- 2026-12-18: the SEO engine can actually write an article again --');
+{
+  // Owner report: the SEO workspace was a wall of "failed · no provider used"
+  // research briefs and NO article had ever been generated. Two causes, both
+  // pinned here: (1) every catalogue-derived idea reached the agent with no
+  // facts, and the engine (rightly) refuses to write from nothing, so it filed
+  // a brief for ever; (2) the growth agents called the bare Gemini client, so
+  // the single hard-coded model was the only model — production shows 29 of 39
+  // social drafts failing "Gemini returned HTTP 503" on it.
+  const { assembleIdeaFacts, destinationFacts } = await import('../api/_seo-facts.js');
+  const facts = destinationFacts('Kenya');
+  ok(!!facts && facts.text.length > 400 && /Mombasa/.test(facts.text),
+    `a market guide yields real, quotable facts (${facts?.text.length} chars, port named)`);
+  ok(/No duty percentage|quotes no duty percentage/.test(facts.text),
+    'and it says AR7 quotes no duty rate — the claim the article must never make up');
+  ok(facts.sources.every(s => s.url.startsWith('/destinations/') || s.url.startsWith('https://')),
+    'every fact carries the page it came from');
+
+  const db = fakeDb({ ...agentSeed({ seo: { enabled: true, max_runs_per_day: 9 } }), site_articles: [] });
+  const providerCalls = [];
+  const run = await runAgent(db, 'seo', {
+    actor: owner, env: { GEMINI_API_KEY: 'test-key' },
+    items: [{ query: 'Japan to Kenya car shipping documents', target: '/destinations/kenya', intent: 'buyer question', source: 'catalogue-derived idea', volume: null }],
+    fetch: async url => {
+      providerCalls.push(String(url));
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+        title: 'Documents your Kenyan clearing agent needs',
+        excerpt: 'The document pack that travels with a vehicle to Mombasa, and who handles each part of it.',
+        body: 'The Bill of Lading, the Japanese Export Certificate and the commercial invoice travel together. '.repeat(8)
+      }) }] } }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 300, totalTokenCount: 1200 } }) };
+    }
+  });
+  ok(run.drafts.length === 1 && run.drafts[0].kind === 'article',
+    `an idea with NO supplied facts now produces an article draft from the site's own published guide (${run.drafts[0]?.kind})`);
+  const meta = run.drafts[0].meta;
+  ok(/published destination guide \/destinations\/kenya/.test(String(meta.factsFrom)),
+    `and the draft records where the facts came from: ${meta.factsFrom}`);
+  ok(meta.sources.some(s => s.url === '/destinations/kenya'), 'the source list names the guide, not a URL nobody opened');
+  ok(meta.provider?.model && meta.provider.name === 'gemini', 'the provider and model are recorded on the draft');
+  ok(providerCalls.length === 1, 'exactly one provider call for one idea');
+
+  // A 503 on the primary model must no longer be fatal for an AGENT: the chain
+  // in api/_gemini.js is what made the SEO desk survive it; the agents now get
+  // the same plan B.
+  const fallbackDb = fakeDb({ ...agentSeed({ seo: { enabled: true } }), site_articles: [] });
+  const urls = [];
+  const fallbackRun = await runAgent(fallbackDb, 'seo', {
+    actor: owner, env: { GEMINI_API_KEY: 'test-key' },
+    items: [{ query: 'Japan to Kenya car shipping documents', target: '/destinations/kenya', intent: 'buyer question' }],
+    fetch: async url => {
+      urls.push(String(url));
+      if (String(url).includes('gemini-3.8-flash')) {
+        return { ok: false, status: 503, json: async () => ({ error: { status: 'UNAVAILABLE', message: 'The model is overloaded.' } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+        title: 'Documents your Kenyan clearing agent needs',
+        excerpt: 'The document pack that travels with a vehicle to Mombasa, and who handles each part of it.',
+        body: 'The Bill of Lading, the Japanese Export Certificate and the commercial invoice travel together. '.repeat(8)
+      }) }] } }] }) };
+    }
+  });
+  ok(urls.length === 2 && urls[0].includes('gemini-3.8-flash'),
+    `a 503 on the primary model moves to the next model instead of failing the run (${urls.length} calls)`);
+  ok(fallbackRun.drafts[0]?.kind === 'article' && fallbackRun.drafts[0].meta.provider?.fallbackUsed,
+    `and the draft records the fallback model that answered (${fallbackRun.drafts[0]?.meta?.provider?.model})`);
+
+  // A query the published guide ALREADY answers must not become a competing page.
+  const refreshDb = fakeDb({ ...agentSeed({ seo: { enabled: true } }) });
+  const refresh = await runAgent(refreshDb, 'seo', {
+    actor: owner, env: { GEMINI_API_KEY: 'test-key' },
+    items: [{ query: 'import used cars from Japan to Jamaica', target: '/destinations/jamaica', intent: 'import guide' }],
+    fetch: async () => { throw new Error('no provider call should be needed for a refresh brief'); }
+  });
+  ok(refresh.drafts.length === 1 && refresh.drafts[0].kind === 'brief',
+    'an import-guide idea whose page already exists files a refresh brief, not a duplicate article');
+  ok(/already publishes the answer/.test(refresh.drafts[0].body), 'and the brief says why it is not an article');
+  ok(/Mombasa|Kingston/.test(refresh.drafts[0].body), 'the refresh brief carries the real published facts');
+  ok(refresh.drafts[0].meta.reason && /refresh brief/.test(refresh.drafts[0].meta.reason),
+    `the card reason is stored, so the desk never has to invent one: ${refresh.drafts[0].meta.reason}`);
+}
+
+// ---------------------------------------------------------------------------
+say('\n-- 2026-12-18: a failed brief stops poisoning the queue and the desk --');
+{
+  // 50 briefs sat at `failed` in production. They counted as "this topic is
+  // already covered" (so the idea could never be worked again) and they were
+  // invisible to the backlog counter. A failed row produced nothing.
+  const db = fakeDb({ ...agentSeed({ seo: { enabled: true, max_runs_per_day: 9 } }),
+    ai_agent_drafts: [{
+      id: 'old-failed', agent: 'seo', kind: 'brief', status: 'failed',
+      title: 'Research brief — import used cars from Japan to Jamaica', target: '/destinations/jamaica',
+      created_at: '2026-12-05T17:08:07.000Z', meta: {}
+    }] });
+  const run = await runAgent(db, 'seo', {
+    actor: owner, env: { GEMINI_API_KEY: 'test-key' },
+    items: [{ query: 'import used cars from Japan to Jamaica', target: '/destinations/jamaica', intent: 'import guide' }],
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      title: 'What Jamaica-bound buyers ask first',
+      excerpt: 'A short, factual answer for buyers shipping a vehicle from Japan to Kingston.',
+      body: 'Kingston is the discharge port named for this route on the published guide. '.repeat(8)
+    }) }] } }] }) })
+  });
+  ok(run.drafts.length === 1 && run.drafts[0].kind === 'brief',
+    'a FAILED brief no longer blocks its topic — the idea is worked again');
+
+  // The same idea, worded as a buyer question, is a distinct piece of content:
+  const db2 = fakeDb({ ...agentSeed({ seo: { enabled: true, max_runs_per_day: 9 } }),
+    ai_agent_drafts: [{ id: 'old-failed-2', agent: 'seo', kind: 'brief', status: 'failed',
+      title: 'Research brief — Japan to Jamaica car shipping documents', target: '/destinations/jamaica', meta: {} }] });
+  const run2 = await runAgent(db2, 'seo', {
+    actor: owner, env: { GEMINI_API_KEY: 'test-key' },
+    items: [{ query: 'Japan to Jamaica car shipping documents', target: '/destinations/jamaica', intent: 'buyer question' }],
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      title: 'Documents your Jamaican clearing agent needs',
+      excerpt: 'The document pack that travels with a vehicle to Kingston, and who handles each part of it.',
+      body: 'The Bill of Lading, the Japanese Export Certificate and the commercial invoice travel together. '.repeat(8)
+    }) }] } }] }) })
+  });
+  ok(run2.drafts[0]?.kind === 'article', 'while the same page\'s buyer question can still produce an article');
+
+  // A failed draft holds no content — approving it must be refused, not turned
+  // into a page whose body is the failure note.
+  const failedDb = fakeDb({ ...agentSeed({ seo: { enabled: true } }), ai_agent_drafts: [{
+    id: 'failed-brief', agent: 'seo', kind: 'brief', status: 'failed', title: 'Research brief — X',
+    body: 'No draft was generated. Reason: provider-unavailable: Gemini returned HTTP 503.',
+    target: '/destinations/kenya', meta: { error: 'provider-unavailable: Gemini returned HTTP 503' }
+  }] });
+  const refused = await approveDraft(failedDb, 'failed-brief', owner, { approve: true }).then(() => null, e => e);
+  ok(refused && refused.status === 409 && /FAILED/.test(refused.message),
+    'approving a FAILED draft is refused with the reason it failed');
+  ok(failedDb.tables.ai_agent_drafts[0].status === 'failed', 'and the failed draft is left untouched');
+}
+
+// ---------------------------------------------------------------------------
+say('\n-- 2026-12-18: five waiting briefs pause research, not publishing work --');
+{
+  // The backlog rail is about research a person has to read. Production was
+  // blocked by exactly five factless briefs, and the engine filed nothing at
+  // all — not even an article it already had the facts for.
+  const backlog = Array.from({ length: 5 }, (_, i) => ({
+    id: `awaiting-${i}`, agent: 'seo', kind: 'brief', status: 'awaiting_review',
+    title: `Research brief — waiting ${i}`, target: `/destinations/waiting-${i}`, meta: {}
+  }));
+  const db = fakeDb({ ...agentSeed({ seo: { enabled: true } }), site_articles: [], ai_agent_drafts: backlog });
+  const run = await runAgent(db, 'seo', {
+    actor: owner, env: { GEMINI_API_KEY: 'test-key' },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      title: 'Documents your clearing agent needs',
+      excerpt: 'The document pack that travels with a vehicle, and who handles each part of it.',
+      body: 'The Bill of Lading, the Japanese Export Certificate and the commercial invoice travel together. '.repeat(8)
+    }) }] } }] }) })
+  });
+  ok(run.drafts.length > 0 && run.drafts.every(d => d.kind === 'article'),
+    `with a full research backlog the engine still produces article drafts (${run.drafts.length})`);
+  ok(run.run.steps.some(s => /dedupe:queue/.test(s.step) && /backlog|waiting for review/i.test(s.detail)),
+    'and it says that new research is paused while articles keep moving');
+  ok(db.tables.ai_agent_drafts.filter(d => d.kind === 'brief').length === 5,
+    'no sixth research brief was filed');
+}
+
+// ---------------------------------------------------------------------------
+say('\n-- 2026-12-18: a closed topic can be reopened, and reopening generates nothing --');
+{
+  const db = fakeDb({ ...agentSeed({ seo: { enabled: true, max_runs_per_day: 9 } }), ai_agent_drafts: [{
+    id: 'cancelled-brief', agent: 'seo', kind: 'brief', status: 'cancelled',
+    title: 'Research brief — import used cars from Japan to Kenya', target: '/destinations/kenya',
+    meta: {}, review_note: 'cancelled in AI Growth'
+  }] });
+  // While it is cancelled it still blocks its topic (a human decision is honoured).
+  const blocked = await runAgent(db, 'seo', { actor: owner, env: { GEMINI_API_KEY: 'k' },
+    items: [{ query: 'Japan to Kenya car shipping documents', target: '/destinations/kenya', intent: 'buyer question' }],
+    fetch: async () => { throw new Error('no provider call is expected while the topic is covered'); } });
+  ok(blocked.drafts.length === 0, 'a cancelled brief still keeps its topic off the queue');
+
+  const { reopenDraft } = await import('../api/_agents.js');
+  const reopened = await reopenDraft(db, 'cancelled-brief', owner, { note: 'revisited' });
+  ok(reopened.status === 'superseded', `reopening marks the draft superseded (${reopened.status})`);
+  ok(db.tables.ai_agent_drafts[0].review_note === 'revisited', 'and keeps who/why in the record');
+  const after = await runAgent(db, 'seo', { actor: owner, env: { GEMINI_API_KEY: 'k' },
+    items: [{ query: 'Japan to Kenya car shipping documents', target: '/destinations/kenya', intent: 'buyer question' }],
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      title: 'Documents your Kenyan clearing agent needs',
+      excerpt: 'The document pack that travels with a vehicle to Mombasa, and who handles each part of it.',
+      body: 'The Bill of Lading, the Japanese Export Certificate and the commercial invoice travel together. '.repeat(8)
+    }) }] } }] }) }) });
+  ok(after.drafts.length === 1 && after.drafts[0].kind === 'article',
+    'after reopening, the topic is worked again and produces an article');
+  const again = await reopenDraft(db, 'cancelled-brief', owner, {});
+  ok(again.status === 'superseded', 'reopening an already-reopened topic is a harmless no-op');
+  const open = db.tables.ai_agent_drafts.find(d => d.id === 'cancelled-brief');
+  open.status = 'approved';
+  const refused = await reopenDraft(db, 'cancelled-brief', owner, {}).then(() => null, e => e);
+  ok(refused && refused.status === 409, 'an approved draft is not "reopened" — it is already on the queue');
+}
+
+// ---------------------------------------------------------------------------
+say('\n-- 2026-12-18: the desk shows work first and history separately --');
+{
+  const db = fakeDb({ ...agentSeed({ seo: { enabled: true } }), ai_agent_drafts: [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `old-${i}`, agent: 'seo', kind: 'brief', status: 'failed', title: `Research brief — old ${i}`,
+      target: `/destinations/old-${i}`, created_at: `2026-12-0${i + 1}T10:00:00.000Z`, meta: {}
+    })),
+    { id: 'open-1', agent: 'seo', kind: 'brief', status: 'awaiting_review', title: 'Research brief — open',
+      target: '/destinations/kenya', created_at: '2026-11-01T10:00:00.000Z', meta: { reason: 'needs sources' } }
+  ] });
+  const overview = await growthOverview(db, { limit: 3 });
+  ok(overview.drafts.some(d => d.id === 'open-1'),
+    'a draft awaiting review is returned even when newer failures fill the history window');
+  ok(overview.drafts[0].id === 'open-1', 'and open work comes first');
+  ok(overview.counts.awaitingReview === 1, 'the awaiting-review count is the real count, not a slice of the window');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

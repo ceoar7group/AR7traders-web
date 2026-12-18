@@ -195,6 +195,119 @@ export async function geminiGenerate(prompt, {
   throw lastError || new GoogleGeminiError('Gemini request failed', { state: 'unknown', status: 502 });
 }
 
+// ---------------------------------------------------------------------------
+// The drafting chain — the fix for "the agents never produce anything"
+// ---------------------------------------------------------------------------
+// 2026-12-18 (owner screenshot: four research briefs reading
+// "failed · no provider used"). The chain below already existed, but only
+// inside _seo-content.js's generateWithGemini(), i.e. only for the SEO desk's
+// one-shot generator and Topic Scout. The GROWTH AGENTS called the bare
+// client, so for them the primary model was the ONLY model: production shows
+// 29 of 39 social drafts failing with "Gemini returned HTTP 503" on
+// gemini-3.8-flash between 2026-11-07 and 2026-12-17, and the SEO agent never
+// reached a provider at all. One transient model outage should never be
+// permanent.
+//
+// Rules, unchanged from the pinned behaviour the SEO desk already had:
+//   • ONE attempt per model — moving to the next model IS the retry, because
+//     re-asking an overloaded model three times is what blew the 60s function
+//     limit;
+//   • the whole chain must finish inside a 40s budget, and a model is not
+//     started with less than 6s left;
+//   • only states that can differ per model are retried on another model — a
+//     bad key or an exhausted daily quota fails identically everywhere;
+//   • when every static id is unavailable, ask ListModels which ids THIS key
+//     can call, and use the best text model it names.
+
+export const GEMINI_CHAIN_BUDGET_MS = 40000;
+export const GEMINI_PER_MODEL_TIMEOUT_MS = 18000;
+export const GEMINI_MIN_MODEL_WINDOW_MS = 6000;
+
+/** States where a DIFFERENT model can genuinely succeed. */
+export const GEMINI_FALLBACK_STATES = new Set([
+  'provider-unavailable', 'timeout', 'model-unavailable', 'rate-limited', 'empty-output', 'truncated'
+]);
+
+/**
+ * Generate with the model chain, discovery and a hard time budget.
+ *
+ * Same contract as geminiGenerate — returns { text, model, usage, finishReason }
+ * and throws GoogleGeminiError — plus `tried`, `fallbackUsed` and `discovered`
+ * so a caller can record which model actually answered.
+ */
+export async function geminiDraft(prompt, {
+  env = process.env,
+  fetch: fetchImpl = globalThis.fetch,
+  system = null,
+  json = false,
+  feature = 'seo',
+  model = null,
+  maxOutputTokens = GEMINI_MAX_OUTPUT_TOKENS,
+  now = Date.now,
+  budgetMs = GEMINI_CHAIN_BUDGET_MS,
+  perModelTimeoutMs = GEMINI_PER_MODEL_TIMEOUT_MS,
+  sleep: sleepImpl = sleep
+} = {}) {
+  const primary = model || geminiModelFor(feature, { env });
+  const chain = [...new Set([primary, ...GEMINI_FALLBACK_MODELS].filter(Boolean))];
+  const deadline = now() + Math.max(GEMINI_MIN_MODEL_WINDOW_MS, Number(budgetMs) || GEMINI_CHAIN_BUDGET_MS);
+  const tried = [];
+  let lastError = null;
+
+  const attempt = candidate => geminiGenerate(prompt, {
+    env, fetch: fetchImpl, system, json, feature, model: candidate, maxOutputTokens,
+    maxAttempts: 1, sleep: sleepImpl,
+    timeoutMs: Math.max(1000, Math.min(perModelTimeoutMs, deadline - now()))
+  });
+
+  for (const candidate of chain) {
+    const remaining = deadline - now();
+    if (remaining < GEMINI_MIN_MODEL_WINDOW_MS) break;
+    tried.push(candidate);
+    try {
+      const out = await attempt(candidate);
+      return { ...out, tried, fallbackUsed: candidate === chain[0] ? null : candidate, discovered: false };
+    } catch (e) {
+      lastError = e;
+      if (!GEMINI_FALLBACK_STATES.has(e?.state)) throw e;
+    }
+  }
+
+  // Plan C: ask the key what it can actually call.
+  let listed = null;
+  if (lastError?.state === 'model-unavailable') {
+    listed = await geminiListModels({ env, fetch: fetchImpl, timeoutMs: 6000 });
+    const discovered = listed.ok ? pickGeminiModel(listed.models, { exclude: tried }) : null;
+    if (discovered && deadline - now() >= GEMINI_MIN_MODEL_WINDOW_MS) {
+      tried.push(discovered);
+      try {
+        const out = await attempt(discovered);
+        return { ...out, tried, fallbackUsed: discovered, discovered: true };
+      } catch (e) {
+        if (!GEMINI_FALLBACK_STATES.has(e?.state)) throw e;
+        lastError = e;
+      }
+    }
+  }
+
+  if (lastError) {
+    lastError.message = `${lastError.message} Tried ${tried.length} model(s): ${tried.join(', ')}.`;
+    if (lastError.state === 'model-unavailable' && listed) {
+      const usable = listed.ok
+        ? listed.models.filter(m => m.methods.includes('generateContent')).map(m => m.id).slice(0, 10)
+        : [];
+      lastError.message += usable.length
+        ? ` Models this key CAN use: ${usable.join(', ')} — set SEO_GEMINI_MODEL in Vercel to one of them, or just retry (the desk picks from this list automatically).`
+        : listed.ok
+          ? ' The key lists NO text-generation models at all — create a fresh key in Google AI Studio (aistudio.google.com/apikey) and replace GEMINI_API_KEY in Vercel.'
+          : ` The model list could not be read either (${listed.detail || listed.state}) — the key or project itself is the problem, not the model id.`;
+    }
+    lastError.tried = tried;
+    throw lastError;
+  }
+  throw new GoogleGeminiError('No Gemini model could be tried; nothing was saved.', { state: 'provider-unavailable', status: 502 });
+}
+
 /** Parse a JSON object out of a model response, tolerating code fences. */
 export function parseJsonLoose(text) {
   const raw = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();

@@ -503,6 +503,14 @@ export function devApiMock() {
             if (d) d.status = 'cancelled';
             return reply(d || { error: 'Draft not found' });
           }
+          if (agentsAction === 'reopen') {
+            const d = draft(body.id);
+            if (d) d.status = 'superseded';
+            DEV_AI.counts = { ...DEV_AI.counts,
+              awaitingReview: DEV_AI.drafts.filter(x => x.status === 'awaiting_review').length,
+              approved: DEV_AI.drafts.filter(x => x.status === 'approved').length };
+            return reply(d || { error: 'Draft not found' });
+          }
           if (agentsAction === 'execute') {
             const d = draft(body.id);
             if (!d) return reply({ error: 'Draft not found' });

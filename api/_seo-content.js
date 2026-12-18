@@ -14,8 +14,7 @@
 //     malformed JSON). Nothing is saved unless the whole draft validates.
 import { DEST, destinationHref } from '../src/destinations.js';
 import {
-  geminiGenerate, geminiConfigured, geminiModelFor, geminiConnectionTest,
-  geminiListModels, pickGeminiModel,
+  geminiDraft, geminiConfigured, geminiModelFor, geminiConnectionTest,
   parseJsonLoose, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS
 } from './_gemini.js';
 
@@ -99,99 +98,23 @@ export function validateDraft(raw) {
   return draft;
 }
 
-// States where trying a DIFFERENT model can genuinely succeed: the primary
-// being overloaded (HTTP 503 → provider-unavailable), timing out, missing, or
-// per-model rate limits. A bad key or an exhausted daily quota fails the same
-// way on every model, so those are NOT retried on a fallback.
-// 2026-11-10: 'truncated' added — a thinking model that burned its whole
-// output budget on reasoning gets ONE more chance on the next model in the
-// chain instead of killing the Topic Scout run outright.
-const FALLBACK_STATES = new Set(['provider-unavailable', 'timeout', 'model-unavailable', 'rate-limited', 'empty-output', 'truncated']);
-
-// The WHOLE model chain must finish inside api/site-content.js's
-// maxDuration (60s), or Vercel kills the function and the operator sees a
-// bare 504 with no explanation — which is exactly what happened to a Topic
-// Scout run on 2026-11-07. Budget: ~40s for generation, leaving ~20s of
-// headroom for body parsing, validation and the response itself.
-const GENERATION_BUDGET_MS = 40000;
-// Per-model request timeout. One attempt per model: when a chain of fallback
-// models exists, moving to the NEXT model is the retry — re-asking an
-// overloaded model (3 × 30s) is how the budget got blown in the first place.
-const PER_MODEL_TIMEOUT_MS = 18000;
-// Don't start a model that can't realistically finish.
-const MIN_MODEL_WINDOW_MS = 6000;
-
 export async function generateWithGemini({ system, user, env, fetchImpl, feature = 'seo', model = null, now = Date.now }) {
-  // 2026-11-07: a Topic Scout run died with "Gemini returned HTTP 503" because
-  // only ONE model was ever tried. GEMINI_FALLBACK_MODELS existed but nothing
-  // used it. Now the primary is tried first, then each fallback model — same
-  // prompt, same validation — all inside one strict time budget (see above).
-  const chain = [...new Set([model || geminiModelFor(feature, { env }), ...GEMINI_FALLBACK_MODELS])];
-  const deadline = now() + GENERATION_BUDGET_MS;
-  let lastError = null;
-  const tried = [];
-  for (const candidate of chain) {
-    const remaining = deadline - now();
-    if (remaining < MIN_MODEL_WINDOW_MS) break; // out of budget — fail honestly, not with a 504
-    tried.push(candidate);
-    try {
-      const out = await geminiGenerate(user, {
-        env, fetch: fetchImpl, system, json: true, feature, model: candidate,
-        // 2026-11-10: Gemini 3.x thinking tokens count against this budget —
-        // 2400 (the shared default) truncated every Topic Scout article run.
-        // 16,384 leaves generous room for reasoning + a 600-word JSON draft.
-        maxOutputTokens: 16384,
-        maxAttempts: 1, timeoutMs: Math.min(PER_MODEL_TIMEOUT_MS, remaining)
-      });
-      return { raw: out.text, model: out.model, usage: out.usage, provider: 'gemini',
-        fallbackUsed: candidate !== chain[0] ? candidate : null };
-    } catch (e) {
-      lastError = e;
-      if (!FALLBACK_STATES.has(e?.state)) throw e;
-    }
-  }
-  // 2026-11-11 (owner report: "check whats wrong its not publishing"): every
-  // id in the static chain 404'd for a real key — ids that are valid on
-  // Google's pricing page are NOT guaranteed callable for every project. When
-  // the whole chain is "model-unavailable", ask ListModels what THIS key can
-  // actually use and try the best text model it names. If even that fails,
-  // the error names the models the key CAN use so the operator can fix the
-  // configuration in one step instead of guessing.
-  let listed = null;
-  if (lastError?.state === 'model-unavailable') {
-    listed = await geminiListModels({ env, fetch: fetchImpl, timeoutMs: 6000 });
-    const discovered = listed.ok ? pickGeminiModel(listed.models, { exclude: tried }) : null;
-    if (discovered && deadline - now() >= MIN_MODEL_WINDOW_MS) {
-      tried.push(discovered);
-      try {
-        const out = await geminiGenerate(user, {
-          env, fetch: fetchImpl, system, json: true, feature, model: discovered,
-          maxOutputTokens: 16384,
-          maxAttempts: 1, timeoutMs: Math.min(PER_MODEL_TIMEOUT_MS, deadline - now())
-        });
-        return { raw: out.text, model: out.model, usage: out.usage, provider: 'gemini',
-          fallbackUsed: discovered, discovered: true };
-      } catch (e) {
-        if (!FALLBACK_STATES.has(e?.state)) throw e;
-        lastError = e;
-      }
-    }
-  }
-  if (lastError) {
-    lastError.message = `${lastError.message} Tried ${tried.length} model(s): ${tried.join(', ')}.`;
-    if (lastError.state === 'model-unavailable' && listed) {
-      const usable = listed.ok
-        ? listed.models.filter(m => m.methods.includes('generateContent')).map(m => m.id).slice(0, 10)
-        : [];
-      lastError.message += usable.length
-        ? ` Models this key CAN use: ${usable.join(', ')} — set SEO_GEMINI_MODEL in Vercel to one of them, or just retry (the desk now picks from this list automatically).`
-        : listed.ok
-          ? ' The key lists NO text-generation models at all — create a fresh key in Google AI Studio (aistudio.google.com/apikey) and replace GEMINI_API_KEY in Vercel.'
-          : ` The model list could not be read either (${listed.detail || listed.state}) — the key or project itself is the problem, not the model id.`;
-    }
-    throw lastError;
-  }
-  throw Object.assign(new Error('No Gemini model available'), { status: 502, state: 'provider-unavailable' });
+  // 2026-12-18: the chain, the budget and the ListModels fallback moved into
+  // api/_gemini.js (geminiDraft) so the GROWTH AGENTS — which used to call the
+  // bare client and therefore had exactly one model — get the same resilience
+  // the SEO desk had. This wrapper keeps the draft-level contract: raw text,
+  // the model that actually answered, usage, and which model was a fallback.
+  const out = await geminiDraft(user, {
+    env, fetch: fetchImpl, system, json: true, feature, model, now,
+    // 2026-11-10: Gemini 3.x thinking tokens count against this budget — 2400
+    // (the shared default) truncated every Topic Scout article run. 16,384
+    // leaves room for reasoning plus a 600-word JSON draft.
+    maxOutputTokens: 16384
+  });
+  return {
+    raw: out.text, model: out.model, usage: out.usage, provider: 'gemini',
+    fallbackUsed: out.fallbackUsed || null, discovered: out.discovered === true, tried: out.tried || []
+  };
 }
 
 async function generateWithOpenAi({ system, user, env, fetchImpl }) {
