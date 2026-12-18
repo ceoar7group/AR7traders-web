@@ -186,39 +186,53 @@ say('\n1c) Thinking-token truncation no longer kills a Topic Scout run');
   // THINKING-sized budget, and a thinking model happily spends the whole
   // per-model window reasoning instead of writing — the exact request that
   // timed out on the desk. The editorial path now asks for a body-sized budget
-  // and disables thinking outright.
+  // and tells the model not to think.
   ok(bodies[0].generationConfig.maxOutputTokens === 8192,
     `editorial drafts request a body-sized output budget (got ${bodies[0].generationConfig.maxOutputTokens})`);
-  ok(bodies[0].generationConfig.thinkingConfig?.thinkingBudget === 0,
-    'and they tell the model NOT to think: reasoning was what timed the request out');
+  {
+    const tc = bodies[0].generationConfig.thinkingConfig || {};
+    ok(tc.thinkingLevel === 'low' || tc.thinkingBudget === 0,
+      'and they cap reasoning: no draft may spend its window thinking');
+  }
   ok(call === 2 && out.fallbackUsed,
     'a truncated model falls through to the next model instead of failing the whole run');
 
-  // A model that does not accept thinkingConfig answers 400. The client must
-  // drop the field and retry the SAME model at once — never fail the run — and
-  // must remember it so the next call does not repeat the 400.
+  // Gemini 2.5 speaks thinkingBudget, Gemini 3 speaks thinkingLevel, and this
+  // repo cannot know which one a given id accepts. Both are tried: a rejected
+  // field is a 400 that arrives in milliseconds, the client moves to the next
+  // variant, retries the SAME model at once and remembers the answer — the
+  // operator never sees the 400, and no call is ever left thinking by accident.
   resetThinkingSupport();
-  const seen = [];
-  let rejections = 0;
-  const healed = await generateWithGemini({
-    system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
-    fetchImpl: async (url, opts) => {
-      const body = JSON.parse(opts.body); seen.push(body);
-      if (body.generationConfig.thinkingConfig && rejections === 0) {
-        rejections++;
-        return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'thinkingConfig is not supported by this model' } }) };
-      }
-      return good();
+  const sent = [];
+  const rejectBudget = async (url, opts) => {
+    const body = JSON.parse(opts.body); sent.push(body.generationConfig.thinkingConfig);
+    if (body.generationConfig.thinkingConfig?.thinkingLevel) {
+      return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'unknown field thinkingLevel' } }) };
     }
-  });
-  ok(seen.length === 2 && seen[1].generationConfig.thinkingConfig === undefined,
-    'a 400 naming thinkingConfig is retried on the same model without the field');
+    return good();
+  };
+  const healed = await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' }, fetchImpl: rejectBudget });
+  ok(sent.length === 2 && sent[0].thinkingLevel === 'low' && sent[1].thinkingBudget === 0,
+    'a rejected thinkingLevel falls back to thinkingBudget on the same model, immediately');
   ok(healed && healed.model, 'and the draft still comes back — the operator never sees the 400');
-  const second = [];
+  const again = [];
   await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
-    fetchImpl: async (url, opts) => { second.push(JSON.parse(opts.body)); return good(); } });
-  ok(second[0].generationConfig.thinkingConfig === undefined,
-    'the next call remembers that model cannot take it, so it costs no extra round trip');
+    fetchImpl: async (url, opts) => { again.push(JSON.parse(opts.body).generationConfig.thinkingConfig); return good(); } });
+  ok(again[0] && again[0].thinkingBudget === 0,
+    'the next call remembers which field that model takes, so it costs no extra round trip');
+
+  // A model that accepts NEITHER must still draft, without the field at all.
+  resetThinkingSupport();
+  const none = [];
+  const healed2 = await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
+    fetchImpl: async (url, opts) => {
+      const cfg = JSON.parse(opts.body).generationConfig.thinkingConfig;
+      none.push(cfg || null);
+      if (cfg) return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'unknown field in thinkingConfig' } }) };
+      return good();
+    } });
+  ok(none.length === 3 && none[2] === null, 'a model that takes no thinkingConfig is sent none');
+  ok(healed2 && healed2.model, 'and it still drafts — a tuning field must never block the article');
   resetThinkingSupport();
 }
 

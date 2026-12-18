@@ -84,12 +84,33 @@ export const GEMINI_TIMEOUT_MS = 30000;
  */
 export const GEMINI_NO_THINKING = 0;
 
-/** Models whose API rejected thinkingConfig; never send it to them again. */
-const THINKING_UNSUPPORTED = new Set();
+/** What each model accepted for thinkingConfig, learned once per process.
+ *  value: 0 = thinkingBudget, 1 = thinkingLevel, -1 = the model takes neither. */
+const THINKING_SUPPORT = new Map();
 
 /** Test seam: forget what was learned about thinkingConfig support. */
 export function resetThinkingSupport() {
-  THINKING_UNSUPPORTED.clear();
+  THINKING_SUPPORT.clear();
+}
+
+/**
+ * The variants to try, best first.
+ *
+ * Gemini 2.5 speaks `thinkingConfig.thinkingBudget`; Gemini 3 replaced it with
+ * `thinkingConfig.thinkingLevel`, and which one a given id accepts is not
+ * something this repo can know for a model it has never called. Rather than
+ * pin a guess, both are tried and the answer is remembered. An unknown field is
+ * a 400 that arrives in milliseconds — cheap; a silently ignored field would be
+ * expensive, because the request then thinks for its whole window and times out.
+ */
+function thinkingVariants(budget, model) {
+  const wantsZero = !(budget > 0);
+  const level = wantsZero ? 'low' : 'high';
+  const byBudget = { thinkingBudget: budget };
+  const byLevel = { thinkingLevel: level };
+  // 3.x ids are assumed to speak thinkingLevel, older ids thinkingBudget.
+  const order = /^gemini-([3-9]|[1-9]\d)/i.test(String(model || '')) ? [byLevel, byBudget] : [byBudget, byLevel];
+  return [...order, null]; // null = send no thinkingConfig at all
 }
 
 /** Does this provider answer mean "I do not know that field"?
@@ -164,18 +185,26 @@ export async function geminiGenerate(prompt, {
 
   const configured = model || geminiModelFor(feature, { env });
   const budget = thinkingBudget == null ? null : Math.max(0, Number(thinkingBudget) || 0);
-  let sendThinking = budget != null && !THINKING_UNSUPPORTED.has(configured);
-  const buildBody = () => ({
-    contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
-    generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: Math.max(64, Math.min(GEMINI_MAX_OUTPUT_CEILING, Number(maxOutputTokens) || GEMINI_MAX_OUTPUT_TOKENS)),
-      ...(json ? { responseMimeType: 'application/json' } : {}),
-      ...(sendThinking ? { thinkingConfig: { thinkingBudget: budget } } : {})
-    },
-    // The free tier has no safety-filter override; the defaults are kept.
-    ...(system ? { systemInstruction: { parts: [{ text: String(system) }] } } : {})
-  });
+  const variants = budget == null ? [null] : thinkingVariants(budget, configured);
+  const learned = THINKING_SUPPORT.get(configured);
+  let variantIndex = learned === undefined ? 0
+    : learned === -1 ? variants.length - 1
+      : Math.max(0, variants.findIndex(v => v && Object.keys(v)[0] === learned));
+  const currentVariant = () => variants[Math.min(variantIndex, variants.length - 1)];
+  const buildBody = () => {
+    const cfg = currentVariant();
+    return {
+      contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: Math.max(64, Math.min(GEMINI_MAX_OUTPUT_CEILING, Number(maxOutputTokens) || GEMINI_MAX_OUTPUT_TOKENS)),
+        ...(json ? { responseMimeType: 'application/json' } : {}),
+        ...(cfg ? { thinkingConfig: cfg } : {})
+      },
+      // The free tier has no safety-filter override; the defaults are kept.
+      ...(system ? { systemInstruction: { parts: [{ text: String(system) }] } } : {})
+    };
+  };
   let body = buildBody();
 
   let lastError = null;
@@ -193,12 +222,14 @@ export async function geminiGenerate(prompt, {
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        // A model that does not accept thinkingConfig answers 400. Drop the
-        // field, remember it for this process and retry the SAME model at once —
-        // this must never cost the operator a failed run.
-        if (sendThinking && rejectsThinking(response.status, payload?.error?.message, payload?.error?.status)) {
-          sendThinking = false;
-          THINKING_UNSUPPORTED.add(configured);
+        // A model that does not accept this thinkingConfig answers 400. Move to
+        // the next variant, remember it for this process and retry the SAME
+        // model at once — this must never cost the operator a failed run.
+        if (variantIndex < variants.length - 1
+          && rejectsThinking(response.status, payload?.error?.message, payload?.error?.status)) {
+          variantIndex++;
+          const next = currentVariant();
+          THINKING_SUPPORT.set(configured, next ? Object.keys(next)[0] : -1);
           body = buildBody();
           attempt--; // this attempt did not count: it never reached the model
           continue;
