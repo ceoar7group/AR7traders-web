@@ -1169,3 +1169,63 @@ self-canonicalise — a redirect map built from trim names that no longer exist
 would be guesswork — but nothing links them any more, so they leave the crawl as
 the new internal linking is picked up. The crawler's own count line already said
 "unit/units" correctly; only the client-rendered pages were wrong.
+
+### 8.25 The China scraper's photographs moved behind JavaScript (2026-12-18)
+
+Owner, third report of the same symptom, with a screenshot of the China desk:
+every preview read **"1 of 1 photograph(s) kept"** — "the previous already
+imported cars have all the pics, but when I run the scraper for new imports it
+shows only 1 pic each car in preview".
+
+**What was actually on the page.** The source redesigned its product page: it is
+now Astra + WooCommerce + Elementor, and the gallery is drawn with JavaScript.
+Checked against the live pages rather than assumed:
+
+- `https://bymotorcar.com/product/gac-aion-ut-2026-120577/` has **no**
+  `.woocommerce-product-gallery` element at all — the wrapper the desk looked
+  for does not exist on the page.
+- The gallery wrapper it does have, `.bmc-gallery-thumbs-wrapper`, is **empty in
+  the served HTML**; the thumbnails are injected after load.
+- The page's own structured data declares **one** image, the featured one:
+  `"image":["…2026-GAC-Aion-UT-Exterior-1-2.webp"]`.
+- The source's public product data for the same car lists **six**:
+  `Exterior-1-2`, `Exterior-2-2`, `Exterior-3-2`, `Space-1-1`, `Space-2-1`,
+  `Space-3-1`.
+
+So §8.23's fix was correct but could not reach this page: there was no gallery
+block to widen from, and the address the page declares is a single photograph.
+The desk was telling the truth about what it could read — the truth had moved.
+
+**The fix, in three parts.**
+
+1. **A page that carries only its featured photograph is re-read from the
+   source's own product data** — the store API the page itself draws from
+   (`/wp-json/wc/store/v1/products?slug=…&_fields=id,images`), public, no key,
+   and not disallowed by the source's robots.txt. The addresses then go through
+   exactly the same rules as any other set: the watermark gate, derivative →
+   original resolution, de-duplication, the source's order. This costs one extra
+   request, and only for a thin page.
+2. **The gallery is found structurally when no wrapper class exists**
+   (`lhdGalleryRun`): the run of photographs shoulder-to-shoulder with the
+   featured image, stopped by a heading, a table, a form, a nav, a footer, prose
+   — or a related/upsell block opening between two photographs — and required to
+   stay inside one upload folder. It never widens on a guess: two distinct
+   photographs or there is no run at all.
+3. **The desk says what it saw instead of guessing.** Every preview now carries
+   `gallery_source` (`block`, `run`, `api`, `none`); when it is `none` the note
+   reads "no photo gallery could be read from the source page" rather than the
+   claim that started this — "the page shows one" — which was untrue twice.
+
+**Verification.** `scripts/lhd-source.test.mjs` grew eight assertions
+(325 passing): the live-shaped page with no gallery class yields its six
+photographs while the header carousel and a related car in the same upload
+folder stay out; a page that really shows one keeps one; a page that declares a
+gallery block still uses it; the scraper tops a thin page up from the product
+data, keeps the source's order, never calls the product data for a page that
+already has its photographs, and fails closed when robots.txt disallows the path.
+Full suite green, build green (71 pages).
+
+**What the owner will see.** New crawls bring six photographs per car. Previews
+already sitting in the desk were produced by the old read and keep their one
+photograph; running the crawl again (with "Refresh cars already in the desk"
+ticked, to re-read cars already imported) replaces them.

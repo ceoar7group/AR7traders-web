@@ -47,7 +47,12 @@ export const LHD_SOURCES = {
     // should have option to search and scrap cars via mentioning the car's
     // name". This is the source's own product search — the same index its
     // catalogue uses, so a name that is on the site is found there.
-    searchPath: q => `/?s=${encodeURIComponent(q)}&post_type=product`
+    searchPath: q => `/?s=${encodeURIComponent(q)}&post_type=product`,
+    // 2026-12-18: the theme now draws the photographs of a car with JavaScript —
+    // the product page itself carries the featured image and nothing else — so
+    // the page's own photograph list is read from the store API the page draws
+    // from (public, no key, allowed by the source's robots.txt).
+    galleryApi: slug => `https://bymotorcar.com/wp-json/wc/store/v1/products?slug=${encodeURIComponent(slug)}&_fields=id,images`
   },
   madeinchina: {
     key: 'madeinchina',
@@ -62,6 +67,36 @@ export const LHD_SOURCES = {
     searchPath: q => `/products-search/hot-china-products/${encodeURIComponent(q.replace(/\s+/g, '_'))}.html`
   }
 };
+
+/** The source's own product-data address for a product page (null when none). */
+export function lhdGalleryApiUrl(sourceKey, productUrl) {
+  const s = LHD_SOURCES[normalizeLhdSource(sourceKey)];
+  const slug = lhdProductSlug(productUrl);
+  if (!s || !slug || typeof s.galleryApi !== 'function') return null;
+  try { return s.galleryApi(slug) || null; } catch { return null; }
+}
+
+/**
+ * The photograph addresses in the source's product-data answer.
+ *
+ * Deliberately dumb: it reads the addresses the source lists for the product,
+ * in the source's order, and nothing else. The watermark rule, the derivative
+ * resolution and the de-duplication all happen afterwards, exactly as they do
+ * for a gallery read out of the page.
+ */
+export function lhdApiGalleryPhotos(text) {
+  let data = null;
+  try { data = JSON.parse(String(text || '')); } catch { return []; }
+  const products = Array.isArray(data) ? data : (Array.isArray(data?.products) ? data.products : []);
+  const out = [];
+  for (const product of products) {
+    for (const image of Array.isArray(product?.images) ? product.images : []) {
+      const src = typeof image === 'string' ? image : (image && (image.src || image.url));
+      if (typeof src === 'string' && /^https?:\/\//i.test(src)) out.push(src);
+    }
+  }
+  return out;
+}
 
 export const DEFAULT_LHD_SOURCE = 'bymotorcar';
 
@@ -302,6 +337,26 @@ function classTags(source) {
   return source.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bclass\s*=\s*["']([^"']*)["'][^>]*>/gi);
 }
 
+const PHOTO_ATTR = [
+  /data-large_image=["']([^"']+)["']/i,
+  /data-original=["']([^"']+)["']/i,
+  /data-zoom-image=["']([^"']+)["']/i,
+  /data-src=["']([^"']+)["']/i,
+  /data-lazy-src=["']([^"']+)["']/i,
+  /srcset=["']([^"']+)["']/i,
+  /\bsrc=["']([^"']+)["']/i
+];
+
+/** The photograph address an <img> tag points at ('' when it points at none). */
+function imgTagPhoto(tag) {
+  for (const re of PHOTO_ATTR) {
+    const m = String(tag || '').match(re);
+    const raw = m ? String(m[1]).split(/[\s,]+/)[0] : '';
+    if (raw) return raw;
+  }
+  return '';
+}
+
 /**
  * The inner HTML of the product's gallery block, or '' when the page has none.
  *
@@ -319,6 +374,112 @@ export function lhdGalleryRegion(html) {
     if (end > start) return source.slice(start, end - (`</${tag}>`).length);
   }
   return '';
+}
+
+// 2026-12-18 (owner, third report of the same fault — "why i am still seeing 1
+// pic preview … the previous already imported cars have all the pics"): the
+// gallery was read by CLASS NAME, and bymotorcar's current theme has no wrapper
+// class in that list at all. The product page still shows the car's six
+// photographs side by side; the parser simply never looked at them, found the
+// single featured image the page declares, and honestly reported "the page shows
+// one" — the one thing that was untrue.
+//
+// So the gallery is found structurally when no wrapper is: the run of
+// photograph addresses around the product's own featured image. A run stops at
+// a heading, a table, a form, a nav, a footer, or a paragraph of prose — which
+// is what separates a gallery strip from the header carousel above it and the
+// "you may also like" rail below it — and it must stay inside one upload
+// folder, because that folder is the batch this car was uploaded with. Two
+// distinct photographs or more, or there is no run: a genuinely single-photo
+// page keeps its single photo.
+const RUN_BOUNDARY = /<h[1-6]\b|<table\b|<form\b|<footer\b|<nav\b|<aside\b/i;
+const RUN_MAX_TEXT = 200;
+const RUN_MAX_PHOTOS = 16;
+
+/** The words of a photograph's file name, numbers dropped (`…-Aion-UT-1.jpg`). */
+function nameWords(src) {
+  return photoBasename(src)
+    .replace(/\.[a-z0-9]+$/i, '')
+    .split(/[-_ ]+/)
+    .map(w => w.toLowerCase())
+    .filter(w => w.length >= 3 && !/^\d+$/.test(w));
+}
+
+/** The upload folder an address lives in (`…/uploads/2026/05/`), or ''. */
+function photoFolder(src) {
+  try {
+    const path = new URL(String(src || ''), 'https://example.invalid/').pathname;
+    return path.slice(0, path.lastIndexOf('/') + 1);
+  } catch { return ''; }
+}
+
+/**
+ * The product's own photograph run: the <img>/gallery-anchor addresses that sit
+ * shoulder to shoulder with its featured image, as a slice of the page.
+ *
+ * Returns '' when the featured image is not on the page, when nothing sits
+ * beside it, or when only one distinct photograph is in reach.
+ */
+export function lhdGalleryRun(html, { anchor = '', baseUrl = '' } = {}) {
+  const source = String(html || '');
+  const base = baseUrl || 'https://example.invalid/';
+  const resolve = raw => {
+    try { return new URL(String(raw || ''), base).toString(); } catch { return ''; }
+  };
+  const refs = [];
+  const scan = /<img\b[^>]*>|<a\b[^>]*\bhref=["']([^"']+\.(?:jpe?g|png|webp|avif))["'][^>]*>/gi;
+  let m;
+  while ((m = scan.exec(source))) {
+    const url = resolve(m[1] || imgTagPhoto(m[0]));
+    if (!url) continue;
+    refs.push({
+      start: m.index,
+      end: m.index + m[0].length,
+      url,
+      photo: photoBasename(lhdPhotoOriginal(url)),
+      folder: photoFolder(url)
+    });
+  }
+  const anchorPhoto = photoBasename(lhdPhotoOriginal(anchor));
+  // The featured image leads. When the page does not show it as an <img> (a
+  // theme that sets a banner as the share image), the product's own slug is the
+  // next anchor: `gac-aion-ut-2026-120577` and `…-GAC-Aion-UT-Exterior-1-2.webp`
+  // share "gac" and "aion", and no other car's upload does.
+  const slugWords = nameWords(`https://x/${lhdProductSlug(baseUrl)}`);
+  let seed = anchorPhoto ? refs.findIndex(r => r.photo === anchorPhoto) : -1;
+  if (seed < 0 && slugWords.length) {
+    seed = refs.findIndex(r => nameWords(r.url).some(w => slugWords.includes(w)));
+  }
+  if (seed < 0) return '';
+  const sameFolder = (a, b) => !a.folder || !b.folder || a.folder === b.folder;
+  const adjacent = (before, after) => {
+    const between = source.slice(refs[before].end, refs[after].start);
+    if (RUN_BOUNDARY.test(between)) return false;
+    // A related / upsell / "you may also like" block opening between two
+    // photographs means the second one belongs to another car, however close it
+    // sits and whatever folder it was uploaded to.
+    for (const tag of classTags(between)) if (RELATED_BLOCK.test(tag[2])) return false;
+    // Prose between two photographs means they belong to different things: a
+    // gallery strip separates its thumbnails with links, not sentences.
+    const text = between.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length <= RUN_MAX_TEXT;
+  };
+  // Going forward, the strip is what follows the featured image: same upload
+  // folder, nothing but links and a few characters between thumbnails.
+  let lo = seed;
+  let hi = seed;
+  while (hi + 1 < refs.length && hi - lo + 1 < RUN_MAX_PHOTOS && adjacent(hi, hi + 1) && sameFolder(refs[lo], refs[hi + 1])) hi++;
+  // Going back, the header carousel of OTHER cars sits just above the product
+  // area, so a photograph is only taken from before the featured image when it
+  // is recognisably the same car — it shares a word of its name ("…-Aion-UT-").
+  const anchorWords = nameWords(anchor);
+  const sameCar = ref => !anchorWords.length || nameWords(ref.url).some(w => anchorWords.includes(w));
+  while (lo > 0 && hi - lo + 1 < RUN_MAX_PHOTOS && adjacent(lo - 1, lo) && sameFolder(refs[lo - 1], refs[hi]) && sameCar(refs[lo - 1])) lo--;
+  const distinct = new Set(refs.slice(lo, hi + 1).map(r => r.photo)).size;
+  if (distinct < 2) return '';
+  // The run is handed to the caller as a page slice, so it gets the same
+  // related-rail strip the whole-page fallback gets.
+  return stripRelatedBlocks(source.slice(refs[lo].start, refs[hi].end));
 }
 
 /**
@@ -868,20 +1029,17 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
   // this car's photographs (2026-12-13, owner: "3-4 unnecessary images of other
   // cars are always there"). With no gallery wrapper the sweep reads the page
   // minus those rails; the declared set still wins in pickLhdGallery().
-  const region = lhdGalleryRegion(source);
+  const galleryBlock = lhdGalleryRegion(source);
+  // No wrapper class anywhere on the page (bymotorcar's current theme): read the
+  // run of photographs that sits beside the featured image instead of giving up
+  // on the gallery (2026-12-18, see lhdGalleryRun).
+  const galleryRun = galleryBlock ? '' : lhdGalleryRun(source, { anchor: ogImage || declared[0] || '', baseUrl: url });
+  const region = galleryBlock || galleryRun;
   const swept = region || stripRelatedBlocks(source);
   const urls = [];
   if (ogImage) { try { urls.push(new URL(ogImage, url || 'https://example.invalid/').toString()); } catch { /* skip */ } }
   for (const tag of swept.match(/<img\b[^>]*>/gi) || []) {
-    const attr = tag.match(/data-large_image=["']([^"']+)["']/i)
-      || tag.match(/data-original=["']([^"']+)["']/i)
-      || tag.match(/data-zoom-image=["']([^"']+)["']/i)
-      || tag.match(/data-src=["']([^"']+)["']/i)
-      || tag.match(/data-lazy-src=["']([^"']+)["']/i)
-      || tag.match(/srcset=["']([^"']+)["']/i)
-      || tag.match(/\bsrc=["']([^"']+)["']/i);
-    if (!attr) continue;
-    const raw = String(attr[1]).split(/[\s,]+/)[0];
+    const raw = imgTagPhoto(tag);
     if (!raw) continue;
     try { urls.push(new URL(raw, url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
@@ -918,6 +1076,10 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
     transmission: facts.transmission,
     engine: facts.engine,
     images: photoSet,
+    // Where the gallery came from: the page's own gallery block, the run of
+    // photographs beside the featured image, or nowhere (so the desk can say
+    // "no gallery could be read" instead of claiming the page shows one).
+    gallery_source: galleryBlock ? 'block' : (galleryRun ? 'run' : 'none'),
     photos_rejected: rejectedPhotos.length,
     // What was left out and why, so the desk can say "the site logo" instead of
     // "watermarked" when that is what it was.

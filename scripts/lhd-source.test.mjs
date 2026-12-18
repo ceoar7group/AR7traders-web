@@ -423,6 +423,71 @@ ok(String(run.note).includes('nothing was written'), 'the run is preview-only an
 ok(urls.filter(u => u.endsWith('/robots.txt')).length === 1, 'robots.txt is read once per host');
 ok(urls.filter(u => u.includes('/product-tag/')).length === 1, 'one listing page fetched');
 
+// ---- the page that carries only its featured photograph -------------------
+// 2026-12-18 (owner, with a screenshot of the China desk): the source's theme
+// now draws a car's photographs with JavaScript. The served product page holds
+// the featured image and nothing else, so every preview came back "1 of 1
+// photograph(s) kept" while the site itself showed six. A thin page is re-read
+// from the source's own product data — the same store API the page draws from.
+const apiTopUpCars = [{ slug: 'gac-aion-ut-2026-120577', title: '2026 AION UT', year: 2026, km: 0, fuel: 'EV', body: 'Hatchback', price: 9500 }];
+const base = 'https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT';
+const storeImages = ['Exterior-1-2', 'Exterior-2-2', 'Exterior-3-2', 'Space-1-1', 'Space-2-1', 'Space-3-1'].map(n => `${base}-${n}.webp`);
+const apiCalls = [];
+const apiTopUpFetch = async url => {
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
+  if (u.includes('/product-tag/lhd-left-hand-drive/')) return { ok: true, status: 200, text: async () => listingHtml(apiTopUpCars), headers: {} };
+  if (u.includes('/wp-json/wc/store/v1/products')) {
+    apiCalls.push(u);
+    return { ok: true, status: 200, text: async () => JSON.stringify([{ id: 30858, images: storeImages.map(src => ({ src })) }]), headers: {} };
+  }
+  if (u.includes('/product/gac-aion-ut-2026-120577/')) {
+    return {
+      ok: true, status: 200, headers: {}, text: async () => `<html><head>
+<meta property="og:image" content="${base}-Exterior-1-2.webp">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"2026 AION UT","image":["${base}-Exterior-1-2.webp"]}</script>
+</head><body><h1>2026 AION UT</h1>
+<div class="bmc-gallery-thumbs-wrapper">
+
+</div>
+<div>Year 2026 · Mileage 0 km · Fuel / Body EV | Hatchback · Steering LHD</div>
+<div class="price"><bdi>$9,500</bdi></div></body></html>`
+    };
+  }
+  return { ok: false, status: 404, text: async () => '', headers: {} };
+};
+const apiTopUpRun = await runLhdScraper(memDb(), {
+  source: 'bymotorcar', pages: 1, limit: 4, sort: 'price_asc', fetch: apiTopUpFetch,
+  sleep: async () => {}, budgetMs: 20000
+});
+eq(apiTopUpRun.previews.length, 1, 'the thin page still becomes a preview');
+eq(apiTopUpRun.previews[0]?.images?.length, 6,
+  `the six photographs the source lists for the car are kept (${apiTopUpRun.previews[0]?.images?.length})`);
+eq(apiTopUpRun.previews[0]?.gallery_source, 'api', 'the desk is told the photographs came from the source’s product data');
+eq(apiCalls.length, 1, 'the product data is read once, for the one thin page');
+ok(apiTopUpRun.previews[0]?.images?.[1]?.endsWith('2026-GAC-Aion-UT-Exterior-2-2.webp'),
+  'and in the source’s own order');
+
+// A page that already carries its gallery costs no extra request.
+ok(!urls.some(u => u.includes('/wp-json/')),
+  'a page with photographs of its own is never re-read from the product data');
+
+// Fail closed: a source whose robots.txt keeps the desk out of that path still
+// gets no gallery rather than a crawl it was told not to make.
+const apiStrictCalls = [];
+const apiStrictFetch = async url => {
+  const u = String(url);
+  if (u.endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nDisallow: /wp-json/', headers: {} };
+  if (u.includes('/wp-json/')) { apiStrictCalls.push(u); return { ok: false, status: 403, text: async () => '', headers: {} }; }
+  return apiTopUpFetch(url);
+};
+const apiStrictRun = await runLhdScraper(memDb(), {
+  source: 'bymotorcar', pages: 1, limit: 4, sort: 'price_asc', fetch: apiStrictFetch,
+  sleep: async () => {}, budgetMs: 20000
+});
+eq(apiStrictRun.previews[0]?.images?.length, 1, 'with the product data disallowed the car keeps the one photograph it declares');
+eq(apiStrictCalls.length, 0, 'and the disallowed address is never fetched');
+
 // Time budget: nothing hangs, and the run says it was cut short.
 const slowFetch = async (url) => {
   if (String(url).endsWith('/robots.txt')) return { ok: true, status: 200, text: async () => 'User-agent: *\nAllow: /', headers: {} };
@@ -1077,6 +1142,74 @@ deep(pickLhdGallery(
 ), ['https://b.com/wp-content/uploads/2026/12/byd-seal-2025-rear.webp',
     'https://b.com/wp-content/uploads/2026/12/byd-seal-2025-front.webp'],
   'the declared photographs lead, the scoped ones follow, the other car never appears');
+
+// ---------------------------------------------------------------- the page with no gallery class
+//
+// 2026-12-18, owner's third report of the same fault ("why i am still seeing 1
+// pic preview … the previous already imported cars have all the pics"): the
+// gallery was read by CLASS NAME only, and the source's current theme has no
+// wrapper class in that list at all. The page still shows the car's six
+// photographs side by side; the parser found only the featured image the page
+// declares. This fixture is that page's structure — main photo, six thumbnails,
+// a header carousel of another car above, a "you may also like" rail below, no
+// gallery class anywhere — and it must yield the six.
+const runShapedPage = `<html><head>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-1-2.webp">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"2026 AION UT","image":["https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-1-2.webp"]}</script>
+</head><body>
+<header class="site-header"><div class="hero-carousel">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/04/2026-Chery-Tiggo-9-header.webp" alt="another car">
+</div></header>
+<main class="bmc-product">
+  <div class="bmc-gallery-strip">
+    <img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-1-2.webp" alt="front">
+    <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-1-2.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-1-2-150x150.webp"></a>
+    <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-2-2.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-2-2-150x150.webp"></a>
+    <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-3-2.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-3-2-150x150.webp"></a>
+    <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-1-1.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-1-1-150x150.webp"></a>
+    <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-2-1.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-2-1-150x150.webp"></a>
+    <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-3-1.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-3-1-150x150.webp"></a>
+  </div>
+  <h1 class="product_title">2026 AION UT</h1>
+  <div class="bmc-meta">Cond. / Mileage New | 0 KM Model Year 2026 Steering LHD Seats 5 Fuel Type EV</div>
+</main>
+<section class="related-products">
+  <h2>You may also like</h2>
+  <a href="https://bymotorcar.com/wp-content/uploads/2026/05/2025-BYD-Dolphin-Exterior-1.webp"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2025-BYD-Dolphin-Exterior-1-300x300.webp"></a>
+</section>
+<footer><img src="https://bymotorcar.com/wp-content/uploads/2026/05/site-logo.png"></footer>
+</body></html>`;
+
+const runShaped = parseLhdProduct(runShapedPage, { url: 'https://bymotorcar.com/product/gac-aion-ut-2026-120577/', sourceKey: 'bymotorcar' });
+eq(runShaped.images.length, 6,
+  `no gallery class on the page: the six photographs beside the featured image are kept (${runShaped.images.length})`);
+eq(runShaped.gallery_source, 'run', 'the desk is told the gallery came from the photograph run');
+ok(runShaped.images.includes('https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Exterior-2-2.webp')
+  && runShaped.images.includes('https://bymotorcar.com/wp-content/uploads/2026/05/2026-GAC-Aion-UT-Space-3-1.webp'),
+  'the originals are taken, not the 150×150 derivatives');
+ok(!runShaped.images.some(u => /Chery-Tiggo-9-header/i.test(u)),
+  'the header carousel of another car does not join the gallery');
+ok(!runShaped.images.some(u => /BYD-Dolphin/i.test(u)),
+  'a related car in the very same upload folder does not join either');
+
+const singlePhotoNoClassPage = `<html><head>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/05/2026-AION-RT-Exterior-1.webp">
+</head><body><h1>2026 AION RT</h1>
+<div class="bmc-gallery-strip"><img src="https://bymotorcar.com/wp-content/uploads/2026/05/2026-AION-RT-Exterior-1.webp"></div>
+</body></html>`;
+const singlePhotoNoClass = parseLhdProduct(singlePhotoNoClassPage, { url: 'https://bymotorcar.com/product/aion-rt-2026-087029/', sourceKey: 'bymotorcar' });
+eq(singlePhotoNoClass.images.length, 1, 'a page that really shows one photograph still keeps one');
+eq(singlePhotoNoClass.gallery_source, 'none', 'and the desk is told no gallery run was found');
+
+const blockPage = `<html><head>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/05/seal-1.webp">
+</head><body><h1>BYD Seal</h1>
+<div class="woocommerce-product-gallery">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/05/seal-1.webp">
+  <img src="https://bymotorcar.com/wp-content/uploads/2026/05/seal-2.webp">
+</div></body></html>`;
+eq(parseLhdProduct(blockPage, { url: 'https://bymotorcar.com/product/byd-seal/', sourceKey: 'bymotorcar' }).gallery_source, 'block',
+  'a page that does declare a gallery block still uses the block');
 
 console.log(`\nlhd: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
