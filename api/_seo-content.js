@@ -109,7 +109,19 @@ export async function generateWithGemini({ system, user, env, fetchImpl, feature
     // 2026-11-10: Gemini 3.x thinking tokens count against this budget — 2400
     // (the shared default) truncated every Topic Scout article run. 16,384
     // leaves room for reasoning plus a 600-word JSON draft.
-    maxOutputTokens: 16384
+    maxOutputTokens: 16384,
+    // 2026-11-25 (owner: "Approve & publish" answered "the AI was busy"):
+    // this is the ONLY interactive drafting path, and a 3.x thinking model
+    // legitimately spends 20–30s reasoning before it writes a word. The shared
+    // 18s per-model window cut those requests off as timeouts, which the desk
+    // then reported as "busy". A 35s window per model inside a 55s chain budget
+    // gives the first model room to finish, still tries ONE alternative, and
+    // keeps the whole request inside the 60s execution limit Vercel has killed
+    // this function at before (see scripts/growth-fixes.test.mjs). The cron
+    // agents keep the tight shared defaults: a nightly run must not spend a
+    // minute per item.
+    perModelTimeoutMs: 35000,
+    budgetMs: 55000
   });
   return {
     raw: out.text, model: out.model, usage: out.usage, provider: 'gemini',

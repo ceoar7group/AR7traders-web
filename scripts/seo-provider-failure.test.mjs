@@ -1,0 +1,136 @@
+// The desk's provider-failure vocabulary (npm run test:seo-provider-failure).
+//
+// 2026-11-25 owner screenshot: pressing "Approve & publish" answered
+//   "Google's AI was busy for a moment (it happens at peak times). Nothing was
+//    saved or published. Just press 'Approve & publish' again…"
+// which is exactly the failure mode the house rules forbid: the real reason was
+// thrown away, and the retrying was handed to the operator.
+//
+// These assertions pin the three properties that replaced it:
+//   1. the provider's own words and the server's state always survive;
+//   2. transient failures are retried automatically — deterministic ones are not;
+//   3. every message says nothing was saved or published, because that is true.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  describeProviderFailure, withProviderRetry, TRANSIENT_PROVIDER_STATES, ACTION_REQUIRED_STATES
+} from '../src/seo-provider-failure.js';
+
+let pass = 0, fail = 0;
+const ok = (cond, label) => {
+  if (cond) { pass++; console.log('  ✓ ' + label); }
+  else { fail++; console.error('  ✗ ' + label); }
+};
+
+const err = (message, extra = {}) => Object.assign(new Error(message), extra);
+
+console.log('\n-- describeProviderFailure: the reason is the product --');
+{
+  const e = err('Gemini returned HTTP 503; nothing was saved. Tried 4 model(s): gemini-3.8-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-2.5-flash.',
+    { state: 'provider-unavailable', ownerAction: 'Google’s API was unreachable or returned a server error. Nothing was saved; retry later.' });
+  const d = describeProviderFailure(e, { attemptsTried: 3 });
+  ok(d.retryable === true, 'a 503 on every model is retryable');
+  ok(d.state === 'provider-unavailable', 'the state is carried through, not flattened');
+  ok(d.text.includes('Tried 4 model(s)'), 'the provider’s own words survive');
+  ok(d.text.includes('gemini-3.5-flash-lite'), 'the models actually tried are named');
+  ok(d.text.includes('retried automatically 3 times'), 'the operator is told the desk already retried');
+  ok(d.text.includes('Nothing was saved or published.'), 'and that nothing was written');
+  ok(d.needsOwner === false, 'a transient outage is not the operator’s fault to fix');
+  ok(/^The AI provider/.test(d.headline) || /server error/.test(d.headline), 'the headline names the failure, not "busy"');
+}
+
+console.log('\n-- deterministic failures are never dressed up as "busy" --');
+{
+  const quota = describeProviderFailure(err('The Gemini free-tier quota for today is exhausted; nothing was saved.',
+    { state: 'quota-exhausted', ownerAction: 'Try again after the quota resets (midnight Pacific).' }));
+  ok(quota.retryable === false, 'a spent daily quota is not retryable');
+  ok(quota.needsOwner === true, 'and it IS the operator’s to act on');
+  ok(/quota/i.test(quota.headline) && quota.text.includes('midnight Pacific'), 'it says quota, and when it resets');
+  ok(!/peak times/i.test(quota.text), 'it never claims "peak times"');
+
+  const key = describeProviderFailure(err('Gemini rejected the API key; nothing was saved.', { state: 'invalid-key' }));
+  ok(key.retryable === false && key.needsOwner === true, 'a rejected key is not retried');
+  ok(/rejected the API key/.test(key.headline), 'and is named for what it is');
+
+  const model = describeProviderFailure(err('Gemini has no usable model at that id (gemini-3.8-flash).', { state: 'model-unavailable' }));
+  ok(model.retryable === false, 'an unknown model id is not retried');
+
+  const truncated = describeProviderFailure(err('Gemini stopped because the output limit was reached.', { state: 'truncated' }));
+  ok(truncated.retryable === false, 'a truncated draft is not retried (it would truncate again)');
+  ok(/output limit/.test(truncated.headline), 'and the headline says so');
+
+  const rate = describeProviderFailure(err('Gemini rate-limited this request; nothing was saved.', { state: 'rate-limited' }));
+  ok(rate.retryable === true, 'a per-minute rate limit IS retryable');
+  ok(/rate-limited/.test(rate.headline), 'named as a rate limit');
+  ok(rate.text.includes('free tier'), 'with the real cause: the shared free tier');
+  ok(!/peak times/i.test(rate.text), 'not as vague "peak times"');
+}
+
+console.log('\n-- an old deployment that sends no state is still understood --');
+{
+  const legacy = describeProviderFailure(err('AI provider returned HTTP 504; no draft was saved.'));
+  ok(legacy.retryable === true, 'a bare 504 is treated as transient');
+  ok(legacy.state === null, 'and no state is invented');
+  const plain = describeProviderFailure(err('The generated draft failed validation: title too long.'));
+  ok(plain.retryable === false, 'a validation failure is not transient');
+  ok(plain.text.includes('title too long'), 'and its reason is not hidden');
+  const empty = describeProviderFailure(null);
+  ok(empty.text.endsWith('Nothing was saved or published.'), 'even an empty error still tells the truth about the write');
+}
+
+console.log('\n-- withProviderRetry: the desk does the waiting, not the owner --');
+{
+  const slept = [];
+  let calls = 0;
+  const flaky = await withProviderRetry(async () => {
+    calls++;
+    if (calls < 3) throw err('Gemini returned HTTP 503; nothing was saved.', { state: 'provider-unavailable' });
+    return { title: 'ok' };
+  }, { attempts: 3, delays: [10, 20], sleep: async ms => slept.push(ms) });
+  ok(flaky.ok === true && flaky.value.title === 'ok', 'two transient failures then success returns the draft');
+  ok(calls === 3, 'it called the provider exactly three times');
+  ok(slept.join(',') === '10,20', 'and waited between attempts, in order');
+
+  const retried = [];
+  const dead = await withProviderRetry(async () => {
+    throw err('Gemini returned HTTP 502; nothing was saved.', { state: 'provider-unavailable' });
+  }, { attempts: 3, delays: [1], sleep: async () => {}, onRetry: (n, total) => retried.push(`${n}/${total}`) });
+  ok(dead.ok === false && dead.attempts === 3, 'a real outage gives up after the third attempt');
+  ok(retried.join(',') === '2/3,3/3', 'the desk is told each retry so it can say so on the card');
+
+  let quotaCalls = 0;
+  const quota = await withProviderRetry(async () => {
+    quotaCalls++;
+    throw err('quota exhausted', { state: 'quota-exhausted' });
+  }, { attempts: 3, sleep: async () => {} });
+  ok(quota.ok === false && quotaCalls === 1, 'a spent quota is tried ONCE — retrying it is a lie');
+  ok(quota.failure.needsOwner === true, 'and is reported as the operator’s to fix');
+
+  let conflictCalls = 0;
+  const conflict = await withProviderRetry(async () => {
+    conflictCalls++;
+    throw err('Not saved: this is the same article as “Used Nissan Note…” — same headline (100% subject overlap…).', { status: 409 });
+  }, { attempts: 3, sleep: async () => {} });
+  ok(conflict.ok === false && conflictCalls === 1, 'a duplicate refusal (409) is a decision, never retried');
+  ok(conflict.failure.text.includes('Used Nissan Note'), 'and the twin it names is shown to the operator');
+
+  const immediate = await withProviderRetry(async () => ({ title: 'first' }), { attempts: 3 });
+  ok(immediate.ok === true && immediate.attempts === 1, 'a healthy provider is called once');
+}
+
+console.log('\n-- the desk source itself --');
+{
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const desk = readFileSync(join(root, 'src', 'seo-desk.jsx'), 'utf8');
+  ok(!/peak times/i.test(desk), 'the "busy at peak times" copy is gone');
+  ok(/withProviderRetry\(/.test(desk), 'the autopilot wraps its provider call in the retry helper');
+  ok(/describeProviderFailure\(/.test(desk), 'and every failure path goes through one vocabulary');
+  ok((desk.match(/describeProviderFailure\(/g) || []).length >= 2, 'Topic Scout and the manual generator both use it');
+  const helper = readFileSync(join(root, 'src', 'seo-provider-failure.js'), 'utf8');
+  ok(!/sleep\(/.test(helper.replace(/sleep: async|await sleep\(wait\)/g, '')), 'the helper only sleeps between attempts, never on the happy path');
+  ok([...TRANSIENT_PROVIDER_STATES].every(s => !ACTION_REQUIRED_STATES.has(s)), 'no state is both "retry" and "owner must fix"');
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

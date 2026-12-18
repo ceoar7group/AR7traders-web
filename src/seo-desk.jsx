@@ -24,6 +24,7 @@ import { NEWS_CATEGORIES, articleBySlug, articleSlug, MAX_SLUG_LENGTH, getPublis
 import { updateSettingsCache } from './site-settings.js';
 import { campaignIsLive } from './offers.js';
 import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverSceneOf } from './seo-topic-scout.js';
+import { withProviderRetry, describeProviderFailure } from './seo-provider-failure.js';
 import { MACHINES } from './machinery-data.js';
 import { DEST } from './destinations.js';
 import './pages.css';
@@ -669,11 +670,13 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
       setActiveDraftId(null); setDraftReviewed(false);
       notify('AI draft generated. Review the claims and source notes, then save; nothing is public.');
     } catch (e) {
-      // Nothing is written on a provider failure — say so, and say what to do.
-      setCreateErrors({ facts: [e.message, e.ownerAction].filter(Boolean).join(' ') });
-      setCreateWarnings([...(e.state ? [`Provider state: ${e.state}.`] : []),
+      // Nothing is written on a provider failure — say so, name the state, and
+      // keep the provider's own words (2026-11-25: the reason is the product).
+      const failure = describeProviderFailure(e);
+      setCreateErrors({ facts: failure.text });
+      setCreateWarnings([...(failure.state ? [`Provider state: ${failure.state}.`] : []),
         'No draft was generated and nothing was saved or published.']);
-      notify('AI draft was not generated — see the reason under the facts box.');
+      notify(failure.needsOwner ? `${failure.headline} — see the reason under the facts box.` : 'AI draft was not generated — see the reason under the facts box.');
     }
     finally { setAutomationBusy(false); }
   };
@@ -829,7 +832,25 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
       log('generating', 'Drafting from the catalogue facts via the AI provider…');
       // News topics (Industry News Scout) carry their verified source links;
       // catalogue topics carry none — the facts ARE the catalogue.
-      const out = await seoWorkflow('generate', 'POST', { topic: topic.title, facts: topic.facts.join('\n'), kind: topic.kind || 'guide', sources: topic.sources || [] });
+      //
+      // 2026-11-25 (owner screenshot: "AI was busy for a moment … just press
+      // Approve & publish again"): the desk made the operator do the retrying.
+      // The free tier is shared with the nightly AI Growth run, so a burst of
+      // 429s is normal. Transient failures are now retried here, twice, and the
+      // operator only sees a failure that survived three real attempts.
+      const attempt = await withProviderRetry(
+        () => seoWorkflow('generate', 'POST', { topic: topic.title, facts: topic.facts.join('\n'), kind: topic.kind || 'guide', sources: topic.sources || [] }),
+        { attempts: 3, delays: [2000, 8000], onRetry: (n, total) => log('generating', `The AI provider was busy — retrying automatically (${n} of ${total})…`) }
+      );
+      if (!attempt.ok) {
+        const failure = attempt.failure;
+        log('failed', failure.text, { state: failure.state || undefined, needsOwner: failure.needsOwner });
+        notify(failure.retryable
+          ? 'The AI provider was busy — the desk retried three times. Nothing was saved or published.'
+          : `${failure.headline}. Nothing was saved or published.`);
+        return;
+      }
+      const out = attempt.value;
       // The generate endpoint appends one BOILERPLATE reminder to every draft
       // ("[EDITOR REVIEW: verify every factual claim and source…]"). For Topic
       // Scout that reminder is satisfied by construction — every supplied fact
@@ -887,16 +908,17 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
       log('published', 'Live and in the news sitemap.', { url: BASE + '/news/' + encodeURIComponent(slug) });
       notify(`Guide published from approved topic: ${article.title}`);
     } catch (error) {
-      // A 503 / overload is Google's side, not the operator's: say so, and say
-      // the one thing that actually helps — try again. A 504/502 is the same
-      // story seen from Vercel's gateway (the function ran out of time while
-      // the provider was slow — observed 2026-11-07), so it gets the same copy.
-      const transient = /50[234]|overload|unavailable|gateway|timed? ?out|rate.?limit/i.test(error.message || '');
-      const friendly = transient
-        ? 'Google\u2019s AI was busy for a moment (it happens at peak times). Nothing was saved or published. Just press \u201cApprove & publish\u201d again \u2014 the desk now also tries two backup models automatically.'
-        : (error.message || 'The run failed.') + ' Nothing was published.';
-      log('failed', friendly);
-      notify(transient ? 'The AI provider was briefly busy \u2014 press Approve & publish again.' : (error.message || 'Topic autopilot failed \u2014 nothing was published.'));
+      // Everything else — a save refused as a duplicate (409), a validation
+      // problem, a publication failure — is reported as itself, with the
+      // provider's own words kept whenever there are any. The old copy here
+      // replaced every 5xx/timeout with a vague "the AI was busy" sentence,
+      // which hid a spent quota, a rejected key and an unavailable model behind
+      // advice that could never work (owner screenshot, 2026-11-25).
+      const failure = describeProviderFailure(error);
+      log('failed', failure.detail && !failure.text.includes(failure.detail)
+        ? `${failure.text} (${failure.detail})`
+        : failure.text);
+      notify(failure.needsOwner ? `${failure.headline} — see the reason on the topic card.` : 'Topic autopilot failed — the reason is on the topic card.');
     } finally { setScoutBusy(null); }
   };
 
