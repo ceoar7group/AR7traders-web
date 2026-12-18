@@ -994,7 +994,17 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
 
         <section className="seo-card seo-topic-scout" aria-label="Topic scout">
           <div className="seo-hub-title"><Sparkles size={18}/><div><h2>Topic Scout</h2><p>Article topics proposed from your live stock, machinery catalogue and shipping markets — with the verified facts the AI draft is allowed to use. <b>Approve &amp; publish</b> runs the whole pipeline: generate → validate → save → publish. If the AI flags anything for editorial checking, the run stops at an unpublished draft instead.</p></div></div>
-          {scoutTopics.length === 0 && <p className="seo-muted">Every current suggestion already exists as a published guide. New stock, markets or machinery will generate new topics.</p>}
+          {/* 2026-11-25 (owner screenshot: "i dont see any new articles to be
+              published here"). The old line — "every current suggestion already
+              exists as a published guide" — was true and useless: the generator
+              only knew four makes, eight markets and one machinery piece, so a
+              covered site got an empty card. It now also mines MODELS, BODY
+              styles, FUELS and PRICE BANDS out of live stock, each backed by
+              real counts, so this card stays empty only when the live
+              inventory is empty too — and the message says exactly that. */}
+          {scoutTopics.length === 0 && <p className="seo-muted">{liveCars.length === 0
+            ? 'No topic can be built yet: Topic Scout reads your live inventory, and nothing is published in it right now. Publish a few cars and topics appear here.'
+            : 'Every subject your live stock, markets and machinery currently support already has a published guide — models, body styles, fuels and price bands included. A new model arriving in stock, a new market, or a new machine type creates a new topic here.'}</p>}
           <ul className="seo-scout-list">
             {scoutTopics.map(topic => {
               const state = scoutLog[topic.id];

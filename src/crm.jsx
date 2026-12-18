@@ -50,6 +50,8 @@ import {
 import './currency-crm.css';
 import { LhdDesk } from './crm-lhd.jsx';
 import './crm.css';
+// 2026-11-25 dimensional pass (KPI/vehicle cards, sidebar, panel depth).
+import './depth3d.css';
 
 const DEMO = import.meta.env.VITE_CRM_DEMO === 'true';
 

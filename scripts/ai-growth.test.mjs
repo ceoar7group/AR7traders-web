@@ -389,9 +389,14 @@ say('\n-- an article draft can only ever create an unpublished article --');
   await executeDraft(gen, genRun.drafts[0].id, owner, { env: {} });
   ok(gen.tables.site_articles[0].published === false, 'executing it still creates an UNPUBLISHED article');
 
-  // A slug that a live article already owns must not be overwritten.
+  // A live article that already owns the canonical URL must not be overwritten.
+  // 2026-11-25: the canonical URL is DERIVED from the title (articleSlug) —
+  // site_articles has no slug column, and the old test seeded a fake one, which
+  // is exactly the bug that let the same guide go live twice in production.
+  // The fixture now carries the real title, so the lookup has something true to
+  // match; the `slug` key is kept on the row to prove it is ignored.
   const clash = fakeDb({ ...agentSeed({ seo: { enabled: true } }), site_articles: [
-    { id: 'live-1', slug: 'export-documents-to-check-before-shipping', title: 'Live guide', body: 'published body', published: true }
+    { id: 'live-1', slug: 'a-stale-manual-column', title: 'Export documents to check before shipping', body: 'published body', published: true }
   ] });
   const clashRun = await runAgent(clash, 'seo', {
     actor: owner, env: { GEMINI_API_KEY: 'test-key' },
@@ -402,7 +407,7 @@ say('\n-- an article draft can only ever create an unpublished article --');
   });
   await approveDraft(clash, clashRun.drafts[0].id, owner, { approve: true });
   const conflicted = await executeDraft(clash, clashRun.drafts[0].id, owner, { env: {} });
-  ok(conflicted.state === 'conflict', 'a slug owned by a PUBLISHED article stops execution');
+  ok(conflicted.state === 'conflict', 'a canonical URL owned by a PUBLISHED article stops execution');
   ok(clash.tables.site_articles.length === 1 && clash.tables.site_articles[0].published === true,
     'and the live article is untouched and still published');
   ok(clash.tables.ai_agent_drafts.find(d => d.id === clashRun.drafts[0].id).status === 'awaiting_review',

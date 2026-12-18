@@ -12,6 +12,7 @@ import {adminClient, requireUser, send} from './_supabase.js';
 import {requirePerm} from './_perm.js';
 import {SITE_COLUMNS} from './_columns.js';
 import {NEWS, articleSlug} from '../src/news-data.js';
+import { duplicateOf } from '../src/article-dedupe.js';
 
 // Editing the public website is gated by the `site.write` permission, so the
 // Team & permissions grid is the single place that decides who may do it
@@ -758,7 +759,10 @@ export async function articleCoverImage(req, res, injected = {}) {
   let photo = null;
   try {
     const db = injected.db || adminClient();
-    const { data } = await db.from('site_articles').select('title,slug,category,image').limit(500);
+    // site_articles has no `slug` column — the canonical URL is derived from
+    // the title (asking for a slug made this read fail and the news render fell
+    // back to built-in copy only).
+    const { data } = await db.from('site_articles').select('title,category,image').limit(500);
     const hit = (data || []).find(row => articleSlug(row?.title) === wanted);
     if (hit) {
       article = { title: hit.title, category: hit.category || 'EXPORT GUIDE', slug: wanted };
@@ -1070,6 +1074,28 @@ export async function sitemapNews(req, res, injected = {}) {
     console.error('sitemap-news:', error);
     return sendXml(res, 200, buildNewsXml([]), SITEMAP_CACHE);
   }
+}
+
+/**
+ * Refuse to store the SAME piece twice.
+ * 2026-12-18 owner report. The duplicate test lives in src/article-dedupe.js and
+ * folds word order, country abbreviations and plurals, so "…to the UK" and
+ * "…to United Kingdom: the pre-order checklist" are one article — they shipped
+ * as two because both checks were exact-slug only. A failed read never blocks a
+ * save; it just means this save is unguarded.
+ */
+async function findDuplicateArticle(db, payload, { id = null } = {}) {
+  const title = String(payload?.title || '').trim();
+  if (!db || !title) return null;
+  try {
+    const { data, error } = await db.from('site_articles')
+      .select('id,title,body,published,created_at').limit(1000);
+    if (error) return null;
+    const rows = (Array.isArray(data) ? data : []).filter(r => r && r.title && r.id !== id);
+    const hit = duplicateOf({ title, body: payload?.body || '' }, rows);
+    if (!hit) return null;
+    return { id: hit.of?.id ?? null, title: hit.of?.title || '', reason: hit.reason };
+  } catch { return null; }
 }
 
 const entities = {
@@ -2093,6 +2119,17 @@ export default async function handler(req, res, injected = {}) {
     // guides, Topic Scout, SEO desk alike): a blank cover means "pick one the
     // catalogue is not already wearing" — same scene-unique pool the agents
     // use. A deliberately chosen image is never overridden.
+    if (entity === 'articles') {
+      // No duplicate articles, drafts included: two pages on one subject split
+      // their own ranking, and the owner has now reported this three times.
+      const dupe = await findDuplicateArticle(db, payload);
+      if (dupe) {
+        return send(res, 409, {
+          error: `Not saved: this is the same article as “${dupe.title}” — ${dupe.reason}. Edit that guide instead, or change this headline so it covers a genuinely different subject.`,
+          duplicateOf: dupe
+        });
+      }
+    }
     if (entity === 'articles' && !String(payload.image || '').trim()) {
       payload.image = await pickUnusedCover(db, payload);
     }
@@ -2120,6 +2157,17 @@ export default async function handler(req, res, injected = {}) {
     const payload = {...clean(entity, req.body), updated_at: new Date().toISOString()};
     // Same rule as the create above: blanking an article's cover in the editor
     // means "give it a fresh unique one", never "fall back to the shared default".
+    if (entity === 'articles' && ('title' in payload || payload.published === true)) {
+      // Re-checked on publish as well as on rename: a draft written before this
+      // guard existed must not become a second live page on the same subject.
+      const dupe = await findDuplicateArticle(db, payload, { id: req.body.id });
+      if (dupe) {
+        return send(res, 409, {
+          error: `Not saved: this is the same article as “${dupe.title}” — ${dupe.reason}. Nothing was changed.`,
+          duplicateOf: dupe
+        });
+      }
+    }
     if (entity === 'articles' && 'image' in payload && !String(payload.image || '').trim()) {
       payload.image = await pickUnusedCover(db, payload);
     }
