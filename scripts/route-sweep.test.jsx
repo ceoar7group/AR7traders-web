@@ -115,6 +115,8 @@ async function visit(path) {
     canonical: canon(),
     h1: h1s.length,
     crash: body.includes(crashText),
+    // owner report 2026-12-18: a one-car brand page read "1 vehicles"
+    oneVehicles: /\b1\s+vehicles\b/i.test(body) || /\b1 of \d+\s+vehicles?\b/i.test(body),
     errors: [...new Set(errors)].filter(e => !/not wrapped in act|Not implemented|jsdom|Warning: Each child/i.test(e)),
     anchors: [...document.querySelectorAll('a[href]')].map(a => a.outerHTML.slice(0, 220)),
     links: [...document.querySelectorAll('a[href]')]
@@ -204,6 +206,26 @@ ok(canonDupes.length === 0, `no two pages claim the same canonical${canonDupes.l
 // Every route that is not an alias must be canonical to itself — an alias is a
 // deliberate redirect, anything else pointing elsewhere is a page that has given
 // up its own URL by accident.
+// A count of one is singular in every text the site renders (owner report: the
+// Aston Martin page read "1 vehicles").
+const pluralBugs = seen.filter(r => r.oneVehicles).map(r => r.path);
+ok(pluralBugs.length === 0,
+  `no page says "1 vehicles" or "1 of N vehicles"${pluralBugs.length ? ': ' + pluralBugs.slice(0, 5).join(', ') : ''}`);
+
+// Model landings must be families, not trims (2026-12-18): the site used to
+// link /cars/toyota/alphard, /cars/toyota/alphard-z AND
+// /cars/toyota/alphard-2-5s-c-package, and a first-word rule produced
+// /cars/toyota/land from "Land Cruiser Prado TX". Thin pages competing with
+// each other, linked from every car page.
+const modelPaths = seen
+  .map(r => r.path.split('/'))
+  .filter(parts => parts.length === 4 && parts[1] === 'cars')
+  .map(parts => ({ make: parts[2], model: parts[3] }));
+const trims = modelPaths.filter(a => modelPaths.some(b =>
+  b.make === a.make && b.model !== a.model && a.model.startsWith(b.model + '-')));
+ok(trims.length === 0,
+  `no model landing is a trim of another (${modelPaths.length} model pages)${trims.length ? ': ' + trims.slice(0, 5).map(t => `/cars/${t.make}/${t.model}`).join(', ') : ''}`);
+
 const notFound = seen.find(r => r.path === '/this-page-does-not-exist');
 ok(!!notFound && /Page not found/.test(notFound.title),
   `an unknown address says so in its own title (${notFound ? notFound.title : 'route not visited'})`);

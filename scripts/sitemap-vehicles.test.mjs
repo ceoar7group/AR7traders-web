@@ -619,5 +619,41 @@ say('\n-- crawler detail data failures --');
   } finally { console.error = old; }
 }
 
+// ---- the model landings a make page links ---------------------------------
+// 2026-12-18: topVehicleModels() emitted the model AND its first word, so every
+// trim got a landing page of its own and "Land Cruiser Prado TX" produced
+// /cars/toyota/land. These pin the family rule.
+{
+  const { topVehicleModels, carLandingPath } = await import('../src/sitemap-helpers.js');
+  const stock = [
+    { make: 'Toyota', model: 'Alphard Z' },
+    { make: 'Toyota', model: 'Alphard 2.5S C Package' },
+    { make: 'Toyota', model: 'Alphard 2.5S C Package' },
+    { make: 'Toyota', model: 'Land Cruiser Prado TX' },
+    { make: 'Toyota', model: 'Land Cruiser 250 VX' },
+    { make: 'Toyota', model: 'Harrier' },
+    { make: 'Toyota', model: 'Harrier S' },
+    { make: 'Toyota', model: 'Harrier Z Leather Package' },
+    { make: 'Toyota', model: 'Hilux Z GR Sport' },
+    { make: 'Mazda', model: 'CX-30 20S L Package' }
+  ];
+  const models = topVehicleModels(stock, 16);
+  ok(!models.includes('Land'), 'a first word is never invented as a model ("Land")');
+  ok(!models.includes('Alphard Z') && !models.includes('Alphard 2.5S C Package'),
+    'trims roll up into their base model');
+  ok(models.includes('Alphard') && models.includes('Harrier'), 'the base model is the landing');
+  ok(models.includes('Land Cruiser') && !models.includes('Land Cruiser Prado TX'),
+    'a two-word family ("Land Cruiser") rolls up as two words');
+  ok(models.includes('Hilux Z GR Sport'),
+    'a model with no sibling keeps its whole listed name (nothing is invented)');
+  ok(models.includes('CX-30 20S L Package'), 'a model whose first word matches no sibling stays whole');
+  ok(models[0] === 'Alphard' || models[0] === 'Harrier',
+    `the ranking counts the whole family, so a trim-heavy model leads (${models[0]})`);
+  ok(topVehicleModels([{ make: 'Toyota', model: 'Land Cruiser Prado TX' }])[0] === 'Land Cruiser Prado TX',
+    'one car, no sibling: the page keeps the name that is actually listed');
+  ok(models.every(m => !m.includes('  ') && carLandingPath('Toyota', m).startsWith('/cars/toyota/')),
+    'every model produces one clean landing path');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

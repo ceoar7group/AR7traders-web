@@ -165,20 +165,75 @@ export function carLandingPath(make, model, country) {
 // Promote model families represented by several trim descriptions as well as
 // exact models, so popular landings such as Prius are discoverable.
 export function topVehicleModels(cars, limit = 16) {
+  // 2026-12-18: this used to emit BOTH the model string and its first word, so
+  // every trim became a landing page of its own — `Alphard Z`,
+  // `Alphard 2.5S C Package`, `Harrier S` — and a first word that is not a model
+  // at all became one: "Land Cruiser Prado TX" produced `/cars/toyota/land`.
+  // Thin pages competing with each other, linked from every car page.
+  //
+  // Models now roll up into the family the stock itself shows. Two models
+  // belong together when they open with the same word(s); a family's name is
+  // the longest run of words every member starts with:
+  //   Harrier + Harrier S + Harrier Z Leather Package → Harrier
+  //   Alphard Z + Alphard 2.5S C Package              → Alphard
+  //   Land Cruiser Prado TX + Land Cruiser 250 VX     → Land Cruiser
+  // Nothing is invented: a model with no sibling keeps its whole listed name
+  // (that is why a bare "Land" can no longer appear), and a family is ranked by
+  // all of its cars, so a trim-heavy model is not pushed below a one-car model.
   const counts = new Map();
   for (const c of cars || []) {
     const name = String(c?.model || '').trim();
     if (!name) continue;
-    const names = new Set([name, name.split(/\s+/)[0]]);
-    for (const n of names) {
-      const key = slugify(n);
-      if (!key) continue;
-      const entry = counts.get(key) || {name: n, count: 0};
-      entry.count++;
-      counts.set(key, entry);
+    const key = slugify(name);
+    if (!key) continue;
+    const entry = counts.get(key) || { name, count: 0, words: name.toLowerCase().split(/\s+/).filter(Boolean) };
+    entry.count++;
+    counts.set(key, entry);
+  }
+  const all = [...counts.values()];
+  const shared = (a, b) => {
+    let i = 0;
+    while (i < a.words.length && i < b.words.length && a.words[i] === b.words[i]) i++;
+    return i;
+  };
+  // Single-linkage clustering over "they open with the same word".
+  const cluster = new Map(all.map((e, i) => [e, i]));
+  const find = e => {
+    let i = cluster.get(e);
+    while (cluster.get(all[i]) !== i) i = cluster.get(all[i]);
+    return i;
+  };
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      if (shared(all[i], all[j]) >= 1) {
+        const a = find(all[i]), b = find(all[j]);
+        if (a !== b) cluster.set(all[b], a);
+      }
     }
   }
-  return [...counts.values()].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit).map(x => x.name);
+  const families = new Map();
+  for (const entry of all) {
+    const root = find(entry);
+    const family = families.get(root) || { members: [], count: 0 };
+    family.members.push(entry);
+    family.count += entry.count;
+    families.set(root, family);
+  }
+  const shown = family => {
+    // The family's name is the longest word run shared by every member; the
+    // spelling comes from the stock, never from a template.
+    let head = family.members[0].words;
+    for (const member of family.members) head = head.slice(0, shared({ words: head }, member));
+    const verbatim = family.members.find(m => m.words.length === head.length);
+    if (verbatim) return verbatim.name;
+    const first = family.members[0].name.split(/\s+/);
+    return first.slice(0, head.length).join(' ');
+  };
+  return [...families.values()]
+    .map(family => ({ name: shown(family), count: family.count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map(x => x.name);
 }
 
 /** A numeric price or an explicitly USD-labelled price, never another currency. */
