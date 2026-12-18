@@ -15,7 +15,7 @@
 import { DEST, destinationHref } from '../src/destinations.js';
 import {
   geminiDraft, geminiConfigured, geminiModelFor, geminiConnectionTest,
-  parseJsonLoose, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS
+  parseJsonLoose, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, GEMINI_NO_THINKING
 } from './_gemini.js';
 
 const text = v => String(v ?? '').trim();
@@ -109,19 +109,25 @@ export async function generateWithGemini({ system, user, env, fetchImpl, feature
     // 2026-11-10: Gemini 3.x thinking tokens count against this budget — 2400
     // (the shared default) truncated every Topic Scout article run. 16,384
     // leaves room for reasoning plus a 600-word JSON draft.
-    maxOutputTokens: 16384,
-    // 2026-11-25 (owner: "Approve & publish" answered "the AI was busy"):
-    // this is the ONLY interactive drafting path, and a 3.x thinking model
-    // legitimately spends 20–30s reasoning before it writes a word. The shared
-    // 18s per-model window cut those requests off as timeouts, which the desk
-    // then reported as "busy". A 35s window per model inside a 55s chain budget
-    // gives the first model room to finish, still tries ONE alternative, and
-    // keeps the whole request inside the 60s execution limit Vercel has killed
-    // this function at before (see scripts/growth-fixes.test.mjs). The cron
-    // agents keep the tight shared defaults: a nightly run must not spend a
-    // minute per item.
-    perModelTimeoutMs: 35000,
-    budgetMs: 55000
+    // 2026-11-25 (second owner report: "still nothing published", and the card
+    // now said WHY — "The Gemini request timed out … Tried 2 model(s):
+    // gemini-3.8-flash, gemini-3.6-flash"). The window was never the real
+    // problem: a 3.x model was spending the whole window THINKING, because
+    // nothing capped its reasoning and a 16,384-token output budget invites it.
+    // A 600-word guide built from six supplied facts needs no long deliberation,
+    // so this path now disables thinking (GEMINI_NO_THINKING) and asks for a
+    // body-sized budget instead of a thinking-sized one. That turns the same
+    // request into a few seconds of writing.
+    //
+    // The windows are tightened deliberately: 14s per model inside a 50s chain
+    // budget means the chain can try THREE OR FOUR models (including the fast
+    // -lite ids) instead of burning 35s on one slow model and giving up at two.
+    // A model that rejects thinkingConfig is handled inside the client: one
+    // instant 400, the field is dropped, the same model is retried immediately.
+    maxOutputTokens: 8192,
+    thinkingBudget: GEMINI_NO_THINKING,
+    perModelTimeoutMs: 14000,
+    budgetMs: 50000
   });
   return {
     raw: out.text, model: out.model, usage: out.usage, provider: 'gemini',

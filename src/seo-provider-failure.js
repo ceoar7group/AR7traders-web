@@ -160,3 +160,40 @@ export async function withProviderRetry(fn, {
   }
   return { ok: false, error: lastError, failure: describeProviderFailure(lastError, { attemptsTried: total }), attempts: total };
 }
+
+/**
+ * Turn a live provider probe (the server's `?seo=ai-status&test=1`) into one
+ * sentence the card can show.
+ *
+ * 2026-11-25 ("still nothing published", card said "timed out on two models"):
+ * a timeout tells the operator nothing on its own — it can be a slow model, a
+ * slow request, or a server that cannot reach Google at all. The probe is the
+ * smallest possible request with thinking switched off, so its answer splits
+ * those cases apart: if the probe answers in 900 ms, the provider is fine and
+ * the draft was too big/slow; if the probe times out too, the provider is not
+ * answering this server and pressing the button again cannot help.
+ */
+export function describeProviderProbe(probe) {
+  if (!probe || typeof probe !== 'object') return '';
+  const model = String(probe.model || 'the configured model');
+  const ms = Number(probe.latencyMs);
+  const took = Number.isFinite(ms) ? ` in ${Math.max(0, Math.round(ms))} ms` : '';
+  if (probe.ok === true) {
+    if (Number.isFinite(ms) && ms > 3000) {
+      return `Live provider test: ${model} answered${took} — reachable, but slow. The draft was cut off before it finished.`;
+    }
+    return `Live provider test: ${model} answered${took} — the provider is reachable, so the draft request itself is what ran long.`;
+  }
+  const state = String(probe.state || '');
+  if (state === 'timeout') {
+    return `Live provider test: ${model} also timed out${took} on a one-word request. That is the provider not answering this server, not the size of the draft — pressing the button again will not fix it.`;
+  }
+  if (state === 'no-key' || state === 'invalid-key') {
+    return `Live provider test: ${state === 'no-key' ? 'no key is configured' : 'the key was rejected'}. ${String(probe.ownerAction || '').trim()}`.trim();
+  }
+  if (state === 'quota-exhausted' || state === 'rate-limited') {
+    return `Live provider test: the provider is limiting requests (${state}). ${String(probe.ownerAction || '').trim()}`.trim();
+  }
+  const detail = String(probe.message || probe.detail || '').trim();
+  return `Live provider test failed${state ? ` (${state})` : ''}${detail ? `: ${detail}` : '.'}`;
+}

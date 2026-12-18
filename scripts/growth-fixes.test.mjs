@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateEditorialDraft, generateWithGemini } from '../api/_seo-content.js';
-import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, pickGeminiModel } from '../api/_gemini.js';
+import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, pickGeminiModel, resetThinkingSupport } from '../api/_gemini.js';
 import { parseRssItems, filterNewsItems, scanIndustryNews, NEWS_FEEDS } from '../api/_news-scout.js';
 import { articleSeo, NEWS } from '../src/news-data.js';
 import { PAGE_SEO } from '../src/seo.js';
@@ -182,10 +182,44 @@ say('\n1c) Thinking-token truncation no longer kills a Topic Scout run');
       return good();
     }
   });
-  ok(bodies[0].generationConfig.maxOutputTokens === 16384,
-    `editorial drafts request a thinking-sized output budget (got ${bodies[0].generationConfig.maxOutputTokens})`);
+  // 2026-11-25 (second owner report: "still nothing published"): 16,384 was a
+  // THINKING-sized budget, and a thinking model happily spends the whole
+  // per-model window reasoning instead of writing — the exact request that
+  // timed out on the desk. The editorial path now asks for a body-sized budget
+  // and disables thinking outright.
+  ok(bodies[0].generationConfig.maxOutputTokens === 8192,
+    `editorial drafts request a body-sized output budget (got ${bodies[0].generationConfig.maxOutputTokens})`);
+  ok(bodies[0].generationConfig.thinkingConfig?.thinkingBudget === 0,
+    'and they tell the model NOT to think: reasoning was what timed the request out');
   ok(call === 2 && out.fallbackUsed,
     'a truncated model falls through to the next model instead of failing the whole run');
+
+  // A model that does not accept thinkingConfig answers 400. The client must
+  // drop the field and retry the SAME model at once — never fail the run — and
+  // must remember it so the next call does not repeat the 400.
+  resetThinkingSupport();
+  const seen = [];
+  let rejections = 0;
+  const healed = await generateWithGemini({
+    system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
+    fetchImpl: async (url, opts) => {
+      const body = JSON.parse(opts.body); seen.push(body);
+      if (body.generationConfig.thinkingConfig && rejections === 0) {
+        rejections++;
+        return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'thinkingConfig is not supported by this model' } }) };
+      }
+      return good();
+    }
+  });
+  ok(seen.length === 2 && seen[1].generationConfig.thinkingConfig === undefined,
+    'a 400 naming thinkingConfig is retried on the same model without the field');
+  ok(healed && healed.model, 'and the draft still comes back — the operator never sees the 400');
+  const second = [];
+  await generateWithGemini({ system: 's', user: 'u', env: { GEMINI_API_KEY: 'k' },
+    fetchImpl: async (url, opts) => { second.push(JSON.parse(opts.body)); return good(); } });
+  ok(second[0].generationConfig.thinkingConfig === undefined,
+    'the next call remembers that model cannot take it, so it costs no extra round trip');
+  resetThinkingSupport();
 }
 
 say('\n2) The scout-strippable boilerplate stays a stable contract');

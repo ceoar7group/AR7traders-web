@@ -14,7 +14,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  describeProviderFailure, withProviderRetry, TRANSIENT_PROVIDER_STATES, ACTION_REQUIRED_STATES
+  describeProviderFailure, withProviderRetry, describeProviderProbe,
+  TRANSIENT_PROVIDER_STATES, ACTION_REQUIRED_STATES
 } from '../src/seo-provider-failure.js';
 
 let pass = 0, fail = 0;
@@ -79,6 +80,27 @@ console.log('\n-- an old deployment that sends no state is still understood --')
   ok(empty.text.endsWith('Nothing was saved or published.'), 'even an empty error still tells the truth about the write');
 }
 
+console.log('\n-- describeProviderProbe: "timed out" is not a diagnosis --');
+{
+  const fast = describeProviderProbe({ ok: true, model: 'gemini-2.5-flash-lite', latencyMs: 840 });
+  ok(/answered in 840 ms/.test(fast), 'a working provider reports the model and its latency');
+  ok(/reachable/.test(fast), 'and says the provider IS reachable');
+
+  const slow = describeProviderProbe({ ok: true, model: 'gemini-3.8-flash', latencyMs: 9100 });
+  ok(/slow/.test(slow), 'a reachable-but-slow provider is named as slow, not as busy');
+
+  const dead = describeProviderProbe({ ok: false, state: 'timeout', model: 'gemini-3.8-flash', latencyMs: 15000 });
+  ok(/also timed out/.test(dead), 'a probe that times out too says so');
+  ok(/one-word request/.test(dead), 'and points out it was the smallest possible request');
+  ok(/will not fix it/.test(dead), 'so the operator is not told to press the button again');
+
+  const nokey = describeProviderProbe({ ok: false, state: 'no-key', ownerAction: 'Add GEMINI_API_KEY in Vercel.' });
+  ok(/no key is configured/.test(nokey) && /Add GEMINI_API_KEY/.test(nokey), 'a missing key is reported with its fix');
+  const quota = describeProviderProbe({ ok: false, state: 'quota-exhausted', ownerAction: 'Resets at midnight Pacific.' });
+  ok(/limiting requests/.test(quota) && /midnight Pacific/.test(quota), 'a quota block is reported with when it lifts');
+  ok(describeProviderProbe(null) === '', 'no probe result prints nothing rather than a guess');
+}
+
 console.log('\n-- withProviderRetry: the desk does the waiting, not the owner --');
 {
   const slept = [];
@@ -127,6 +149,10 @@ console.log('\n-- the desk source itself --');
   ok(/withProviderRetry\(/.test(desk), 'the autopilot wraps its provider call in the retry helper');
   ok(/describeProviderFailure\(/.test(desk), 'and every failure path goes through one vocabulary');
   ok((desk.match(/describeProviderFailure\(/g) || []).length >= 2, 'Topic Scout and the manual generator both use it');
+  ok(/runProviderProbe/.test(desk) && /describeProviderProbe\(/.test(desk),
+    'a failed run also asks the provider whether it can answer at all');
+  ok(/ai-status&test=1/.test(desk), 'the probe is the server\'s own live connection test, not a client guess');
+  ok(/Test AI provider/.test(desk), 'and the operator can run that probe any time from the card');
   const helper = readFileSync(join(root, 'src', 'seo-provider-failure.js'), 'utf8');
   ok(!/sleep\(/.test(helper.replace(/sleep: async|await sleep\(wait\)/g, '')), 'the helper only sleeps between attempts, never on the happy path');
   ok([...TRANSIENT_PROVIDER_STATES].every(s => !ACTION_REQUIRED_STATES.has(s)), 'no state is both "retry" and "owner must fix"');

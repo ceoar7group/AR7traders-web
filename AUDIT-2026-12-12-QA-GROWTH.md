@@ -1466,3 +1466,48 @@ green, `npm run build` green.
 or tells them exactly which of the six possible reasons applies — with the
 provider's own sentence attached — after the desk has already retried on their
 behalf.
+
+## 8.29 Addendum 7 — the draft that was thinking, not failing (2026-11-25)
+
+**The report.** Second screenshot after §8.28: the same topic, and the card now
+said the truth — *"The AI provider did not answer in time … Tried 2 model(s):
+gemini-3.8-flash, gemini-3.6-flash"* — which is how the real cause became
+visible. Honest reporting did its job: it turned an unfixable "busy" into a
+named fault.
+
+**The fault.** Gemini 3.x models *think* before they write, and the editorial
+path asked for `maxOutputTokens: 16384`. Reasoning is billed against that budget
+and, crucially, it is **time**: the model spent the entire per-model window
+deliberating about six supplied catalogue facts and was cut off before it wrote
+a word. Two models, three attempts — six timeouts, nothing published. A
+600-word buyer guide does not need half a minute of reasoning.
+
+**The fixes.**
+
+* `api/_gemini.js` — `geminiGenerate()`/`geminiDraft()` accept `thinkingBudget`
+  and send `generationConfig.thinkingConfig`. A model that does not accept the
+  field answers 400; the client drops it, retries the **same model instantly**
+  and remembers the model for the life of the process, so a wrong assumption
+  costs one fast 400 instead of a broken feature. `geminiConnectionTest()` sends
+  it too — the "Test provider" one-word ping no longer waits out a thinking
+  budget and reports a false timeout.
+* `api/_seo-content.js` — the interactive drafting path now disables thinking,
+  asks for a body-sized budget (8,192 rather than 16,384) and uses a 14s
+  per-model window inside a 50s chain budget, so the chain can try **three or
+  four** models (including the fast `-lite` ids) instead of burning 35s on one
+  slow model and giving up at two.
+* `src/seo-desk.jsx` + `src/seo-provider-failure.js` — a failed run now runs the
+  server's own live probe (`?seo=ai-status&test=1`, thinking off) and prints its
+  verdict on the card: *"Live provider test: gemini-2.5-flash-lite answered in
+  840 ms — the provider is reachable, so the draft request itself is what ran
+  long"* versus *"…also timed out on a one-word request … pressing the button
+  again will not fix it."* The same probe is a **Test AI provider** button on
+  the Topic Scout card, so the question can be asked without attempting a
+  publish.
+
+**Verification.** `scripts/growth-fixes.test.mjs` (50) now pins the body-sized
+budget, the `thinkingBudget: 0`, the 400-recovery (dropped field, same-model
+retry, remembered afterwards) and the slow-provider budget stop;
+`scripts/seo-provider-failure.test.mjs` (54) pins the probe vocabulary — fast,
+slow, dead, no-key and quota each say something different and actionable. Full
+`npm test` green, `npm run build` green.
