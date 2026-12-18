@@ -17,10 +17,10 @@
 import {useEffect} from 'react';
 import { vehicleSeo, vehicleFacts } from './vehicle-seo.js';
 export { vehicleSeo, vehicleFacts } from './vehicle-seo.js';
-import { hrefFor, slugify } from './routing.js';
+import { hrefFor, carRef, slugify, PAGES } from './routing.js';
 import { articleBySlug, articleSeo } from './news-data.js';
 import { listPriceUSD, machineYear, machineHours } from './machinery-data.js';
-import { destinationPath } from './sitemap-helpers.js';
+import { destinationPath, knownBrand } from './sitemap-helpers.js';
 import { destinationFacts, destinationFaqs } from './destinations.js';
 import { modelMarketCopy, marketBySlug, MODEL_MARKET_MIN_CARS } from './model-markets.js';
 import { priceWithOffer } from './offers.js';
@@ -60,18 +60,18 @@ const PAGE_LABELS = {
   privacy: 'Privacy Policy', cookies: 'Cookie Policy', terms: 'Terms & Export Policy'
 };
 
-// Only canonicalize makes we explicitly recognize. Keep the current catalogue
-// makes here as well as the major Japanese and export-market makes so an
-// unexpected query never creates a thin, misleading brand landing URL.
-const SEO_BRANDS = [
-  'Toyota', 'Lexus', 'Honda', 'Nissan', 'Mazda', 'Mercedes-Benz', 'BMW',
-  'Porsche', 'Land Rover', 'Audi', 'Suzuki', 'Subaru', 'Mitsubishi', 'Daihatsu',
-  'Rolls-Royce', 'Bentley', 'Lamborghini', 'Ferrari', 'Bugatti', 'McLaren'
-];
+// Only canonicalize makes we explicitly recognize, so an unexpected query never
+// creates a thin, misleading brand landing URL.
+//
+// 2026-12-18: this was a second, shorter list than the one routing uses, and the
+// gap was visible on the live site — an Aston Martin car page linked
+// `/cars/aston-martin`, which rendered the whole inventory under the inventory
+// title and canonical. The list now lives in sitemap-helpers.js (knownBrand),
+// the same one the router, the sitemap and the crawler renderer read.
 const canonicalBrand = make => {
   const value = String(make ?? '').trim();
   if (!value || /^(all|any)$/i.test(value)) return null;
-  return SEO_BRANDS.find(brand => brand.toLowerCase() === value.toLowerCase()) || null;
+  return knownBrand(value);
 };
 
 /** Brand-specific landing metadata for a known inventory make filter. */
@@ -142,7 +142,11 @@ export const PAGE_SEO = {
                 'Prices, ordering, payment, shipping documents and the export compliance rules that govern buying a vehicle through AR7 Traders.'],
   crm:         ['AR7 Traders Staff CRM', 'Internal operations console for AR7 Traders staff: leads, customers, quotes, shipments and approvals.'],
   studio:      ['Responsive Preview | AR7 Traders', 'Preview the AR7 Traders website across phone, tablet, laptop and desktop.'],
-  seo:         ['SEO Desk | AR7 Traders', 'Staff-only SEO audit desk: the same checks the AR7 SEO agent runs, on the live page.']
+  seo:         ['SEO Desk | AR7 Traders', 'Staff-only SEO audit desk: the same checks the AR7 SEO agent runs, on the live page.'],
+  // /call/<room> — the browser-to-browser voice room an agent shares. Noindex,
+  // but it is open in a tab during the call: without this entry the tab (and any
+  // share preview) read "Car Exporter from Japan & China…" (2026-12-18).
+  call:        ['Call Room | AR7 Traders', 'A private AR7 Traders voice room, opened from a link an agent sent you.']
 };
 
 // The /faq page renders these questions grouped by topic (the 3rd tuple
@@ -357,6 +361,14 @@ export function destinationSeo(dest) {
 const MISSING_DESTINATION_SEO = [
   'Market guide not found | AR7 Traders',
   'We have no guide for that market yet. See the destinations we ship to from Japan — route facts, planning transit windows and the document pack each port needs.'
+];
+
+// 2026-12-18: an address that is not a page rendered the home page under the
+// home page's title, self-canonical and indexable — every mistyped or invented
+// URL became another copy of `/`. It is a not-found page, and says so.
+const NOT_FOUND_SEO = [
+  'Page not found | AR7 Traders',
+  'That address does not exist on ar7traders.com. Start from the vehicle catalogue, the brands index or the shipping guides.'
 ];
 
 const MISSING_VEHICLE_SEO = [
@@ -603,7 +615,12 @@ export function applySeo(page, carId, car, opts = {}) {
   const articleMissing = isArticlePage && !article;
   const artSeo = article ? articleSeo(article) : null;
 
-  const [title, description] = vehicleMissing
+  // A route the router could not resolve (the raw segment becomes `page`).
+  const unknownPage = !PAGES.has(page);
+
+  const [title, description] = unknownPage
+    ? NOT_FOUND_SEO
+    : vehicleMissing
     ? MISSING_VEHICLE_SEO
     : machineMissing
       ? MISSING_MACHINE_SEO
@@ -626,7 +643,27 @@ export function applySeo(page, carId, car, opts = {}) {
                 : destPage
                 ? [destPage.title, destPage.description]
                 : (PAGE_SEO[page] || PAGE_SEO.home);
-  const url = machineMissing
+  // One car, one URL (2026-12-18). A vehicle is reachable by its stock ref
+  // (`/inventory/0710232A30260801W001`) and by its internal id
+  // (`/inventory/43`); both rendered a full page that canonicalised to ITSELF, so
+  // the same car was two indexable URLs splitting its own ranking. The canonical
+  // is the public reference — the same string the sitemap lists and every
+  // internal link uses — whichever form the visitor arrived on.
+  // carRef() reads stock_no || id; a fixture or a hand-entered row can carry
+  // neither, and "undefined" is not a reference — fall back to the ref the
+  // visitor arrived on rather than publishing a URL that 404s.
+  const refFromCar = isVehiclePage && car ? String(carRef(car) || '') : '';
+  const vehicleRef = refFromCar && refFromCar !== 'undefined' && refFromCar !== 'null'
+    ? refFromCar
+    : (carId != null && String(carId) !== '' ? String(carId) : '');
+  const vehicleCanonical = (isVehiclePage && car && !vehicleMissing && vehicleRef)
+    ? BASE + '/inventory/' + encodeURIComponent(vehicleRef)
+    : null;
+  const url = unknownPage
+    ? BASE + '/'
+    : vehicleCanonical
+    ? vehicleCanonical
+    : machineMissing
     ? BASE + '/machinery'
     : articleMissing
       ? BASE + '/news'
@@ -645,7 +682,7 @@ export function applySeo(page, carId, car, opts = {}) {
                 : destPage
                 ? BASE + destPage.canonicalPath
                 : BASE + hrefFor(page, carId);
-  const noindex = ['crm', 'account', 'portal', 'studio', 'seo', 'call'].includes(page) || vehicleMissing || machineMissing || articleMissing || destMissing;
+  const noindex = unknownPage || ['crm', 'account', 'portal', 'studio', 'seo', 'call'].includes(page) || vehicleMissing || machineMissing || articleMissing || destMissing;
 
   // Which language this render serves (2026-11, international SEO). The
   // provider stamps the visitor's choice on <html data-lang> before it
@@ -840,7 +877,7 @@ export function applySeo(page, carId, car, opts = {}) {
   }) : null, doc);
 
   // Vehicle structured data on the detail page only.
-  setJsonLd('vehicle-jsonld', vehicleJsonLd(isVehiclePage ? car : null, carId,
+  setJsonLd('vehicle-jsonld', vehicleJsonLd(isVehiclePage ? car : null, vehicleRef || carId,
     {percent: opts.vehicleOfferPercent || 0, until: opts.vehicleOfferUntil || null}), doc);
 
   // A machine is a product, and its page may describe one: name, brand, the

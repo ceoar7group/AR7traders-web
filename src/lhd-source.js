@@ -411,23 +411,42 @@ export function lhdDeclaredPhotos(html, { baseUrl = '' } = {}) {
   return out;
 }
 
-export function pickLhdGallery(urls, { slug = '', max = 12, declared = [] } = {}) {
+export function pickLhdGallery(urls, { slug = '', max = 12, declared = [], gallerySweep = false } = {}) {
   const key = String(slug || '').trim().toLowerCase();
   const scopedIn = list => (key ? list.filter(src => photoBasename(src).startsWith(key)) : []);
   const declaredClean = splitLhdPhotos(declared).clean;
   const declaredScoped = scopedIn(declaredClean);
   const { clean } = splitLhdPhotos(urls);
   const scannedScoped = scopedIn(clean);
+  const cleanRest = clean.filter(src => !BRAND_IMAGE_SHAPE.test(withoutNewness(photoBasename(src))));
   // Order of trust (2026-12-13): what the page DECLARES its gallery to be, then
   // the uploads named after this product, then — only when the page says
   // nothing at all — every clean image left after the branding shapes go.
-  // The declared set is never widened by the sweep: a car's gallery is the car's
-  // photographs, so a page that states its gallery cannot pick up the header
-  // carousel or another product's shots along the way.
-  const scoped = [...declaredScoped, ...scannedScoped.filter(src => !declaredScoped.includes(src))];
-  const pool = scoped.length ? scoped
-    : declaredClean.length ? declaredClean
-    : clean.filter(src => !BRAND_IMAGE_SHAPE.test(withoutNewness(photoBasename(src))));
+  //
+  // 2026-12-18 (owner: "why the china cars scrapper only picking 1 pic each
+  // car"). That rule was a CEILING as well as an order, and it broke the desk
+  // the day bymotorcar's upload filenames stopped matching product slugs: the
+  // JSON-LD echoes the featured image (`aion-ut-1.jpg`), that one filename
+  // still starts with the slug, so `scoped` was non-empty — and the five real
+  // gallery photographs beside it (`IMG_2041.jpg` and friends) were thrown
+  // away. Nothing was "rejected", so the desk honestly reported "the page
+  // shows one", which was the one thing that was untrue.
+  //
+  // The declared set must therefore LEAD, not cap — but only where widening is
+  // structurally safe: `gallerySweep` is true when the caller read the page's
+  // own product-gallery block (`.woocommerce-product-gallery` and its theme
+  // equivalents), where every image is this car's by construction. On the
+  // whole-page fallback (no wrapper: header carousel, brand plate and
+  // "you may also like" rail in the same document) the set is NOT widened —
+  // that is the "3-4 unnecessary images of other cars" fault of 2026-12-13 and
+  // it must not come back.
+  const lead = [...declaredScoped, ...scannedScoped.filter(src => !declaredScoped.includes(src))];
+  const widen = list => (gallerySweep
+    ? [...list, ...cleanRest.filter(src => !list.includes(src))]
+    : list);
+  const pool = lead.length ? widen(lead)
+    : declaredClean.length ? widen(declaredClean)
+    : cleanRest;
   const seen = new Set();
   const out = [];
   for (const src of pool) {
@@ -870,7 +889,10 @@ export function parseLhdProduct(html, { url = '', sourceKey = DEFAULT_LHD_SOURCE
   for (const m of swept.matchAll(/<a\b[^>]*\bhref=["']([^"']+\.(?:jpe?g|png|webp|avif))["'][^>]*>/gi)) {
     try { urls.push(new URL(m[1], url || 'https://example.invalid/').toString()); } catch { /* skip */ }
   }
-  const photoSet = pickLhdGallery(urls, { slug: lhdProductSlug(url), declared });
+  // `gallerySweep`: the sweep above read the product's own gallery block, so
+  // its images are this car's and may widen a thin declared gallery; with no
+  // wrapper the sweep is the whole page and may not (2026-12-18).
+  const photoSet = pickLhdGallery(urls, { slug: lhdProductSlug(url), declared, gallerySweep: !!region });
   // The report covers every address the page offered — the declared gallery
   // included, so a logo inside the JSON-LD is still counted and explained
   // rather than silently ignored.

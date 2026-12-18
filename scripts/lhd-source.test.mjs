@@ -807,6 +807,49 @@ eq(lhdPhotoRejected('data:image/gif;base64,R0lGOD'), true, 'a placeholder can ne
 eq(lhdPhotoRejected('/assets/machinery/doosan-dx250lca-1.webp'), false,
   'but a site-relative path — how our own seeded stock is stored — is still a photograph');
 
+// 1b — a thin DECLARED gallery must lead the car's gallery, not cap it.
+//
+// 2026-12-18, owner report with a screenshot of the China desk: every preview
+// read "1 of 1 photograph(s) kept" and explained itself as "the page shows one".
+// It did not. bymotorcar's JSON-LD echoes the featured image, that filename
+// still starts with the product slug, and the scoped set being non-empty
+// discarded the five real gallery photographs sitting beside it — none of them
+// "rejected", so the desk reported a single-photo page that never existed.
+const galleryBlockPage = `<html><head>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"AION UT","image":["https://bymotorcar.com/wp-content/uploads/2026/12/aion-ut-1.jpg"]}</script>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/12/aion-ut-1.jpg">
+</head><body><h1>AION UT</h1>
+<div class="woocommerce-product-gallery woocommerce-product-gallery--with-images">
+${['IMG_2041', 'IMG_2042', 'IMG_2043', 'IMG_2044', 'IMG_2045'].map(n =>
+  `<a href="https://bymotorcar.com/wp-content/uploads/2026/12/${n}.jpg"><img data-src="https://bymotorcar.com/wp-content/uploads/2026/12/${n}-300x200.jpg" alt=""></a>`).join('\n')}
+</div></body></html>`;
+const widened = parseLhdProduct(galleryBlockPage, { url: 'https://bymotorcar.com/product/aion-ut/', sourceKey: 'bymotorcar' });
+eq(widened.images.length, 6,
+  `a slug-named declared photo beside five gallery uploads keeps all six (${widened.images.length})`);
+ok(/aion-ut-1\.jpg$/.test(widened.images[0]), 'the declared photograph still leads the card');
+eq(widened.photos_rejected, 0, 'and nothing is called watermarked to explain the shortfall');
+
+// The safety property that must survive the widening: with no gallery block the
+// sweep is the whole page — header carousel, brand plate, other cars — so a
+// declared gallery is NOT widened there (2026-12-13's "3-4 unnecessary images
+// of other cars" must not come back).
+const noWrapperPage = `<html><head>
+<script type="application/ld+json">{"@type":"Product","image":["https://bymotorcar.com/wp-content/uploads/2026/12/aion-ut-1.jpg"]}</script>
+<meta property="og:image" content="https://bymotorcar.com/wp-content/uploads/2026/12/aion-ut-1.jpg">
+</head><body><h1>AION UT</h1>
+<div class="hero-carousel"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/hero-1.jpg"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/hero-2.jpg"></div>
+<div class="description"><img src="https://bymotorcar.com/wp-content/uploads/2026/12/another-car.jpg"></div></body></html>`;
+const notWidened = parseLhdProduct(noWrapperPage, { url: 'https://bymotorcar.com/product/aion-ut/', sourceKey: 'bymotorcar' });
+eq(notWidened.images.length, 1, 'without a gallery block the sweep cannot widen the gallery');
+ok(notWidened.images.every(src => /aion-ut-1/.test(src)), 'so no other car and no carousel plate gets in');
+
+// …and a car that really has one photograph is still reported as one.
+const onePhotoPage = galleryBlockPage.replace(/<a href[\s\S]*?<\/a>/g, '');
+const single = parseLhdProduct(onePhotoPage, { url: 'https://bymotorcar.com/product/aion-ut/', sourceKey: 'bymotorcar' });
+eq(single.images.length, 1, 'a genuinely single-photograph page keeps one photograph');
+const singleThin = lhdThinGallery({ images: single.images }, { minPhotos: 3 });
+ok(/only 1 publishable photograph/i.test(String(singleThin)), 'and the desk may say so, because it is true');
+
 // 2 — a thin gallery is kept, not refused, and the report says which is which.
 const thinRow = { ...cars[2], url: 'https://bymotorcar.com/product/used-chery-tiggo-9-2024/', title: 'Used 2024 Chery Tiggo 9', price_usd: 12775, images: ['https://bymotorcar.com/one.webp'] };
 const thinPlan = filterAndSortLhd([thinRow], { minPhotos: 3 });

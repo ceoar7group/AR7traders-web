@@ -99,8 +99,32 @@ const BRAND_NAMES = {
   audi: 'Audi', suzuki: 'Suzuki', subaru: 'Subaru', mitsubishi: 'Mitsubishi', daihatsu: 'Daihatsu',
   'rolls-royce': 'Rolls-Royce', bentley: 'Bentley', lamborghini: 'Lamborghini', ferrari: 'Ferrari',
   bugatti: 'Bugatti', mclaren: 'McLaren', mini: 'MINI', volkswagen: 'Volkswagen', ford: 'Ford',
-  chevrolet: 'Chevrolet', hyundai: 'Hyundai', kia: 'Kia', volvo: 'Volvo', jeep: 'Jeep'
+  chevrolet: 'Chevrolet', hyundai: 'Hyundai', kia: 'Kia', volvo: 'Volvo', jeep: 'Jeep',
+  // 2026-12-18: the showroom has carried an Aston Martin DB11 for months. It was
+  // the one make in stock missing from this map, so `/cars/aston-martin` — a link
+  // every Aston Martin car page publishes — title-cased a raw slug into
+  // "Aston-Martin" and the head refused the landing entirely (see knownBrand).
+  'aston-martin': 'Aston Martin'
 };
+
+/**
+ * A make we publish by name — from a display name ("Aston Martin") or a slug
+ * ("aston-martin") — or null for anything else.
+ *
+ * 2026-12-18: this site had TWO brand lists and they disagreed. Routing knew 28
+ * makes (BRAND_NAMES above) and linked `/cars/<make>` for every one of them,
+ * while the head kept its own private list of 20 (`SEO_BRANDS` in seo.js). A
+ * crossing of the two — Aston Martin, MINI, Volkswagen, Ford, Chevrolet,
+ * Hyundai, Kia, Volvo, Jeep — rendered the PLINTH: the plain `/inventory` head,
+ * canonical and title, under a URL that promised a brand page. One list now,
+ * and `canonicalBrand()` in seo.js reads it, so a landing that exists in the
+ * link graph also exists in the head.
+ */
+export function knownBrand(value) {
+  const key = String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!key) return null;
+  return BRAND_NAMES[key] || null;
+}
 
 export function brandFromSlug(slug) {
   const key = String(slug || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');

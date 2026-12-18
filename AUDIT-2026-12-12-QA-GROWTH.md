@@ -1059,3 +1059,64 @@ model×market page and a German brand landing, and pins the English car title
 byte-for-byte so the default never drifts. The old assertion that dynamic
 landings "stay English" was replaced — it described the behaviour this round
 removes.
+
+### 8.23 One photograph per China car, and four heads that named the wrong page (2026-12-18)
+
+**The owner's report.** A screenshot of the China cars desk: every preview read
+`1 of 1 photograph(s) kept` and explained itself as *"Only 1 publishable
+photograph — the page shows one."* The page did not show one.
+
+**Cause, reproduced before anything was changed.** In `pickLhdGallery()`
+(`src/lhd-source.js`) the *declared* gallery did double duty as an order and as a
+ceiling. Order of trust was: what the page declares its gallery to be → uploads
+named after the product slug → (only if the page says nothing) everything clean.
+bymotorcar's JSON-LD echoes the featured image, and that filename still starts
+with the product slug, so the first set was non-empty — and the five real gallery
+photographs beside it (`IMG_2041.jpg` and friends, no longer named after the
+slug) were discarded. Nothing was *rejected*, so the desk honestly reported a
+single-photo page that never existed. Reproduced against the real parser: five
+gallery uploads + one slug-named declared image → **1 kept**, 0 rejected.
+
+**Fix.** The declared set leads; it no longer caps. `pickLhdGallery()` takes
+`gallerySweep`, which `parseLhdProduct()` sets when the sweep actually read the
+page's own product-gallery block — where every image is this car's by
+construction. The same page now yields 6. Where there is **no** wrapper the sweep
+is the whole document (header carousel, brand plate, other cars), so the set is
+still not widened — the 2026-12-13 "3-4 unnecessary images of other cars" fault
+cannot come back. Tests: `scripts/lhd-source.test.mjs` pins all three behaviours
+(six kept with a gallery block, one kept without, a genuinely single-photo page
+still reported as one).
+
+**A whole-site sweep, and what it found.** `scripts/route-sweep.test.jsx` — new,
+wired as `test:route-sweep` — boots the real app in jsdom, crawls every internal
+link from `/`, adds the deep routes nothing links to (all 27 destination guides,
+brand/model/model×market landings, a vehicle, a machine, both catalogues, the
+legal pages, the call room, an unknown path) and audits 173 routes for: the error
+boundary, `console.error`, exactly one `<h1>`, an absolute canonical, a title, a
+unique title among self-canonical pages, and one canonical per page. Four real
+defects came out of it:
+
+1. **One car, two URLs** — `/inventory/43` and `/inventory/<stock ref>` each
+   canonicalised to *itself*, so a single vehicle was two indexable pages
+   splitting its own ranking. The canonical is now the public reference
+   (`carRef`), which is also what the sitemap and every internal link use.
+2. **`/cars/aston-martin` served the whole inventory** under the inventory title
+   and canonical. Two brand lists existed — routing knew 28 makes, the head knew
+   20 — and Aston Martin (in stock, linked from its own car page) was in neither
+   the head's list nor the name map. There is now one list,
+   `knownBrand()` in `sitemap-helpers.js`, and `/cars/aston-martin` has its own
+   head: *Used Aston Martin Cars for Export from Japan*.
+3. **An invented URL rendered the home page**, with the home title, the home
+   description, a self-canonical and no noindex: every mistyped address became
+   another indexable copy of `/`. Unknown routes now carry
+   *Page not found | AR7 Traders*, `noindex,nofollow`, and canonical `/`.
+4. **`/call/<room>` borrowed the home page's title** — the tab open during a call
+   read "Car Exporter from Japan & China…". It has its own title now (still
+   noindex; `call` joined the SEO agent's staff-route list, so the audit judges
+   it as private rather than as a page that forgot to be indexable).
+
+**Not changed, on purpose.** Model pages for a single trim
+(`/cars/toyota/alphard-2-5s-c-package`) still exist as their own URLs — rolling
+trims up to the base model is a product decision about which pages we want to
+rank, not a bug, and it belongs in the growth plan rather than a Friday fix. The
+crawler head endpoint still serves English for `?lang=` variants (see §8.22).
