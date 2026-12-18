@@ -813,5 +813,58 @@ for (const page of ['crm', 'account', 'portal', 'studio']) {
     '.route-fallback reserves (at least) the viewport height');
 }
 
+// ---------------------------------------------------------------------------
+// The whole-site sweep's findings, pinned (2026-12-18)
+// ---------------------------------------------------------------------------
+// A jsdom crawl of every page the site publishes (scripts/route-sweep.test.jsx)
+// found three heads that described the wrong page. Each gets its test here.
+console.log('\n-- one URL per page: the sweep’s findings --');
+{
+  const canonical = () => document.head.querySelector('link[rel="canonical"]')?.href;
+  const robots = () => document.head.querySelector('meta[name="robots"]')?.getAttribute('content') || '';
+  document.documentElement.setAttribute('data-lang', 'en');
+
+  // 1. A car reached by its internal id must canonicalise to its public stock
+  //    ref: the same car is reachable as /inventory/43 and
+  //    /inventory/0710232A30260801W001, and both used to canonicalise to
+  //    themselves — one car, two indexable URLs, half the ranking each.
+  const withStockRef = { ...car43, stock_no: '0710232A30260801W001' };
+  applySeo('inventory', '43', withStockRef);
+  ok(canonical() === 'https://ar7traders.com/inventory/0710232A30260801W001',
+    `a car opened by its internal id canonicalises to its stock ref (${canonical()})`);
+  ok(jsonld('vehicle-jsonld')?.url === 'https://ar7traders.com/inventory/0710232A30260801W001',
+    '…and the Car JSON-LD names that same URL');
+  ok(jsonld('breadcrumb-jsonld')?.itemListElement?.[2]?.item === 'https://ar7traders.com/inventory/0710232A30260801W001',
+    '…and so does the breadcrumb leaf');
+  applySeo('inventory', '0710232A30260801W001', withStockRef);
+  ok(canonical() === 'https://ar7traders.com/inventory/0710232A30260801W001',
+    'the stock-ref URL is its own canonical');
+  ok(document.title === '2023 Toyota Harrier S — Japan export | AR7 Traders',
+    'and it is the same car page, not a second one');
+  // A row with neither a stock ref nor an id must not publish "undefined".
+  applySeo('inventory', 'AR7-26001', { make: 'Rolls-Royce', model: 'Ghost', year: 2023, image: '/assets/lux/rolls-royce-ghost.webp' });
+  ok(canonical() === 'https://ar7traders.com/inventory/AR7-26001',
+    'a row with no stock ref falls back to the ref it was opened on');
+
+  // 2. `/cars/aston-martin` — a URL a car page links — used to render the whole
+  //    inventory under the inventory title, because the head kept its own short
+  //    brand list. There is one list now, and every make in stock has a landing.
+  for (const make of ['Aston Martin', 'MINI', 'Volkswagen', 'Ford', 'Chevrolet', 'Hyundai', 'Kia', 'Volvo', 'Jeep']) {
+    const seo = brandSeo(make);
+    ok(!!seo && seo.make === make, `${make} has a brand landing of its own`);
+  }
+  ok(brandSeo('Notabrand') === null, 'an unknown make still gets no landing — nothing thin is invented');
+  const aston = carsLandingSeo('Aston Martin', null, 1);
+  ok(!!aston && /Aston Martin/.test(aston.title) && aston.canonicalPath === '/cars/aston-martin',
+    `the Aston Martin landing has its own head and canonical (${aston?.title})`);
+
+  // 3. /call/<room> is open in a tab during a call; it used to borrow the home
+  //    page's title (and its share preview).
+  applySeo('call', 'room-abc');
+  ok(document.title === PAGE_SEO.call[0] && document.title !== PAGE_SEO.home[0],
+    `the call room has its own title (${document.title})`);
+  ok(/noindex/.test(robots()), '…and stays out of the index');
+}
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

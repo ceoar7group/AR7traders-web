@@ -67,7 +67,11 @@ const robotsTxt = () => {
   try { return read('public/robots.txt'); } catch { return ''; }
 };
 
-const STAFF_PAGES = new Set(['crm', 'account', 'portal', 'studio', 'seo']);
+// `call` joined the list on 2026-12-18 with its own PAGE_SEO entry: it is the
+// private browser voice room an agent shares, noindex and robots-disallowed by
+// design, so the audit must judge it as staff-only rather than as a page that
+// forgot to be indexable.
+const STAFF_PAGES = new Set(['crm', 'account', 'portal', 'studio', 'seo', 'call']);
 
 // Pages that are not written to win a search query, so the keyword-coverage
 // check would only produce noise: staff routes and utility pages.
