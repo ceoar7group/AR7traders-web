@@ -688,9 +688,13 @@ export function LhdDesk({ token, notify = () => {}, isAdmin = true, onRefresh = 
                         )}
                         {car?.photoShort && (
                           <p className="lhd-preview-warn">
-                            Only {allPhotos.length} publishable photograph{allPhotos.length === 1 ? '' : 's'} — the page shows
-                            {allPhotos.length === 1 ? ' one' : ' few'}. Tick "Refresh cars already in the desk" and run again
-                            with a link if you want a fuller gallery.
+                            Only {allPhotos.length} publishable photograph{allPhotos.length === 1 ? '' : 's'} —{' '}
+                            {car?.gallery_source === 'none'
+                              // 2026-12-18: the desk used to claim "the page shows one" whenever it found one
+                              // photograph, and it was wrong twice. Say what was actually read instead.
+                              ? 'no photo gallery could be read from the source page.'
+                              : `the page shows ${allPhotos.length === 1 ? 'one' : 'few'}.`}{' '}
+                            Tick "Refresh cars already in the desk" and run again with a link if you want a fuller gallery.
                           </p>
                         )}
                         {car?.url && (

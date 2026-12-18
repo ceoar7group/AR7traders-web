@@ -18,7 +18,8 @@
 import {
   LHD_SOURCES, DEFAULT_LHD_SOURCE, normalizeLhdSource, normalizeLhdSort,
   parseLhdListing, parseLhdProduct, filterAndSortLhd, lhdListingUrl,
-  lhdSearchUrl, lhdMatchesQuery, lhdSitemapCandidates, parseLhdSitemap
+  lhdSearchUrl, lhdMatchesQuery, lhdSitemapCandidates, parseLhdSitemap,
+  lhdGalleryApiUrl, lhdApiGalleryPhotos, lhdProductSlug, pickLhdGallery, splitLhdPhotos
 } from '../src/lhd-source.js';
 import {
   SCRAPER_UA, MAX_SCRAPER_MACHINES, SCRAPER_DELAY_MS, SCRAPER_FETCH_TIMEOUT_MS,
@@ -281,6 +282,33 @@ export async function runLhdScraper(db, {
     if (!res.ok) { warnings.push(`Could not read ${cand.url} (${describeFetchFailure(res)}).`); continue; }
     stats.fetched++;
     const detail = parseLhdProduct(res.text, { url: cand.url, sourceKey });
+    // ---- 2b. a page that carries only its featured photograph ---------------
+    // 2026-12-18 (owner, third report of the same fault): the source's theme now
+    // draws a car's photographs with JavaScript. The served product page holds
+    // the featured image and nothing else, so the page read honestly returns one
+    // photograph — and the desk showed "1 of 1 photograph(s) kept" for every car
+    // while the site itself showed six. The addresses are read from the source's
+    // own product data (the store API the page draws from: public, no key, and
+    // allowed by its robots.txt), then handled like any other set — watermark
+    // rule, originals, de-duplication, same order. Only a thin page is re-read,
+    // so a normal catalogue costs exactly one request per car as before.
+    if (detail.images.length < 2) {
+      const apiUrl = lhdGalleryApiUrl(sourceKey, cand.url);
+      if (apiUrl && (await pathAllowed(apiUrl))) {
+        const apiRes = await pacedFetch(apiUrl);
+        if (apiRes.ok) {
+          const apiPhotos = lhdApiGalleryPhotos(apiRes.text);
+          const fromApi = pickLhdGallery(apiPhotos, { slug: lhdProductSlug(cand.url), max: 12 });
+          if (fromApi.length > detail.images.length) {
+            const { rejected: apiRejected, dropped: apiDropped } = splitLhdPhotos(apiPhotos);
+            detail.images = fromApi;
+            detail.gallery_source = 'api';
+            detail.photos_rejected = (detail.photos_rejected || 0) + apiRejected.length;
+            detail.photos_dropped = [...(Array.isArray(detail.photos_dropped) ? detail.photos_dropped : []), ...apiDropped].slice(0, 12);
+          }
+        }
+      }
+    }
     const merged = {
       ...cand, ...detail,
       // A card's own photo is kept only if it is clean; the detail gallery
