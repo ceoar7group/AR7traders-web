@@ -208,6 +208,12 @@ export default {
       800
     ]
   },
+  "/assets/covers/china-vehicle-exports-vessel.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/container-lashing-car.webp": {
     "width": 1280,
     "variants": [
@@ -360,6 +366,30 @@ export default {
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/suzuki-hustler-kei-yard.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
+  "/assets/covers/toyota-camry-sedan-yard.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
+  "/assets/covers/toyota-prius-hybrid-yard.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
+  "/assets/covers/toyota-raize-compact-suv-yard.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/showroom/angle-01.webp": {

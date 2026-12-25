@@ -195,30 +195,162 @@ const LOGISTICS_COVERS = [
   '/assets/covers/cargo-ship-horizon.webp',
   '/assets/covers/customs-stamp-documents.webp'
 ];
-// Assets whose CONTENT shows a brand (verified by eye, not by filename).
-// suggestCoverFixes uses this to catch a cover wearing the WRONG make —
-// the filename-derived guess is overridden where the filename lies.
-const COVER_BRANDS = {
-  '/assets/japan-used-car-export-stock-honda-vezel--1.webp': 'nissan',
-  '/assets/japan-used-car-export-stock-honda-vezel--2.webp': 'toyota',
-  '/assets/japan-used-car-export-stock-honda-vezel--3.webp': 'toyota',
-  '/assets/japan-used-car-export-stock-honda-vezel--4.webp': 'honda',
-  '/assets/japan-used-car-export-stock-honda-vezel--5.webp': 'honda',
-  '/assets/japan-used-car-export-stock-nissan-serena-1.webp': 'nissan',
-  '/assets/og/inventory.jpg': 'toyota',
-  '/assets/og/auction.jpg': 'honda',
-  '/assets/og/help.jpg': 'toyota',
-  '/assets/used-japanese-cars-auction-export-toyota-5.webp': 'nissan',
-  '/assets/showroom/hero-02-v2.webp': 'lamborghini'
+// What each photograph ACTUALLY shows — make, model AND body style, audited by
+// eye on 2026-12-25 after the owner sent four screenshots of the live news
+// grid: the SUV guide wore a Toyota Vellfire (a people carrier), the MPV guide
+// wore a Lexus RX (an SUV), the Prius guide wore a Vellfire, and the Hustler
+// guide wore another dealer's lot. The old table only recorded the MAKE, so a
+// Toyota wearing a Toyota badge passed while showing the wrong car — which is
+// exactly what the owner saw. Three facts per picture now, because a filename
+// can lie (honda-vezel--1 is a Nissan Serena) and a matching badge can still
+// be the wrong vehicle.
+//
+// Anything NOT in this table is a neutral scene: an auction hall, a port, a
+// container, an engine bay, a desk of documents. Those make no claim about a
+// car, so they are always usable — and they are the honest choice when the
+// article is about a model we hold no photograph of.
+const COVER_CONTENT = {
+  '/assets/used-japanese-cars-auction-export-toyota-1.webp': { make: 'toyota', model: 'noah', body: 'mpv' },
+  '/assets/used-japanese-cars-auction-export-toyota-2.webp': { make: 'toyota', model: 'vellfire', body: 'mpv' },
+  '/assets/used-japanese-cars-auction-export-toyota-3.jpg': { make: 'toyota', model: 'land cruiser', body: 'suv' },
+  '/assets/used-japanese-cars-auction-export-toyota-4.webp': { make: 'toyota', model: 'vellfire', body: 'mpv' },
+  '/assets/japan-used-car-export-inventory-toyota-h-3.webp': { make: 'toyota', model: 'sienna', body: 'mpv' },
+  '/assets/japan-used-car-export-inventory-toyota-h-4.webp': { make: 'toyota', model: 'harrier', body: 'suv' },
+  '/assets/japan-used-car-export-inventory-toyota-h-5.webp': { make: 'lexus', model: 'rx', body: 'suv' },
+  '/assets/japan-used-car-export-stock-honda-vezel--1.webp': { make: 'nissan', model: 'serena', body: 'mpv' },
+  '/assets/japan-used-car-export-stock-honda-vezel--2.webp': { make: 'toyota', model: 'vitz', body: 'hatch' },
+  '/assets/japan-used-car-export-stock-honda-vezel--3.webp': { make: 'toyota', model: 'vitz', body: 'hatch' },
+  '/assets/japan-used-car-export-stock-honda-vezel--4.webp': { make: 'honda', model: 'vezel', body: 'suv' },
+  '/assets/japan-used-car-export-stock-nissan-serena-1.webp': { make: 'nissan', model: 'serena', body: 'mpv' },
+  '/assets/og/inventory.jpg': { make: 'toyota', model: 'noah', body: 'mpv' },
+  '/assets/og/auction.jpg': { make: 'honda', model: 'vezel', body: 'suv' },
+  '/assets/og/help.jpg': { make: 'toyota', model: 'sienna', body: 'mpv' },
+  '/assets/showroom/hero-02-v2.webp': { make: 'lamborghini', model: 'huracan', body: 'coupe' },
+  // 2026-12-25: three photographs of the model the article is about, made for
+  // the guides that had no honest picture at all (Prius, Hustler, Raize).
+  '/assets/covers/toyota-prius-hybrid-yard.webp': { make: 'toyota', model: 'prius', body: 'hatch' },
+  '/assets/covers/suzuki-hustler-kei-yard.webp': { make: 'suzuki', model: 'hustler', body: 'kei' },
+  '/assets/covers/toyota-raize-compact-suv-yard.webp': { make: 'toyota', model: 'raize', body: 'suv' },
+  '/assets/covers/toyota-camry-sedan-yard.webp': { make: 'toyota', model: 'camry', body: 'sedan' },
+  // The same Land Cruiser as the site-wide share photograph, cropped above the
+  // auction house's burned-in "CSO Ref" strip — the share card keeps the
+  // original (its dimensions are declared in the head), articles get this one.
+  '/assets/toyota-land-cruiser-300-export-yard.webp': { make: 'toyota', model: 'land cruiser', body: 'suv' }
+  // /assets/covers/china-vehicle-exports-vessel.webp is deliberately absent: a
+  // car carrier at the quay makes no claim about any vehicle.
+};
+// Assets whose CONTENT shows a brand — kept as the flat name the rest of the
+// module already reasons with, derived so it can never drift from the audit.
+const COVER_BRANDS = Object.fromEntries(
+  Object.entries(COVER_CONTENT).map(([path, shown]) => [path, shown.make])
+);
+// Model names that may appear in a title, and the make each one belongs to.
+const COVER_MODELS = {
+  prius: 'toyota', raize: 'toyota', camry: 'toyota', harrier: 'toyota',
+  noah: 'toyota', voxy: 'toyota', alphard: 'toyota', vellfire: 'toyota',
+  sienna: 'toyota', 'land cruiser': 'toyota', landcruiser: 'toyota', vitz: 'toyota',
+  yaris: 'toyota', corolla: 'toyota',
+  hustler: 'suzuki', spacia: 'suzuki', swift: 'suzuki', jimny: 'suzuki',
+  vezel: 'honda', fit: 'honda', 'n box': 'honda',
+  serena: 'nissan', note: 'nissan', 'x trail': 'nissan', skyline: 'nissan',
+  rx: 'lexus', lx: 'lexus', 'lc 500': 'lexus'
+};
+// Body-style words that may appear in a title.
+const COVER_BODIES = {
+  suv: 'suv', suvs: 'suv', mpv: 'mpv', mpvs: 'mpv', 'people carrier': 'mpv',
+  minivan: 'mpv', van: 'mpv', sedan: 'sedan', sedans: 'sedan',
+  hatchback: 'hatch', hatch: 'hatch', kei: 'kei', wagon: 'wagon',
+  coupe: 'coupe', truck: 'truck'
 };
 // Covers that must never appear on an article at all: competitor or dealer
-// branding is visible in the picture.
+// branding is visible in the picture. Extended 2026-12-25 after the owner
+// caught another dealer's signage (and a BE FORWARD stock photo) on live
+// guides: every toyota-h-* file carries a third-party watermark, vezel--5 is
+// another dealership's lot, and the inventory/* files are dealer listings with
+// the seller's banners burned in.
 const BANNED_COVERS = new Set([
   '/assets/japan-used-car-export-inventory-toyota-h-1.webp',
   '/assets/japan-used-car-export-inventory-toyota-h-2.webp',
+  '/assets/japan-used-car-export-inventory-toyota-h-3.webp',
+  '/assets/japan-used-car-export-inventory-toyota-h-4.webp',
   '/assets/used-japanese-cars-auction-export-toyota-5.webp',
-  '/assets/japanese-car-auction-inspection-shipping-5.webp'
+  '/assets/japanese-car-auction-inspection-shipping-5.webp',
+  '/assets/japan-used-car-export-stock-honda-vezel--5.webp',
+  '/assets/inventory/700052000730260404001.webp',
+  '/assets/inventory/700054141330260802005.webp',
+  '/assets/inventory/700056103730260717002.webp',
+  '/assets/inventory/700071023230260801001.webp',
+  '/assets/inventory/700100197430260726001.webp',
+  '/assets/inventory/988026080300208264002.webp'
 ]);
+
+/** What an article is about, read from its title: make, model, body style. */
+export const coverSubjectOf = title => {
+  // One flat, punctuation-free copy of the title, so a token test never
+  // needs a regex: 'land cruiser' and 'mpv' are matched the same way.
+  const t = ' ' + String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const word = token => t.includes(' ' + token + ' ');
+  const model = Object.keys(COVER_MODELS).find(word) || null;
+  const bodyKey = Object.keys(COVER_BODIES).find(word) || null;
+  const make = KNOWN_MAKES.find(b => t.includes(b)) || (model ? COVER_MODELS[model] : null);
+  return { make: make || null, model, body: bodyKey ? COVER_BODIES[bodyKey] : null };
+};
+
+/** What a photograph shows, or null when it is a scene making no car claim. */
+export const coverDepicts = image => COVER_CONTENT[String(image || '').trim()] || null;
+
+/**
+ * Does this picture belong on an article with this title?
+ * A scene always fits. A car photograph fits only when it is the car (or at
+ * least the body style, or the make) the article is about: an SUV guide never
+ * wears a Vellfire, a Prius guide never wears one either.
+ */
+export const coverFits = (title, image) => {
+  const img = String(image || '').trim();
+  if (!img) return false;
+  if (BANNED_COVERS.has(img)) return false;
+  const shown = coverDepicts(img);
+  if (!shown) return true; // a scene: no car, nothing to contradict
+  const subject = coverSubjectOf(title);
+  if (subject.model) return shown.model === subject.model;
+  if (subject.body) return shown.body === subject.body;
+  if (subject.make) return shown.make === subject.make;
+  return true;
+};
+
+/** Why a picture was rejected, in words the desk can show the operator. */
+const mismatchReason = (title, shown) => {
+  const subject = coverSubjectOf(title);
+  if (subject.model && shown.model !== subject.model) {
+    return `cover shows a ${shown.make} ${shown.model}, the article is about the ${subject.model}`;
+  }
+  if (subject.body && shown.body !== subject.body) {
+    return `cover shows a ${shown.make} ${shown.model} (${shown.body.toUpperCase()}), the article is about ${subject.body.toUpperCase()}s`;
+  }
+  return `cover shows a ${shown.make}, the title says ${subject.make}`;
+};
+
+// Pictures of a real car in the body style a guide is about, and of the exact
+// model where we own one. Used before the neutral-scene pool so a body-style
+// guide can show a car of that shape instead of yet another port.
+const BODY_COVERS = {
+  suv: [
+    '/assets/japan-used-car-export-inventory-toyota-h-5.webp',
+    '/assets/toyota-land-cruiser-300-export-yard.webp'
+  ],
+  mpv: [
+    '/assets/used-japanese-cars-auction-export-toyota-4.webp',
+    '/assets/used-japanese-cars-auction-export-toyota-2.webp',
+    '/assets/used-japanese-cars-auction-export-toyota-1.webp'
+  ]
+};
+const MODEL_COVERS = {
+  prius: ['/assets/covers/toyota-prius-hybrid-yard.webp'],
+  hustler: ['/assets/covers/suzuki-hustler-kei-yard.webp'],
+  raize: ['/assets/covers/toyota-raize-compact-suv-yard.webp'],
+  camry: ['/assets/covers/toyota-camry-sedan-yard.webp'],
+  'land cruiser': ['/assets/toyota-land-cruiser-300-export-yard.webp']
+};
 
 // ---------------------------------------------------------------------------
 // Cover image doctor (2026-11-10 owner: "make a function in CRM to fix such
@@ -265,29 +397,32 @@ export function suggestCoverFixes(articles = []) {
     id: a.id, title: text(a.title), image: text(a.image || a.img)
   }));
   const used = new Set(rows.map(r => coverSceneOf(r.image)).filter(Boolean));
-  // Title↔image affinity: the picture really showing the title's make beats
-  // everything; a neutral picture beats a wrong-make one.
+  // Title↔image affinity: the picture really showing the title's subject beats
+  // everything; a neutral scene beats a wrong car.
   const affinity = r => {
-    const want = titleMakeOf(r.title);
-    const got = imageMakeOf(r.image);
-    if (want && got === want) return 2;
-    if (got && want && got !== want) return -1;
-    return 0;
+    const shown = coverDepicts(r.image);
+    const subject = coverSubjectOf(r.title);
+    if (!shown) return 0;
+    if (subject.model && shown.model === subject.model) return 3;
+    if (subject.body && shown.body === subject.body) return 2;
+    if (subject.make && shown.make === subject.make) return 1;
+    return -1;
   };
   const nextFree = r => {
-    const want = titleMakeOf(r.title);
+    const subject = coverSubjectOf(r.title);
     const logistics = /shipp|freight|port|roro|container|clearance|lane/i.test(r.title);
     const pools = [
-      ...(want && BRAND_COVERS[want] ? [BRAND_COVERS[want]] : []),
+      ...(subject.model && MODEL_COVERS[subject.model] ? [MODEL_COVERS[subject.model]] : []),
+      ...(subject.body && BODY_COVERS[subject.body] ? [BODY_COVERS[subject.body]] : []),
+      ...(subject.make && BRAND_COVERS[subject.make] ? [BRAND_COVERS[subject.make]] : []),
       ...(logistics ? [LOGISTICS_COVERS] : []),
       GENERIC_COVERS, LOGISTICS_COVERS
     ];
     for (const pool of pools) for (const img of pool) {
-      // Never hand out a banned asset, and never hand a WRONG make's picture
-      // to a titled guide — a Suzuki guide takes a neutral yard over a Toyota.
-      const poolMake = imageMakeOf(img);
-      if (BANNED_COVERS.has(img)) continue;
-      if (want && poolMake && poolMake !== want) continue;
+      // Never hand out a banned asset, and never hand a picture of the wrong
+      // car to a titled guide — a Prius guide takes a neutral yard over a
+      // Vellfire, and an SUV guide over a people carrier (2026-12-25).
+      if (!coverFits(r.title, img)) continue;
       const scene = coverSceneOf(img);
       if (!used.has(scene)) { used.add(scene); return img; }
     }
@@ -300,12 +435,15 @@ export function suggestCoverFixes(articles = []) {
     const to = nextFree(r);
     if (to) { fixed.add(r.id); fixes.push({ id: r.id, title: r.title, from, to, reason }); }
   };
-  // 1. Banned branding and 2. wrong make — worst first.
+  // 1. Banned branding and 2. the wrong car — worst first. "Wrong" is no
+  // longer just a wrong badge: the body style and the model are checked too,
+  // because the owner's screenshots showed a Vellfire on the SUV guide and a
+  // Lexus RX on the MPV guide — both Toyota/Lexus, both the wrong vehicle.
   for (const r of rows) {
     if (!r.image) continue;
     if (BANNED_COVERS.has(r.image)) { propose(r, r.image, 'competitor branding visible in the picture'); continue; }
-    const want = titleMakeOf(r.title), got = imageMakeOf(r.image);
-    if (want && got && got !== want) propose(r, r.image, `cover shows a ${got}, the title says ${want}`);
+    const shown = coverDepicts(r.image);
+    if (shown && !coverFits(r.title, r.image)) propose(r, r.image, mismatchReason(r.title, shown));
   }
   // 3. Missing covers, in list order.
   for (const r of rows) {
@@ -355,9 +493,16 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
   // six destination checklists all shipped wearing the same port aerial
   // (2026-11-10 owner screenshot).
   const fallbackUse = new Map();
+  // Optional last argument { title } makes a pick subject-aware: a titled
+  // guide only ever gets a picture that belongs on it (see coverFits), so a
+  // "Used SUVs" page can no longer be handed a people carrier just because
+  // the filename said 'toyota' (2026-12-25 owner screenshots).
   const pickCover = (...pools) => {
+    const last = pools[pools.length - 1];
+    const opts = last && typeof last === 'object' && !Array.isArray(last) ? pools.pop() : {};
+    const fits = img => (!opts.title ? true : coverFits(opts.title, img));
     for (const pool of pools) for (const img of pool) {
-      if (BANNED_COVERS.has(img)) continue;
+      if (BANNED_COVERS.has(img) || !fits(img)) continue;
       const scene = coverSceneOf(img);
       if (!usedCovers.has(scene)) { usedCovers.add(scene); return img; }
     }
@@ -365,11 +510,11 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
     // spread across the pool instead of stacking on one image.
     let best = null, bestCount = Infinity;
     for (const pool of pools) for (const img of pool) {
-      if (BANNED_COVERS.has(img)) continue;
+      if (BANNED_COVERS.has(img) || !fits(img)) continue;
       const n = fallbackUse.get(coverSceneOf(img)) || 0;
       if (n < bestCount) { best = img; bestCount = n; }
     }
-    best = best || GENERIC_COVERS[0];
+    best = best || GENERIC_COVERS.find(fits) || GENERIC_COVERS[0];
     fallbackUse.set(coverSceneOf(best), (fallbackUse.get(coverSceneOf(best)) || 0) + 1);
     return best;
   };
@@ -406,11 +551,12 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
       'AR7 Traders sources vehicles through Japanese auctions and dealer stock; website prices are indicative FOB figures and the binding figure is always the written quotation.',
       'Browsing the live stock: ar7traders.com/inventory filters by make, body type, fuel and budget.'
     ];
+    const makeTitle = `Buying a used ${make} from Japan: what's in stock right now`;
     push({
       id: 'make-' + make.toLowerCase().replace(/\s+/g, '-'),
-      title: `Buying a used ${make} from Japan: what's in stock right now`,
+      title: makeTitle,
       cat: 'BUYING GUIDE', kind: 'guide',
-      img: pickCover(BRAND_COVERS[make.toLowerCase()] || [], GENERIC_COVERS),
+      img: pickCover(BRAND_COVERS[make.toLowerCase()] || [], GENERIC_COVERS, { title: makeTitle }),
       why: `${stock.length} ${make} vehicles live — searches for "used ${make.toLowerCase()} from japan" land on competitors' pages today.`,
       facts
     });
@@ -483,11 +629,18 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
     const kms = stock.map(c => Number(String(c.km || '').replace(/[^0-9]/g, ''))).filter(n => n > 0);
     const fuels = [...new Set(stock.map(c => text(c.fuel)).filter(Boolean))];
     const bodies = [...new Set(stock.map(c => text(c.body)).filter(Boolean))];
+    // A model guide is about ONE car, so only a picture of that car (or a
+    // scene that makes no car claim at all) is allowed on it.
+    const modelTitle = `Used ${label} from Japan: years, mileage and what's in stock`;
+    const modelKey = coverSubjectOf(label).model;
     push({
       id: 'model-' + slugOf(label),
-      title: `Used ${label} from Japan: years, mileage and what's in stock`,
+      title: modelTitle,
       cat: 'BUYING GUIDE', kind: 'guide',
-      img: pickCover(BRAND_COVERS[String(stock[0].make).toLowerCase()] || [], GENERIC_COVERS),
+      img: pickCover(
+        MODEL_COVERS[modelKey] || [], BRAND_COVERS[String(stock[0].make).toLowerCase()] || [],
+        GENERIC_COVERS, { title: modelTitle }
+      ),
       why: `${stock.length} ${label} units are listed right now; the model name is what buyers actually search, and no page on the site owns it yet.`,
       facts: [
         `AR7 Traders currently lists ${stock.length} ${label} ${stock.length === 1 ? 'vehicle' : 'vehicles'} for export on ar7traders.com.`,
@@ -538,11 +691,14 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
       ? [...years].sort((a, b) => a - b)[Math.floor((years.length - 1) / 2)]
       : null;
 
+    // A body-style guide gets a photograph of that body style when the pool
+    // owns one — an SUV page should show an SUV, not a Vellfire.
+    const bodyTitle = `Used ${bodyPlural(body, { headline: true })} from Japan: what's in stock and what they cost`;
     push({
       id: 'body-' + slugOf(body),
-      title: `Used ${bodyPlural(body, { headline: true })} from Japan: what's in stock and what they cost`,
+      title: bodyTitle,
       cat: 'BUYING GUIDE', kind: 'guide',
-      img: pickCover(GENERIC_COVERS),
+      img: pickCover(BODY_COVERS[text(body).toLowerCase()] || [], GENERIC_COVERS, { title: bodyTitle }),
       why: `"used ${text(body).toLowerCase()} from japan" is a body-style query; ${stock.length} units are live, so the page can answer it with real listings.`,
       facts: [
         `AR7 Traders currently lists ${stock.length} ${bodyPlural(body)} for export from Japan.`,

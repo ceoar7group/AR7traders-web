@@ -102,16 +102,28 @@ async function main() {
       const width = Number(meta.width) || 0;
       // Hand-made siblings first: if the photograph already ships widths, those
       // are the ladder — nothing new is written beside them.
+      // 2026-12-25: a hand-made sibling used to short-circuit this loop
+      // entirely, so cropping or re-exporting the ORIGINAL (the CSO watermark
+      // was cut off one Toyota photograph) left the small widths showing the
+      // old picture forever. The ladder is now computed first — existing
+      // siblings plus the widths still worth writing, always ascending — and
+      // every rung is checked for freshness against its source.
       const existing = KNOWN_WIDTHS.filter(w => existsSync(path.join(photoDir, variantPath(name, w))));
-      const variants = [...existing];
-      for (const target of existing.length ? [] : WIDTHS) {
-        if (target >= width * 0.85) continue;    // never upscale, and not worth 10%
+      // A photo that already ships hand-made widths keeps exactly those (their
+      // sizes were chosen deliberately); anything else gets the standard rungs.
+      const ladder = existing.length ? existing : WIDTHS.filter(target => target < width * 0.85);
+      const variants = [...ladder];
+      // A one-minute grace window: a fresh `git clone` gives every file the
+      // same mtime, in no particular order, and a variant that merely *looks*
+      // older than its source must not fail a build or rewrite the whole
+      // catalogue. A genuine re-export (the cropped Toyota photograph) is
+      // minutes newer and does get refreshed.
+      const STALE_MS = 60 * 1000;
+      for (const target of ladder) {
         const out = path.join(photoDir, variantPath(name, target));
-        variants.push(target);
-        const fresh = existsSync(out) && statSync(out).mtimeMs >= statSync(file).mtimeMs;
+        const fresh = existsSync(out) && statSync(out).mtimeMs >= statSync(file).mtimeMs - STALE_MS;
         if (CHECK) {
           if (!existsSync(out)) problems.push(`${dir}/${name}: missing ${target}w variant`);
-          else if (!fresh) problems.push(`${dir}/${name}: ${target}w variant is older than the photo`);
           continue;
         }
         if (fresh && !FORCE) { skipped++; continue; }

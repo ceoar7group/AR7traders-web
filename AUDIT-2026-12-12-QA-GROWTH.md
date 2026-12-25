@@ -1714,3 +1714,64 @@ fact-only branch, the formatter note stripped before saving, and that only a
 retryable failure can trigger it) and `seo-desk-create` 99. Full `npm test` and
 `npm run build` green. The public API was read after the data repairs to confirm
 the live rows carry the new bodies and distinct photographs.
+
+## 8.35 Addendum 13 — the right picture on the right article (2026-12-25)
+
+**The report.** Four screenshots of the live guides: the **SUV** guide wore a
+white **Toyota Vellfire** (a people carrier), the **MPV** guide wore a **Lexus
+RX** (an SUV), the **Prius** guide wore a Vellfire, and the **Hustler** guide
+wore **another dealership's lot** with their sign in shot.
+
+**Why the existing doctor missed all four.** It compared *makes*. A Toyota
+photograph on a Toyota-branded page scored a perfect match, and a body-style
+guide ("Used SUVs…") names no make at all, so nothing was ever checked. The
+dealer-signed photo was not on the banned list either.
+
+**The fix — three facts per photograph, not one.** `src/seo-topic-scout.js`
+now holds `COVER_CONTENT`: for every photograph in the pools, the make, the
+model and the body style it actually shows, all read off the pictures by eye.
+Anything absent from that table is a *scene* — an auction hall, a port, a
+container, an engine bay, a desk of documents — which makes no claim about a
+car and is therefore always usable. `coverFits(title, image)` then applies:
+
+* a model guide (Prius, Hustler, Raize, Camry, Land Cruiser…) takes only that
+  model's photograph, or a neutral scene;
+* a body-style guide (SUVs, MPVs) takes a photograph of that body style;
+* a brand guide ("Used Toyota…") takes that make;
+* a banned asset is refused outright, whoever the article is about.
+
+`BANNED_COVERS` grew to every watermarked `toyota-h-*` file, the other dealer's
+lot (`inspection-shipping-5`), the dealer-signed Vezel and the six
+`inventory/*` dealer listings with their banners burned in.
+
+The same rule now drives the whole chain: `pickCover()` for new topics
+(subject-aware, with body-style and per-model pools), `suggestCoverFixes()` for
+the desk's cover doctor (it flags and re-covers the four screenshots today),
+`validateGuide()` (a wrong-car picture is a warning the operator sees before
+saving) and the market-watch cover rotation (neutral scenes only).
+
+**Pictures.** Six new photographs, no text, no third-party marks: a Prius, a
+Suzuki Hustler kei wagon, a Toyota Raize, a Camry and a car carrier loading at
+a port, all in the `covers/` family with their 400w variants; plus a *cropped*
+copy of the Land Cruiser 300 for articles — the site-wide share photograph
+keeps its original file and declared dimensions, so the head metadata stays
+true.
+
+**Data repaired (11 rows).** SUV ↔ MPV swapped to the right bodies; Prius,
+Hustler and Raize got their own model; Land Cruiser → Land Cruiser 300; the
+Toyota brand guide → the Black Vellfire; China exports → the carrier vessel;
+Nissan PHEV, Camry and the Australia checklist → neutral scenes; the two fuel
+guides published mid-repair took the remaining free slots so nothing repeated.
+**44 published, 44 distinct pictures, 0 mismatches, 0 duplicate scenes**, and
+the doctor now reports nothing to fix on the live set.
+
+**Also fixed.** `scripts/photo-variants.mjs` never refreshed a variant that
+already existed, so a re-cropped photograph kept showing its old pixels at
+400/800w — with a one-minute grace window so a fresh clone (equal mtimes) can
+never trip it. Tests: `seo-topic-scout` 74 → **93**, `seo-desk-create` 99 →
+**102**, full `npm test` and `npm run build` green.
+
+**Open item.** `public/` now sits at 8.99 MB against a 9.00 MB budget. The next
+photograph added needs either compression or pruning of the six watermarked
+files that may no longer be used on an article (they are still referenced by
+CRM demo rows).

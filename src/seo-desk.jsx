@@ -23,7 +23,7 @@ import { SITE_CANONICAL_ORIGIN, canonicalSiteUrl, isStaffNoindexPath, sitemapLoc
 import { NEWS_CATEGORIES, articleBySlug, articleSlug, MAX_SLUG_LENGTH, getPublishedNews, getNewsCategories, setPublishedNews } from './news-data.js';
 import { updateSettingsCache } from './site-settings.js';
 import { campaignIsLive } from './offers.js';
-import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverSceneOf } from './seo-topic-scout.js';
+import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverSceneOf, coverDepicts, coverFits } from './seo-topic-scout.js';
 import { withProviderRetry, describeProviderFailure, describeProviderProbe } from './seo-provider-failure.js';
 import { MACHINES } from './machinery-data.js';
 import { DEST } from './destinations.js';
@@ -137,6 +137,12 @@ export function validateGuide(form, publishedArticles = getPublishedNews()) {
   const img = String(form.img || '').trim();
   if (!img) errors.img = 'Pick an og:image.';
   else if (!/^\/assets\//.test(img)) errors.img = 'The image must be an existing site asset — a path starting with /assets/.';
+  // 2026-12-25 (owner screenshots: the SUV guide wore a people carrier, the
+  // Prius guide wore a Vellfire): a picture of the WRONG car is worse than no
+  // picture, so the desk says so before the article ships.
+  else if (!coverFits(title, img)) {
+    warnings.push('The picture shows a different vehicle from the one this article is about — pick a neutral scene or a photo of this car.');
+  }
 
   const desc = String(form.desc || '').trim();
   if (!desc) errors.desc = 'A meta description is required.';
@@ -600,7 +606,10 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
   // the first asset whose SCENE no article wears yet.
   const freeGuideAsset = useMemo(() => {
     const worn = new Set(editorArticles.map(r => coverSceneOf(r.image || r.img)).filter(Boolean));
-    return GUIDE_ASSETS.find(a => !worn.has(coverSceneOf(a))) || GUIDE_ASSETS[0];
+    // Scenes only: this default lands on an article whose subject nobody has
+    // read yet, so it must not be a photograph of one particular car.
+    const scenes = GUIDE_ASSETS.filter(a => !coverDepicts(a));
+    return scenes.find(a => !worn.has(coverSceneOf(a))) || scenes[0] || GUIDE_ASSETS[0];
   }, [editorArticles]);
   const [coverFixBusy, setCoverFixBusy] = useState(false);
   const runCoverFixes = async () => {
@@ -816,9 +825,12 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
     const items = newsScan?.items || [];
     const usedCovers = new Set(articles.map(a => a.img).filter(Boolean));
     const usedSlugs = new Set(articles.map(a => articleSlug(a.title)));
+    // Market-watch headlines name all sorts of subjects, so the rotation draws
+    // from neutral scenes only — never a photograph of one specific car.
+    const sceneAssets = GUIDE_ASSETS.filter(a => !coverDepicts(a));
     return items.map((item, index) => {
       const title = item.headline.length > 64 ? item.headline.slice(0, 61).replace(/\s+\S*$/, '') + '…' : item.headline;
-      const cover = GUIDE_ASSETS.find(asset => !usedCovers.has(asset)) || GUIDE_ASSETS[index % GUIDE_ASSETS.length];
+      const cover = sceneAssets.find(asset => !usedCovers.has(asset)) || sceneAssets[index % sceneAssets.length];
       usedCovers.add(cover);
       return {
         id: 'news-' + index + '-' + articleSlug(item.headline).slice(0, 40),
