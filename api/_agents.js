@@ -1428,7 +1428,19 @@ export const AGENT_COVER_POOL = [
   '/assets/covers/fuel-pumps-dusk.webp',
   '/assets/covers/brake-wheel-inspection.webp',
   '/assets/covers/export-yard-dawn.webp',
-  '/assets/covers/container-stuffing-cars.webp'
+  '/assets/covers/container-stuffing-cars.webp',
+  // 2026-12-25: ten more scenes (see the scout's GENERIC_COVERS note) so a
+  // batch of agent articles never has to double up on a photograph.
+  '/assets/covers/auction-house-night.webp',                  // auction venue at night
+  '/assets/covers/parts-warehouse-tyres.webp',                // parts and tyres
+  '/assets/covers/customs-inspection-clipboard.webp',         // customs inspection
+  '/assets/covers/car-wash-detailing.webp',                   // washing before export
+  '/assets/covers/snow-road-japan.webp',                      // winter road
+  '/assets/covers/highway-carrier-sunset.webp',               // car transporter
+  '/assets/covers/indoor-showroom-stock.webp',                // indoor showroom stock
+  '/assets/covers/port-vin-check-worker.webp',                // VIN check at the port
+  '/assets/covers/kei-van-loading.webp',                      // kei van on a flatbed
+  '/assets/covers/rural-japan-road.webp',                     // rural road
 ];
 const COVER_OG_ALIASES = {
   shipping: 'japanese-car-auction-inspection-shipping-1',
@@ -1469,6 +1481,17 @@ const COVER_TOPICS = {
   'brake-wheel-inspection': /brake|inspect|condition|service|repair/i,
   'export-yard-dawn': /export|yard|stock|inventory|import/i,
   'container-stuffing-cars': /container|shipping|freight|load/i,
+  // 2026-12-25 scenes.
+  'auction-house-night': /auction|bid|venue|lane/i,
+  'parts-warehouse-tyres': /part|tyre|tire|service|maintenance|repair/i,
+  'customs-inspection-clipboard': /customs|clearance|duty|compliance|import/i,
+  'car-wash-detailing': /prepar|clean|wash|polish|condition/i,
+  'snow-road-japan': /winter|snow|cold|weather|climate/i,
+  'highway-carrier-sunset': /transport|truck|carrier|road|delivery|freight/i,
+  'indoor-showroom-stock': /stock|inventory|showroom|browse|selection/i,
+  'port-vin-check-worker': /vin|chassis|verify|verification|document/i,
+  'kei-van-loading': /kei|recovery|load|breakdown|breakdown/i,
+  'rural-japan-road': /family|rural|drive|driving|daily|countryside/i,
 };
 export async function pickUnusedCover(db, article = {}) {
   const counts = new Map();

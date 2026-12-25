@@ -426,7 +426,7 @@ say('\n7) Article covers — a save without an image gets a scene-unique cover')
   }
   const scenes = AGENT_COVER_POOL.map(coverScene);
   ok(new Set(scenes).size === scenes.length, 'every pooled cover is a distinct scene');
-  ok(AGENT_COVER_POOL.length >= 20, `the cover pool holds ${AGENT_COVER_POOL.length} scenes (>= 20, bigger than one article batch)`);
+  ok(AGENT_COVER_POOL.length >= 35, `the cover pool holds ${AGENT_COVER_POOL.length} scenes (>= 35, bigger than two article batches)`);
 }
 
 say(`\n${pass} passed, ${fail} failed`);

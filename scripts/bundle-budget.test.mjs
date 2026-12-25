@@ -280,7 +280,13 @@ console.log(`      ${'' .padEnd(34)} ${kb(raw).padStart(10)} raw  ${kb(gzip).pad
 // 2026-11-13 perf round: 170 → 165 kB gzip (ratchet DOWN) — the chat widget
 // left the boot bundle for an idle-mounted lazy chunk; nothing needs the chat
 // panel during first paint. Measured 161.67 kB gzip.
-const BUDGET_GZIP = 165 * 1024;
+// 2026-12-25: 165 → 166 kB gzip — src/image-fallback.js gained its second
+// stage: a photograph this site ships that fails twice now ends on the AR7
+// mark instead of the browser's broken-image icon (the owner's screenshot: a
+// guide card showing ALT text because its cover had been re-pointed minutes
+// before the deploy that carries the file). It is installed on every page, so
+// it rides first load. Measured 165.26 kB gzip.
+const BUDGET_GZIP = 166 * 1024;
 // 2026-11-08 (2): +1 kB raw for the recently-sold home strip (renders only
 // when the CRM marks listings Sold) and the last visible "demo" kicker fixes.
 // Actual after the change: 531.06 kB raw; gzip stayed inside its budget.

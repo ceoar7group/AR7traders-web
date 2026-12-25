@@ -1863,3 +1863,62 @@ scene, publishing a stale draft gets a free picture instead of a 409),
 `photo-variants` 262 → **272** with the cover-saving claim pinned to a cover that
 actually owns the 400/800 ladder, `topic-scout` 93, `assets` 13/13, full
 `npm test` and `npm run build` green.
+
+## 8.36 Addendum 16 — the broken card, a full picture audit, and ten more scenes for the scout (2026-12-25)
+
+**The screenshot.** A guide card on /news showed the browser's broken-image
+icon with the headline as ALT text. Cause: the row had been re-pointed at a new
+scene minutes before the deploy that carries it, and `src/image-fallback.js`
+only ever tried the *sibling extension* (`.webp` ↔ `.jpg`) — when both were
+missing it gave up and left the icon. It now has a second, terminal stage: a
+photograph **this site ships** (`/assets/*.webp|jpg`) that fails twice ends on
+`/assets/ar7-mark-460.webp`, with `srcSet`/`sizes` cleared so a stale ladder
+cannot win the next resolution. Photographs this site does *not* ship (Supabase
+storage) are untouched — a network blip must not be papered over with a brand
+mark — and the whole thing stops after two swaps. Pins: `image-fallback`
+50 → **53**; the deliberate 0.26 kB rides first load, so the bundle ratchet moved
+165 → 166 kB with the measurement recorded.
+
+**The audit, against the live database (not a mock).** All 46 published rows
+plus the two built-in guides that still render on /news (48 cards) were checked
+with the same `coverProblem`/`coverSceneOf` the write path uses:
+**48 cards, 48 distinct photographs, 0 wrong subject, 0 banned asset, 0 missing
+file, 0 duplicate.** Every candidate cover was also eyeballed at 300 px in three
+contact sheets for branding, blur and body-type sense.
+
+Five live covers were repointed because the new scenes fit their subject better:
+
+| article | was | now |
+|---|---|---|
+| China's Automotive Expansion Shakes Global Industry | engine-bay mechanics | customs inspection at a container |
+| New Commercial Import Rules in Pakistan Explained | a Toyota Noah (a car photo on a rules piece) | port worker checking a VIN |
+| Used Suzuki Vehicles in Stock at AR7 Traders | a RoRo ship | indoor showroom stock |
+| Shipping a Car from Japan to Australia | documents desk | car transporter at sunset |
+| Nissan Plans PHEV Reverse-Imports by 2027 | documents desk | a road in rural Japan |
+
+The last two also broke a tie nobody had noticed: two built-in guides
+(*"Checking your Japanese vehicle export documents"*, *"Comparing FOB and CIF"*)
+still render their own cards and were wearing the same two photographs as those
+DB rows — a duplicate the article-only audit could not see.
+
+**Ten more scenes for the Topic Scout**, one per subject the scout writes about
+that the pool could only answer with a port: auction venue at night, parts and
+tyres warehouse, customs inspection, washing before export, winter road, car
+transporter at sunset, indoor showroom stock, VIN check at the port, kei van on
+a flatbed, rural road. Registered in the scout's `GENERIC_COVERS`, the agents'
+`AGENT_COVER_POOL` (+`COVER_TOPICS` affinities, so the pumps land on fuel pieces
+and the tyres on service pieces) and the desk's `GUIDE_ASSETS`. Pools now hold
+**46 agent scenes** and **43 desk covers**, both pinned with minimums so a future
+edit cannot quietly shrink them back under a publishing batch.
+
+**Weight.** 45 of the heaviest assets were re-encoded (sharp, quality chosen per
+file, only written when smaller): **297 KB reclaimed**, which paid for the first
+six scenes. The ten new photographs (~460 KB at 900×600 q62, plus their 400 px
+siblings) needed the last of the ceiling, so `MAX_PUBLIC_BYTES` ratcheted
+9.0 → **9.6 MB** with the reason recorded — real new media, not build artefacts.
+Totals: other **8.82 MB** (budget 9.60), editorial covers **0.59 MB** (0.72),
+responsive variants **5.49 MB** (6.00); heaviest file still 141 KB.
+
+Tests: `image-fallback` 53, `seo-desk-create` 108 → **119**, `activity-log`
+119 (pool pin 20 → 35), `photo-variants` 272, `assets` 13/13, `bundle` 151;
+full `npm test` and `npm run build` green.

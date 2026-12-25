@@ -194,6 +194,12 @@ export default {
       400
     ]
   },
+  "/assets/covers/auction-house-night.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/auction-lane-bidders.webp": {
     "width": 900,
     "variants": [
@@ -201,6 +207,12 @@ export default {
     ]
   },
   "/assets/covers/brake-wheel-inspection.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
+  "/assets/covers/car-wash-detailing.webp": {
     "width": 900,
     "variants": [
       400
@@ -244,6 +256,12 @@ export default {
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/customs-inspection-clipboard.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/covers/customs-stamp-documents.webp": {
@@ -363,11 +381,29 @@ export default {
       800
     ]
   },
+  "/assets/covers/highway-carrier-sunset.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
+  "/assets/covers/indoor-showroom-stock.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/kei-truck-yard.webp": {
     "width": 1280,
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/kei-van-loading.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/covers/news-japan-electric-car.webp": {
@@ -377,11 +413,23 @@ export default {
       800
     ]
   },
+  "/assets/covers/parts-warehouse-tyres.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/port-gantry-night.webp": {
     "width": 1280,
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/port-vin-check-worker.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/covers/roro-ramp-loading.webp": {
@@ -391,11 +439,23 @@ export default {
       800
     ]
   },
+  "/assets/covers/rural-japan-road.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/showroom-key-handover.webp": {
     "width": 1280,
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/snow-road-japan.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/covers/suzuki-hustler-kei-yard.webp": {

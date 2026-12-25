@@ -298,8 +298,12 @@ say('\nStaff-tool and public-content guarantees');
 say('\nThe og:image list only offers real assets');
 {
   for (const asset of GUIDE_ASSETS) {
-    ok(existsSync(path.join(root, 'public', asset.replace(/^\//, ''))), `${asset} exists in public/`);
+    ok(existsSync(path.join(root, 'public', String(asset).slice(1))), `${asset} exists in public/`);
   }
+  // 2026-12-25: the pool has to outgrow a publishing batch, or the desk has to
+  // hand out a repeat. 16 scenes shipped before this date; each owner report
+  // since has added more, never removed.
+  ok(GUIDE_ASSETS.length >= 40, `the desk offers ${GUIDE_ASSETS.length} covers (>= 40, more than two publishing batches)`);
 }
 
 say('\nPure helpers agree with the UI');
