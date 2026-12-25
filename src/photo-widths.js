@@ -194,6 +194,18 @@ export default {
       400
     ]
   },
+  "/assets/covers/auction-lane-bidders.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
+  "/assets/covers/brake-wheel-inspection.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/cargo-ship-at-sea.webp": {
     "width": 1200,
     "variants": [
@@ -219,6 +231,12 @@ export default {
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/container-stuffing-cars.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/covers/container-terminal-dusk.webp": {
@@ -291,11 +309,23 @@ export default {
       800
     ]
   },
+  "/assets/covers/export-yard-dawn.webp": {
+    "width": 900,
+    "variants": [
+      400
+    ]
+  },
   "/assets/covers/family-wagon-lineup.webp": {
     "width": 1280,
     "variants": [
       400,
       800
+    ]
+  },
+  "/assets/covers/fuel-pumps-dusk.webp": {
+    "width": 900,
+    "variants": [
+      400
     ]
   },
   "/assets/covers/guide-auction-sheet.webp": {

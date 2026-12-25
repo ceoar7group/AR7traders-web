@@ -253,9 +253,54 @@ say('\n3b) an article cannot be saved or edited onto the wrong picture');
   ok(db.tables.site_articles.find(a => String(a.id) === String(id)).image === '/assets/covers/roro-ramp-loading.webp',
     'and the live row keeps the picture it had');
 
+  // 2026-12-25: "every article needs its own picture" is a write rule now, not
+  // something the owner has to catch in a screenshot. The four permitted cases
+  // above are unchanged; a picture already on another article is refused.
+  r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'Japanese auction grades explained', body: 'Body', image: PRIUS_PHOTO, published: false } }, injected);
+  ok(r.statusCode === 409 && /already wears this picture/i.test(r.body.error),
+    'a cover another article already wears is refused instead of duplicated');
+  ok(r.body.field === 'image' && /Prius/i.test(r.body.error),
+    'and the refusal names the article that wears it, plus the field to fix');
+  ok(!db.tables.site_articles.some(a => a.title === 'Japanese auction grades explained'),
+    'nothing was written for the duplicate cover');
+
+  r = await run({ method: 'PATCH', query: { entity: 'articles' }, headers: H,
+    body: { id, image: PRIUS_PHOTO } }, injected);
+  ok(r.statusCode === 409 && /already wears/i.test(r.body.error), 'an edit onto a picture another article owns is refused too');
+  ok(db.tables.site_articles.find(a => String(a.id) === String(id)).image === '/assets/covers/roro-ramp-loading.webp',
+    'and that row still wears its own picture');
+
+  r = await run({ method: 'PATCH', query: { entity: 'articles' }, headers: H,
+    body: { id, image: '/assets/covers/roro-ramp-loading.webp' } }, injected);
+  ok(r.statusCode === 200, 're-saving an article with the picture it already has is never blocked');
+
+  r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'Shipping a car to Mombasa: what it costs', body: 'Body', published: false } }, injected);
+  ok(r.statusCode === 200 && /^\/assets\//.test(String(r.body.image || '')),
+    'a blank cover is still auto-assigned rather than refused');
+  ok(r.body.image !== PRIUS_PHOTO, 'and the auto-assigned scene is one no article is wearing yet');
+
   r = await run({ method: 'PATCH', query: { entity: 'articles' }, headers: H,
     body: { id, published: true } }, injected);
   ok(r.statusCode === 200, 'publishing an unrelated field is not blocked by the picture rule');
+
+  // A draft that predates the guard can be wearing a picture a live article
+  // already has. Publishing must not put it on two live cards, and must not
+  // dead-end the operator either: it gets repointed at a free scene instead.
+  r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'Toyota Aqua buying notes for first-time importers', body: 'Body', published: false,
+      image: '/assets/covers/container-terminal-dusk.webp' } }, injected);
+  ok(r.statusCode === 200, 'a fresh draft saves with a scene nobody wears');
+  const draft = r.body.id;
+  db.tables.site_articles.find(a => String(a.id) === String(draft)).image = PRIUS_PHOTO; // as an older draft would
+  r = await run({ method: 'PATCH', query: { entity: 'articles' }, headers: H,
+    body: { id: draft, published: true } }, injected);
+  ok(r.statusCode === 200 && r.body.published === true, 'publishing it still succeeds');
+  ok(r.body.image !== PRIUS_PHOTO && /^\/assets\//.test(String(r.body.image || '')),
+    'and it goes live wearing a different picture, not a second copy of the Prius photo');
+  ok(db.tables.site_articles.filter(a => a.image === PRIUS_PHOTO).length === 1,
+    'exactly one article wears the Prius photo afterwards');
 }
 
 // ---------------------------------------------------------------------------

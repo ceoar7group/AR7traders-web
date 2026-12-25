@@ -1809,3 +1809,57 @@ reverted and redone with sharp, which compares before it writes.
 Tests: `activity-log` 93 → **101** (the write guard: refusal on create and on
 edit, nothing written, neutral scenes still fine, unrelated edits unaffected),
 `seo-desk-create` 102, full `npm test` and `npm run build` green.
+
+## 8.36 Addendum 15 — one picture per article, enforced; the pool grows past the batch (2026-12-25)
+
+**The last duplicate, fixed in the data.** Production's 2026-12-25 autopilot
+batch left exactly one pair sharing a photograph: *"Buying a Used Daihatsu from
+Japan"* and *"Used Cars Under $6,000"* both wore
+`/assets/japan-car-auction-hall-1.jpg`. The Daihatsu guide keeps it (an auction
+hall is honest for a stock-sourcing piece); the budget guide now wears
+`/assets/covers/export-yard-dawn.webp`. Re-query grouped by image over every
+published row: **zero pairs**.
+
+**Why it happened, and what changed so it cannot happen the same way.** The
+scene pool had been *exhausted* — the desk's `freeGuideAsset` fell through to
+`scenes[0]` and the agents' `pickUnusedCover` had nothing left at zero uses, so
+a third article that day had no choice but to double up. Two fixes:
+
+- Six NEW AR7-owned scenes, each naming a subject the old pool could not:
+  `auction-lane-bidders`, `odometer-closeup`, `fuel-pumps-dusk`,
+  `brake-wheel-inspection`, `export-yard-dawn`, `container-stuffing-cars`
+  (900×600 WebP, ~28 KB each, no `-800` ladder — the 900 px precedent already
+  used by the China-vessel cover). Added to `GENERIC_COVERS`, `GUIDE_ASSETS` and
+  `AGENT_COVER_POOL`, plus `COVER_TOPICS` affinities so the bidding scene lands
+  on auction pieces, the odometer on mileage pieces, the pumps on fuel pieces.
+- When every scene is worn, the desk now hands out the **least-worn** scene
+  instead of `scenes[0]` — a repeat spreads across the pool rather than
+  stacking twice on the first entry.
+
+**Uniqueness is a write rule now.** `POST`/`PATCH` on `site-articles` answer
+**409** for an explicitly chosen cover that another article already wears,
+naming that article: *"Not saved: “Buying a Used Daihatsu from Japan” already
+wears this picture. Every article needs its own photograph — pick a scene this
+page does not share, or leave the cover blank and we will assign the least-used
+one."* Filenames are compared as scenes (`coverSceneOf`), so `.jpg`/`.webp` twins
+and `og/*` aliases cannot slip a duplicate through. Blank covers stay exempt —
+they are auto-assigned from the least-used scene. Publishing a draft that
+predates the rule re-points its cover at a free scene rather than blocking the
+publish, because the alternative is putting the same photo on two live cards.
+
+**Weight.** The six scenes cost ~170 KB and the budget was at 8.96 MB of 9.00, so
+the pass was repeated with sharp over 62 of the heaviest assets (quality chosen
+per file, never below what the picture needs, only written when smaller):
+**381 KB saved**. Totals: other **8.62 MB** (budget 9.00), editorial covers
+**0.62 MB** (budget 0.72), responsive variants **5.34 MB** (budget 6.00). All
+siblings regenerated; spot-checked the showroom heroes, the kei-truck yard and
+the auction hall at 400 px — no visible artefacts.
+
+Tests: `activity-log` 101 → **119** (duplicate cover refused on create and on
+edit, the refusal names the article, nothing written, re-saving your own picture
+is never blocked, blank covers still auto-assigned and never picked from a worn
+scene, publishing a stale draft gets a free picture instead of a 409),
+`seo-desk-create` 102 → **108** (the wider `GUIDE_ASSETS` pool),
+`photo-variants` 262 → **272** with the cover-saving claim pinned to a cover that
+actually owns the 400/800 ladder, `topic-scout` 93, `assets` 13/13, full
+`npm test` and `npm run build` green.

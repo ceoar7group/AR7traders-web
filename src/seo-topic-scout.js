@@ -168,7 +168,17 @@ const GENERIC_COVERS = [
   '/assets/covers/cargo-ship-at-sea.webp',                    // vessel at sea
   '/assets/covers/cargo-ship-horizon.webp',                   // vessel on horizon
   '/assets/covers/editorial-shipping-map.webp',               // route planning
-  '/assets/covers/editorial-container-securing.webp'          // container loading
+  '/assets/covers/editorial-container-securing.webp',         // container loading
+  // 2026-12-25 (owner: two guides in one autopilot batch shipped wearing the
+  // same auction hall): six more AR7-owned scenes, each about a subject the
+  // pool could not name — bidding, mileage, fuel, brakes, a stock yard, a car
+  // being loaded. Appended, so the existing pick order stays pinned.
+  '/assets/covers/auction-lane-bidders.webp',                 // bidding lane
+  '/assets/covers/odometer-closeup.webp',                     // mileage
+  '/assets/covers/fuel-pumps-dusk.webp',                      // fuel / running cost
+  '/assets/covers/brake-wheel-inspection.webp',               // brakes / condition
+  '/assets/covers/export-yard-dawn.webp',                     // stock yard
+  '/assets/covers/container-stuffing-cars.webp'               // loading a container
 ];
 const LOGISTICS_COVERS = [
   '/assets/japan-vehicle-export-port-aerial-1.jpg',
