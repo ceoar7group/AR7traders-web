@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateEditorialDraft, generateWithGemini } from '../api/_seo-content.js';
-import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, pickGeminiModel, resetThinkingSupport } from '../api/_gemini.js';
+import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS, pickGeminiModel, resetThinkingSupport, resetModelCooldowns, geminiConnectionTest, geminiDraft } from '../api/_gemini.js';
 import { parseRssItems, filterNewsItems, scanIndustryNews, NEWS_FEEDS } from '../api/_news-scout.js';
 import { articleSeo, NEWS } from '../src/news-data.js';
 import { PAGE_SEO } from '../src/seo.js';
@@ -233,6 +233,59 @@ say('\n1c) Thinking-token truncation no longer kills a Topic Scout run');
     } });
   ok(none.length === 3 && none[2] === null, 'a model that takes no thinkingConfig is sent none');
   ok(healed2 && healed2.model, 'and it still drafts — a tuning field must never block the article');
+  resetThinkingSupport();
+}
+
+say('\n1c) A 503 on one model is not "the provider is down"');
+{
+  // 2026-12-24: the operator pressed "Test AI provider" and was told
+  // "provider-unavailable: Gemini returned HTTP 503" — true, but it described
+  // only the DEFAULT model. The editorial chain owns four models; the next one
+  // may answer perfectly, which is the only fact that decides whether pressing
+  // publish can work. The test now walks the chain, one word each.
+  resetModelCooldowns();
+  const asked = [];
+  const test = await geminiConnectionTest({
+    env: { GEMINI_API_KEY: 'k' },
+    fetch: async url => {
+      const model = decodeURIComponent(String(url).split('/models/')[1].split(':')[0]);
+      asked.push(model);
+      if (model === GEMINI_DEFAULT_MODEL) {
+        return { ok: false, status: 503, json: async () => ({ error: { status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }) };
+    }
+  });
+  ok(test.ok === true, 'the connection test succeeds when ANY model in the chain answers');
+  ok(test.model === GEMINI_FALLBACK_MODELS[0], `and it names the model that answered (got ${test.model})`);
+  ok(Array.isArray(test.models) && test.models.length === 2, 'it reports every model it asked, not just the last one');
+  ok(test.models[0].ok === false && /503/.test(test.models[0].message), 'the overloaded default is reported with its own reason');
+  ok(test.availableModels.includes(GEMINI_FALLBACK_MODELS[0]), 'and the list of models a draft can actually use is returned');
+
+  // A model that just answered 503 is demoted for a short while, so the retry
+  // the operator presses does not pay for the same discovery again.
+  const calls = [];
+  const healthy = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }) });
+  const overloadedPrimary = async url => {
+    const model = decodeURIComponent(String(url).split('/models/')[1].split(':')[0]);
+    calls.push(model);
+    return model === GEMINI_DEFAULT_MODEL
+      ? { ok: false, status: 503, json: async () => ({ error: { status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' } }) }
+      : healthy();
+  };
+  resetModelCooldowns();
+  calls.length = 0;
+  const first = await geminiDraft('p', { env: { GEMINI_API_KEY: 'k' }, fetch: overloadedPrimary });
+  const firstRun = calls.slice();
+  calls.length = 0;
+  const second = await geminiDraft('p', { env: { GEMINI_API_KEY: 'k' }, fetch: overloadedPrimary });
+  ok(firstRun.length === 2 && firstRun[0] === GEMINI_DEFAULT_MODEL,
+    `a draft whose default model 503s moves to the next model and succeeds (${firstRun.join(' → ')})`);
+  ok(first.model === GEMINI_FALLBACK_MODELS[0] && second.model === GEMINI_FALLBACK_MODELS[0],
+    'both drafts are written by the model that actually answered');
+  ok(calls.length === 1 && calls[0] === GEMINI_FALLBACK_MODELS[0],
+    `the retry starts on the healthy model instead of re-discovering the outage (${calls.join(',')})`);
+  resetModelCooldowns();
   resetThinkingSupport();
 }
 

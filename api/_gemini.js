@@ -84,6 +84,28 @@ export const GEMINI_TIMEOUT_MS = 30000;
  */
 export const GEMINI_NO_THINKING = 0;
 
+/**
+ * Models that just answered 503 / 429, and until when.
+ *
+ * 2026-12-24 (owner: "Live provider test failed (provider-unavailable): Gemini
+ * returned HTTP 503"): when a model is having a bad minute, every single draft
+ * paid for that discovery again — the chain always began with the overloaded
+ * default and only then reached a model that worked. A 45-second memory means
+ * the retry the operator presses lands straight on a model that answered, while
+ * the cooldown is short enough that a recovered model is picked back up almost
+ * immediately.
+ */
+const DOWN_UNTIL = new Map();
+const DOWN_COOLDOWN_MS = 45000;
+
+/** Test seam. */
+export function resetModelCooldowns() {
+  DOWN_UNTIL.clear();
+}
+
+const markDown = (model, now = Date.now()) => { if (model) DOWN_UNTIL.set(model, now + DOWN_COOLDOWN_MS); };
+const isDown = (model, now = Date.now()) => (DOWN_UNTIL.get(model) || 0) > now;
+
 /** What each model accepted for thinkingConfig, learned once per process.
  *  value: 0 = thinkingBudget, 1 = thinkingLevel, -1 = the model takes neither. */
 const THINKING_SUPPORT = new Map();
@@ -335,7 +357,10 @@ export async function geminiDraft(prompt, {
   thinkingBudget = null
 } = {}) {
   const primary = model || geminiModelFor(feature, { env });
-  const chain = [...new Set([primary, ...GEMINI_FALLBACK_MODELS].filter(Boolean))];
+  const ordered = [...new Set([primary, ...GEMINI_FALLBACK_MODELS].filter(Boolean))];
+  // Recently-503 models are not dropped, only demoted: they are still tried if
+  // nothing healthy answers, so a stale cooldown can never block a draft.
+  const chain = [...ordered.filter(m => !isDown(m, now())), ...ordered.filter(m => isDown(m, now()))];
   const deadline = now() + Math.max(GEMINI_MIN_MODEL_WINDOW_MS, Number(budgetMs) || GEMINI_CHAIN_BUDGET_MS);
   const tried = [];
   let lastError = null;
@@ -355,6 +380,7 @@ export async function geminiDraft(prompt, {
       return { ...out, tried, fallbackUsed: candidate === chain[0] ? null : candidate, discovered: false };
     } catch (e) {
       lastError = e;
+      if (e?.state === 'provider-unavailable' || e?.state === 'rate-limited') markDown(candidate, now());
       if (!GEMINI_FALLBACK_STATES.has(e?.state)) throw e;
     }
   }
@@ -413,7 +439,17 @@ export function parseJsonLoose(text) {
  * and latency — never the key.
  */
 export async function geminiConnectionTest({
-  env = process.env, fetch: fetchImpl = globalThis.fetch, model = null, feature = 'seo', timeoutMs = 15000
+  env = process.env, fetch: fetchImpl = globalThis.fetch, model = null, feature = 'seo', timeoutMs = 8000,
+  /**
+   * 2026-12-24 (owner pressed "Test AI provider" and read
+   * "Live provider test failed (provider-unavailable): Gemini returned HTTP
+   * 503"): that answer was TRUE and useless. It reported the FIRST model's
+   * overload, when the editorial chain owns four models and the next one may be
+   * perfectly healthy — which is exactly what the operator needed to know
+   * before pressing publish. The test now walks the same chain the drafting
+   * chain walks, one word each model, and reports every result.
+   */
+  chain = true, budgetMs = 14000
 } = {}) {
   const hint = geminiKeyHint(env);
   const chosen = model || geminiModelFor(feature, { env });
@@ -424,6 +460,46 @@ export async function geminiConnectionTest({
     };
   }
   const started = Date.now();
+  if (chain) {
+    const models = [chosen, ...GEMINI_FALLBACK_MODELS].filter((m, i, all) => m && all.indexOf(m) === i);
+    const results = [];
+    for (const candidate of models) {
+      if (Date.now() - started > budgetMs) {
+        results.push({ model: candidate, ok: false, state: 'skipped', latencyMs: null, message: 'not tried: the test budget was spent on the models above' });
+        continue;
+      }
+      const perModel = Math.max(2000, Math.min(timeoutMs, budgetMs - (Date.now() - started)));
+      const at = Date.now();
+      try {
+        const out = await geminiGenerate('Reply with the single word: ok', {
+          env, fetch: fetchImpl, model: candidate, feature, timeoutMs: perModel,
+          maxOutputTokens: 16, maxAttempts: 1, json: false, thinkingBudget: GEMINI_NO_THINKING
+        });
+        results.push({ model: out.model || candidate, ok: true, state: 'connected', latencyMs: Date.now() - at });
+      } catch (e) {
+        results.push({
+          model: candidate, ok: false, state: e.state || 'unknown', latencyMs: Date.now() - at,
+          message: e.message, ownerAction: e.ownerAction || null
+        });
+      }
+      if (results[results.length - 1].ok) break; // one working model answers the question
+    }
+    const working = results.find(r => r.ok);
+    const failed = results.filter(r => !r.ok);
+    return {
+      ok: !!working,
+      state: working ? 'connected' : (failed[0]?.state || 'unknown'),
+      model: working ? working.model : chosen,
+      latencyMs: working ? working.latencyMs : (failed[0]?.latencyMs ?? null),
+      keyHint: hint.hint,
+      models: results,
+      triedModels: results.length,
+      availableModels: results.filter(r => r.ok).map(r => r.model),
+      ...(working ? {} : { message: failed[0]?.message, ownerAction: failed[0]?.ownerAction || 'Check the Vercel function log for the provider response.' }),
+      tier: 'free (billing not required by this code — no paid fallback exists)',
+      note: 'Every model this deployment could use was asked one question with reasoning switched off; nothing was generated, saved or published.'
+    };
+  }
   try {
     const out = await geminiGenerate('Reply with the single word: ok', {
       env, fetch: fetchImpl, model: chosen, feature, timeoutMs,

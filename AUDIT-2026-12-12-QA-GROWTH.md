@@ -1511,3 +1511,40 @@ retry, remembered afterwards) and the slow-provider budget stop;
 `scripts/seo-provider-failure.test.mjs` (54) pins the probe vocabulary — fast,
 slow, dead, no-key and quota each say something different and actionable. Full
 `npm test` green, `npm run build` green.
+
+## 8.30 Addendum 8 — the probe that answered the wrong question (2026-12-24)
+
+**The screenshot.** The new **Test AI provider** button was pressed on the Topic
+Scout card and reported: *"Live provider test failed (provider-unavailable):
+Gemini returned HTTP 503; nothing was saved."* Honest, immediate — and still the
+wrong answer, because it described **one** model while the editorial chain owns
+four. If `gemini-3.8-flash` is overloaded for a minute and `gemini-3.6-flash`
+answers in 800 ms, the operator's real question — *may I press publish?* — has
+the answer yes.
+
+**Fixes.**
+
+* `api/_gemini.js`
+  * `geminiConnectionTest({ chain: true })` asks **every model this deployment
+    can use** one single word, with reasoning switched off, inside a 14s budget,
+    and returns `models[]` (per-model state and latency), `availableModels` and
+    the fastest model that answered. A chain that answers partially is a
+    **pass**, because that is what a draft will experience.
+  * A model that just answered 503/429 is demoted for 45 seconds
+    (`DOWN_UNTIL`), so the retry the operator presses starts on a model that
+    works instead of re-discovering the outage. Demoted, never dropped: if
+    nothing healthy answers, the cooldown expires into the normal order.
+* `src/seo-provider-failure.js` — `describeProviderProbe()` uses every per-model
+  result: *"the default model gemini-3.8-flash is HTTP 503 / overloaded right
+  now, but gemini-3.6-flash answered in 820 ms — publishing will use that one,
+  so press Approve & publish"* versus *"all three model(s) this deployment can
+  use failed (HTTP 503 / overloaded, timed out). That is Google's side refusing
+  requests, not your key and not the draft"* — and the second never tells the
+  operator to press a button that cannot work.
+
+**Verification.** `growth-fixes` (60): the chain test passes on a partial chain,
+names the answering model, lists the overloaded one with its reason, and a draft
+whose default model 503s moves on **and the next draft starts on the healthy
+model**. `seo-provider-failure` (61): the narrowed-outage and total-outage
+verdicts, including that the total-outage copy contains no "press" instruction.
+Full `npm test` and `npm run build` green.
