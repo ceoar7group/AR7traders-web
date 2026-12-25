@@ -1628,3 +1628,55 @@ drive mix, and the sedans-stay-sedans case. `growth-fixes` 69 (5 new): the guide
 instruction asks for 450–750 words and plain paragraphs, contains the
 "117 MPVs" example, ends on the quotation step, and leaves the news brief alone.
 Full `npm test` and `npm run build` green.
+
+## 8.33 Addendum 11 — the wall of placeholders (2026-12-25)
+
+**The report.** Owner screenshot of the guides index: *"many recent articles
+don't have any pictures"* — six cards in a row showing abstract generated art.
+The second screenshot showed the same card stuck on **"Working… 110s"** while
+the probe line above it claimed *"all 2 model(s) … failed (timed out)"*.
+
+**Why the pictures disappeared.** §8.28 solved duplicate covers by giving every
+desk-written article a **generated** cover composed from its slug, and
+`fromSiteArticle()` drew `cover` unconditionally — so a real photograph stored
+in `image` was never shown. A generated cover is a placeholder; a page of them
+reads as a broken site. Worse, the scout's photo pool ran dry after six guides
+and handed the *same* auction-hall photograph to three articles in a row.
+
+**Fixes.**
+
+* `src/news-data.js` — the stored photograph wins when the article has one; the
+  generated cover is the fallback. `setPublishedNews()` claims scenes in order,
+  so if two articles carry the same photo the later one falls back to its own
+  generated cover: no card can ever show the same picture twice, and none shows
+  a gap.
+* `src/seo-topic-scout.js` — the pool grows from 11 to 23 AR7-owned real scenes
+  (inspection bay, RoRo ramp, harbour cranes, container yard, vessel at sea…),
+  and short subject aliases now match a plural (`mpv` → `mpvs`), which is what
+  let *"Used MPVs from Japan"* ship twice: the published slug said "mpvs" and
+  the boundary test never fired.
+* `api/_gemini.js` / `src/seo-provider-failure.js` — the probe's budget goes to
+  24s and it reports *"the 2 model(s) the test reached failed … and the test
+  budget ran out before the other 2 could be asked"* instead of folding untried
+  models into "all failed".
+* `src/seo-desk.jsx` — one retry instead of two, and the card reads
+  **"Working… 110s · try 2 of 2"** so a long wait is visibly an attempt, not a
+  hang.
+
+**Data repair.** Five duplicate photo pairs were reassigned to unused real
+scenes, the two duplicate guides (a second MPV and a second SUV, both published
+minutes apart by the same approving click) were **unpublished** — never deleted
+— and every live article now has a distinct picture: **41 live, 0 duplicate
+images**.
+
+**New article.** *Toyota Raize 2022 Smart Hybrid: Importing to Pakistan* —
+written from live stock (14 Raize units, 7 hybrid, the 2022 example at 49,955 km
+and $17,448 FOB), Pakistan's right-hand-drive compatibility, Karachi/Port Qasim
+transit of 18–24 days, and the checks that matter on a used hybrid. One error
+was caught before it shipped: "ten petrol and seven hybrid" from a fourteen-car
+stock.
+
+**Verification.** `article-covers` 38 (7 new: photo beats placeholder, duplicate
+photo falls back, no two cards share a picture), `topic-scout` 74 (plural-alias
+suppression), `seo-provider-failure` 64 (reached-vs-untried wording). Full
+`npm test` and `npm run build` green.

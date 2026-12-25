@@ -140,7 +140,12 @@ say('\n6) the news UI draws the generated cover');
   const { readFileSync } = await import('node:fs');
   const data = readFileSync(new URL('../src/news-data.js', import.meta.url), 'utf8');
   const pages = readFileSync(new URL('../src/pages-static.jsx', import.meta.url), 'utf8');
-  ok(/cover: articleCoverPath\(slug\)/.test(data), 'every hydrated article carries a cover path');
+  // 2026-12-25: the cover used to be generated unconditionally, which is how the
+  // index became a wall of placeholders. Every hydrated article must still carry
+  // a usable picture — the stored photograph when there is one, the generated
+  // cover otherwise.
+  ok(/cover:/.test(data) && /articleCoverPath\(slug\)/.test(data),
+    'every hydrated article resolves a cover (stored photo, else its generated one)');
   // Four: `src` and `srcSet` on the list card and on the article page.
   const uses = (pages.match(/x\.cover\|\|x\.img|article\.cover\|\|article\.img/g) || []).length;
   ok(uses === 4, `the news list and the article page both draw the cover first (${uses})`);
@@ -150,5 +155,31 @@ say('\n6) the news UI draws the generated cover');
 }
 
 say('');
+
+// 2026-12-25 (owner screenshot of the guides index: "many recent articles don't
+// have any pictures"). The generated cover is a PLACEHOLDER. It was being drawn
+// for every database article even when a real photograph was stored, so the
+// index was a wall of abstract art. The rule now: the real photograph wins when
+// the article has one, the generated cover is the fallback, and no two articles
+// may show the same photograph.
+say('\n-- a real photograph beats a generated placeholder --');
+{
+  const { setPublishedNews, getPublishedNews } = await import('../src/news-data.js');
+  const row = (id, title, image) => ({ id, title, category: 'BUYING GUIDE', date: 'Dec 25, 2026', read_min: 2, image, excerpt: 'x'.repeat(80), body: 'x'.repeat(400), published: true });
+  setPublishedNews([
+    row('1', 'Used MPVs from Japan: Current Stock', '/assets/japan-car-auction-hall-1.jpg'),
+    row('2', 'Used Suzuki Spacia from Japan', '/assets/japan-car-auction-hall-1.jpg'),
+    row('3', 'Used SUVs from Japan', '/assets/japanese-car-auction-inspection-shipping-1.webp'),
+    row('4', 'A guide with no picture stored', '')
+  ]);
+  const byId = Object.fromEntries(getPublishedNews().filter(a => a.id).map(a => [a.id, a]));
+  ok(byId['1'].cover === '/assets/japan-car-auction-hall-1.jpg', 'an article with a stored photo draws the photo, not placeholder art');
+  ok(byId['3'].cover === '/assets/japanese-car-auction-inspection-shipping-1.webp', 'and a different photo stays with its own article');
+  ok(/^\/api\/cover\//.test(byId['2'].cover), 'the second article claiming the same photo falls back to its own generated cover');
+  ok(/^\/api\/cover\//.test(byId['4'].cover), 'an article with no photo keeps the generated cover rather than a broken image');
+  const scenes = Object.values(byId).map(a => (a.cover.match(/\/([^/]+)$/) || [])[1]);
+  ok(new Set(scenes).size === scenes.length, 'no two cards on the index can show the same picture');
+}
+
 say(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

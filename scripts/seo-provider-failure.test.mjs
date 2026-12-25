@@ -120,11 +120,27 @@ console.log('\n-- describeProviderProbe: "timed out" is not a diagnosis --');
     models: [
       { model: 'gemini-3.8-flash', ok: false, state: 'provider-unavailable', latencyMs: 300 },
       { model: 'gemini-3.6-flash', ok: false, state: 'provider-unavailable', latencyMs: 280 },
-      { model: 'gemini-3.5-flash-lite', ok: false, state: 'timeout', latencyMs: 8000 },
+      { model: 'gemini-3.5-flash-lite', ok: false, state: 'timeout', latencyMs: 8000 }
+    ]
+  });
+  // 2026-12-25: the copy used to say "all 2 model(s) … failed" when two more
+  // had never been asked. It now separates "reached and failed" from "never
+  // asked", because an operator reads the first as a verdict on every model.
+  ok(/all 3 model\(s\) this deployment can use failed/.test(chainDead),
+    'a total outage counts only the models that were actually asked');
+  ok(/not your key and not the draft/.test(chainDead) && /HTTP 503 \/ overloaded, timed out/.test(chainDead),
+    'and still lists the distinct reasons it saw');
+  const partial = describeProviderProbe({
+    ok: false, state: 'timeout',
+    models: [
+      { model: 'gemini-3.8-flash', ok: false, state: 'timeout', latencyMs: 8000 },
+      { model: 'gemini-3.6-flash', ok: false, state: 'timeout', latencyMs: 8000 },
+      { model: 'gemini-3.5-flash-lite', ok: false, state: 'skipped' },
       { model: 'gemini-2.5-flash', ok: false, state: 'skipped' }
     ]
   });
-  ok(/all 3 model\(s\)/.test(chainDead), 'a total outage counts the models actually asked');
+  ok(/the 2 model\(s\) the test reached failed/.test(partial), 'a probe that ran out of budget says how many it reached');
+  ok(/other 2 could be asked/.test(partial), 'and that the rest were never asked — not that they failed');
   ok(/not your key and not the draft/.test(chainDead), 'and says plainly it is not the key or the draft');
   ok(/HTTP 503 \/ overloaded, timed out/.test(chainDead), 'listing each distinct reason it saw');
   ok(!/press/i.test(chainDead), 'never tells the operator to press a button that cannot work');

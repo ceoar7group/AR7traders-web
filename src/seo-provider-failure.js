@@ -201,7 +201,14 @@ export function describeProviderProbe(probe) {
       return `Live provider test: the default model ${primary.model} is ${stateWords(primary.state)} right now, but ${fastest.model} answered in ${Math.max(0, Math.round(Number(fastest.latencyMs) || 0))} ms — publishing will use that one, so press Approve & publish.`;
     }
     const states = [...new Set(broken.map(m => stateWords(m.state)))].join(', ');
-    return `Live provider test: all ${broken.length} model(s) this deployment can use failed (${states}). That is Google's side refusing requests, not your key and not the draft — nothing was saved, and it cannot succeed again until they recover.`;
+    const untried = list.length - broken.length;
+    // "All 2 model(s) failed" was technically about the two it asked, but the
+    // operator read it as a verdict on every model the site has. Say how many
+    // were tried, and that the rest were never asked.
+    const scope = untried > 0
+      ? `the ${broken.length} model(s) the test reached failed (${states}) and the test budget ran out before the other ${untried} could be asked`
+      : `all ${broken.length} model(s) this deployment can use failed (${states})`;
+    return `Live provider test: ${scope}. That is Google's side refusing requests, not your key and not the draft — nothing was saved, and it cannot succeed again until they recover.`;
   }
   const model = String(probe.model || 'the configured model');
   const ms = Number(probe.latencyMs);

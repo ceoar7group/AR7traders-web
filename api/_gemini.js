@@ -449,7 +449,7 @@ export async function geminiConnectionTest({
    * before pressing publish. The test now walks the same chain the drafting
    * chain walks, one word each model, and reports every result.
    */
-  chain = true, budgetMs = 14000
+  chain = true, budgetMs = 24000
 } = {}) {
   const hint = geminiKeyHint(env);
   const chosen = model || geminiModelFor(feature, { env });
@@ -468,7 +468,12 @@ export async function geminiConnectionTest({
         results.push({ model: candidate, ok: false, state: 'skipped', latencyMs: null, message: 'not tried: the test budget was spent on the models above' });
         continue;
       }
-      const perModel = Math.max(2000, Math.min(timeoutMs, budgetMs - (Date.now() - started)));
+      // 2026-12-25 (owner screenshot: the probe said "all 2 model(s) … failed"
+      // while two more were never asked). A one-word reply takes ~3s, so 8s per
+      // model inside a 24s budget asks all four in the worst case instead of
+      // running out after two — and anything genuinely untried is reported as
+      // untried, never folded into "everything failed".
+      const perModel = Math.max(3000, Math.min(timeoutMs, budgetMs - (Date.now() - started)));
       const at = Date.now();
       try {
         const out = await geminiGenerate('Reply with the single word: ok', {

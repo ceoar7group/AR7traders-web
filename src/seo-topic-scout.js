@@ -92,10 +92,16 @@ const SUBJECT_ALIASES = {
   'trinidad-tobago': ['trinidad', 'tobago'],
   'papua-new-guinea': ['png']
 };
-const aliasHit = (slug, name) =>
-  name.length <= 3
-    ? new RegExp('(^|-)' + name + '(-|$)').test(slug)
+const aliasHit = (slug, name) => {
+  const safe = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // 2026-12-25: "Used MPVs from Japan" shipped TWICE. The subject 'mpv' is a
+  // short alias, matched only on a slug boundary — and the published slug says
+  // "mpvs", so the boundary test never fired. Short aliases now accept a plural
+  // 's' as well, which is the exact shape a body-style guide takes.
+  return name.length <= 3
+    ? new RegExp('(^|-)' + safe + 's?(-|$)').test(slug)
     : slug.includes(name);
+};
 
 // ---------------------------------------------------------------------------
 // Cover pictures (2026-11-08 owner report: "the articles are using the same
@@ -145,7 +151,24 @@ const GENERIC_COVERS = [
   '/assets/covers/family-wagon-lineup.webp',                  // family wagons
   '/assets/covers/engine-bay-inspection.webp',                // engine check
   '/assets/covers/showroom-key-handover.webp',                // key handover
-  '/assets/covers/ev-charging-row.webp'                       // EV charging
+  '/assets/covers/ev-charging-row.webp',                      // EV charging
+  // 2026-12-25 (owner: "many recent articles don't have any pictures"): the
+  // pool ran dry after six guides and pickCover() fell back to the same
+  // auction-hall photograph three articles in a row. These are AR7-owned real
+  // scenes that were sitting unused in the repo — appended, so the existing
+  // pick order stays pinned.
+  '/assets/covers/editorial-car-inspection.webp',             // inspection bay
+  '/assets/covers/editorial-port-inspection.webp',            // port check
+  '/assets/covers/editorial-vehicle-keys.webp',               // handover
+  '/assets/covers/roro-ramp-loading.webp',                    // RoRo loading
+  '/assets/covers/harbor-cranes-sunset.webp',                 // harbour cranes
+  '/assets/covers/port-gantry-night.webp',                    // port gantry
+  '/assets/covers/container-terminal-dusk.webp',              // container yard
+  '/assets/covers/container-lashing-car.webp',                // lashing a car
+  '/assets/covers/cargo-ship-at-sea.webp',                    // vessel at sea
+  '/assets/covers/cargo-ship-horizon.webp',                   // vessel on horizon
+  '/assets/covers/editorial-shipping-map.webp',               // route planning
+  '/assets/covers/editorial-container-securing.webp'          // container loading
 ];
 const LOGISTICS_COVERS = [
   '/assets/japan-vehicle-export-port-aerial-1.jpg',
