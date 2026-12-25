@@ -1581,3 +1581,50 @@ real work instead.
 ≥ 25s, that window under the function wall, the whole chain ≤ 55s, and at least
 6s left for a second attempt — so a future edit cannot quietly reintroduce a
 window too small for the work. Full `npm test` and `npm run build` green.
+
+## 8.32 Addendum 10 — it published, and then it read like a machine (2026-12-25)
+
+**What shipped.** *Approve & publish* finally worked end to end: "Used MPVs from
+Japan: Current Stock and Pricing Guide" and "Used SUVs from Japan: Current AR7
+Traders Inventory" are live and in the news sitemap. The window fix in §8.31 is
+what unblocked it.
+
+**What it exposed.** Two things the owner could see and I could not have guessed:
+
+1. **The card read "Used mpvs from Japan"** with facts saying "117 mpv
+   vehicles". The catalogue stores body styles as acronyms (`MPV`, `SUV`) mixed
+   with ordinary words (`Sedan`), and the scout pluralised and then
+   lower-cased them — a lower-case acronym in a headline, plus the word
+   "vehicles" bolted onto a noun that already means one. The *article* was
+   retitled by the model, which is why the site looked fine while the desk — the
+   screen the owner actually reads — did not.
+2. **The published body was ~160 words**: six numbers restated in three
+   paragraphs. The old prompt asked for valid JSON and a 250–600 word body and
+   nothing else, so the model padded what it was given and stopped.
+
+**Fixes.**
+
+* `src/seo-topic-scout.js` — `bodyLabel()`/`bodyPlural()` keep acronyms in
+  capitals in every position ("Used MPVs from Japan", "lists 13 MPVs") while
+  ordinary body styles stay lower-case in a sentence and Title-cased in a
+  headline ("Used Sedans from Japan"). Body-style facts are now **ten** instead
+  of six, all still catalogue-derived: models present with counts, the price
+  range broken into bands ($5k/$10k/$20k), the median model year, the odometer
+  range, the drive-type and fuel mix, and the inventory filter path.
+* `api/_seo-content.js` — a guide instruction with a shape: 450–750 words in
+  5–8 plain paragraphs (the article page renders paragraphs only, so no
+  headings), covering stock, price bands, what years and mileage mean, what to
+  inspect, and how to get a quotation. It names the exact slip the first live
+  article shipped ("117 MPVs", never "117 MPV vehicles") and allows exactly one
+  thing beyond the facts: generic used-car buying advice. News briefs keep their
+  own shorter shape.
+* **The two live articles were rewritten** from live catalogue data (113 MPVs /
+  79 SUVs today, with model counts, price bands, drivetrain and fuel mix, and an
+  inspection section), keeping their titles, so their URLs did not change.
+
+**Verification.** `topic-scout` 74 (13 new): acronym casing in headline and
+sentence, no "MPV vehicles", models-with-counts, price bands, odometer range,
+drive mix, and the sedans-stay-sedans case. `growth-fixes` 69 (5 new): the guide
+instruction asks for 450–750 words and plain paragraphs, contains the
+"117 MPVs" example, ends on the quotation step, and leaves the news brief alone.
+Full `npm test` and `npm run build` green.
