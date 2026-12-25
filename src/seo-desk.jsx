@@ -782,6 +782,18 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
   // flags anything for editorial verification, in which case it stops at an
   // unpublished draft and says why.
   const [scoutBusy, setScoutBusy] = useState(null);
+  // 2026-12-25 (owner screenshot: "Working…" with no sign of progress). A draft
+  // now waits up to 30s for the first model, so a silent spinner looks like a
+  // hang. One cheap 1-second clock (not an animation) says it is still working.
+  const [busySince, setBusySince] = useState(0);
+  const [clockTick, setClockTick] = useState(0);
+  useEffect(() => {
+    if (!busySince) return undefined;
+    setClockTick(Date.now());
+    const timer = setInterval(() => setClockTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [busySince]);
+  const busySeconds = busySince ? Math.max(0, Math.round((clockTick - busySince) / 1000)) : 0;
   const [scoutLog, setScoutLog] = useState({});
   const scoutTopics = useMemo(
     () => buildTopicIdeas({ cars: liveCars, machines: MACHINES, dests: DEST, published: articles }),
@@ -852,9 +864,10 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
   const runTopicAutopilot = async topic => {
     if (!canPublish || !token) { notify('Your role cannot publish website guides. Ask a website editor.'); return; }
     setScoutBusy(topic.id);
+    setBusySince(Date.now());
     const log = (state, detail, extra = {}) => setScoutLog(cur => ({ ...cur, [topic.id]: { state, detail, ...extra } }));
     try {
-      log('generating', 'Drafting from the catalogue facts via the AI provider…');
+      log('generating', 'Drafting from the catalogue facts via the AI provider… a draft usually arrives in 10–30 seconds, and the desk will say so if the provider does not answer.');
       // News topics (Industry News Scout) carry their verified source links;
       // catalogue topics carry none — the facts ARE the catalogue.
       //
@@ -952,7 +965,7 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
         ? `${failure.text} (${failure.detail})`
         : failure.text);
       notify(failure.needsOwner ? `${failure.headline} — see the reason on the topic card.` : 'Topic autopilot failed — the reason is on the topic card.');
-    } finally { setScoutBusy(null); }
+    } finally { setScoutBusy(null); setBusySince(0); }
   };
 
   // Copyable audit upgrade report, built from the finished live crawl.
@@ -1091,7 +1104,7 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
                   <div className="seo-scout-actions">
                     <button type="button" className="gold-btn" disabled={!canPublish || !token || scoutBusy !== null || state?.state === 'published'}
                       onClick={() => runTopicAutopilot(topic)}>
-                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working…</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
+                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working… {busySeconds ? `${busySeconds}s` : ''}</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
                     </button>
                     <button type="button" className="seo-mini-action" disabled={scoutBusy !== null}
                       onClick={() => { setCreating(true); setActiveDraftId(null); setCreated(null); setDraftReviewed(false); setDraftFacts(topic.facts.join('\n')); setForm({ title: topic.title, cat: topic.cat, img: topic.img, desc: '', body: '' }); notify('Topic loaded into the draft creator below for manual editing.'); }}>
@@ -1133,7 +1146,7 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
                   <div className="seo-scout-actions">
                     <button type="button" className="gold-btn" disabled={!canPublish || !token || scoutBusy !== null || state?.state === 'published'}
                       onClick={() => runTopicAutopilot(topic)}>
-                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working…</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
+                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working… {busySeconds ? `${busySeconds}s` : ''}</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
                     </button>
                     <button type="button" className="seo-mini-action" disabled={scoutBusy !== null}
                       onClick={() => { setCreating(true); setActiveDraftId(null); setCreated(null); setDraftReviewed(false); setDraftFacts(topic.facts.join('\n')); setForm({ title: topic.title, cat: topic.cat, img: topic.img, desc: '', body: '' }); notify('Headline loaded into the draft creator below for manual editing.'); }}>
