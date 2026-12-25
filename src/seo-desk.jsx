@@ -866,6 +866,75 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
     } finally { setProbeBusy(false); }
   };
 
+  /**
+   * Strip the boilerplate, validate, save and publish one draft for a topic.
+   *
+   * 2026-12-25 (the provider timed out twice in a row and the operator was left
+   * with nothing): this was inline in the AI path, so a provider outage meant no
+   * article at all even though the scout had already produced twelve verified
+   * catalogue facts. It is now one path that both the AI draft and the fact-only
+   * fallback walk, so "publish" cannot depend on Google's mood.
+   */
+  const BOILERPLATE_AUDIT = /\[EDITOR REVIEW: verify every factual claim and source, then remove this note before publication\.\]/i;
+  const BOILERPLATE_FACTS = /\[EDITOR REVIEW: verify every fact and remove this note before publication\.\]/i;
+  const publishTopicDraft = async (topic, raw, { log }) => {
+    // The generate endpoint appends one BOILERPLATE reminder to every draft
+    // ("[EDITOR REVIEW: verify every factual claim and source…]"). For Topic
+    // Scout that reminder is satisfied by construction — every supplied fact was
+    // computed from the live catalogue, not typed by a person — so the trailing
+    // boilerplate is stripped here. WITHOUT this, the needsReview test below
+    // always matched and autopilot could never publish (found 2026-11-07). Any
+    // OTHER [EDITOR REVIEW: …] flag — the ones the model itself writes when
+    // facts are thin — still stops publication.
+    const cleanBody = String(raw.body || '')
+      .replace(/\n*\[EDITOR REVIEW: verify every factual claim and source, then remove this note before publication\.\]\s*$/i, '')
+      .replace(/\n*\[EDITOR REVIEW: verify every fact and remove this note before publication\.\]\s*$/i, '')
+      .trimEnd();
+    // 2026-11-10: the model occasionally appends the site name to its headline
+    // ("NZ Car Import Checklist: … | AR7 Traders" went live). Strip it before
+    // validation — the <title> template adds the suffix, the stored row never.
+    let draftForm = { title: cleanArticleTitle(raw.title) || topic.title, cat: topic.cat, img: topic.img, desc: raw.desc, body: cleanBody };
+    let { errors, slug } = validateGuide(draftForm, articles);
+    // The model sometimes rewrites the headline into one that collides with an
+    // already-published slug (observed 2026-11-08). The approved topic title is
+    // unique by construction — fall back to it instead of failing the run.
+    if (errors.slug && draftForm.title !== topic.title) {
+      draftForm = { ...draftForm, title: topic.title };
+      ({ errors, slug } = validateGuide(draftForm, articles));
+    }
+    if (Object.keys(errors).length) throw new Error('The draft failed validation: ' + Object.values(errors).join(' '));
+    const needsReview = /\[EDITOR REVIEW:/i.test(draftForm.body || '');
+    const article = buildArticle(draftForm, slug);
+    const nextOrder = Math.min(0, ...editorArticles.map(a => Number(a.sort_order) || 0)) - 1;
+    log('saving', 'Draft passed validation — saving…');
+    const saveResponse = await fetch('/api/site-content?entity=articles&via=topic-scout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ title: article.title, category: article.cat, date: article.date,
+        read_min: article.min, image: article.img, excerpt: article.ex, body: article.body,
+        published: false, sort_order: nextOrder })
+    });
+    const saved = await saveResponse.json().catch(() => ({}));
+    if (!saveResponse.ok) throw new Error(saved.error || `Draft save failed (${saveResponse.status}).`);
+    if (needsReview) {
+      await refreshArticleList();
+      log('draft', 'Saved as an UNPUBLISHED draft: the AI flagged details that need editorial verification. Open it in the drafts list below, resolve the [EDITOR REVIEW] note, then publish.');
+      notify(`Draft saved (not published): ${article.title} — it needs an editorial check first.`);
+      return { published: false, article };
+    }
+    log('publishing', 'Publishing to /news/' + slug + '…');
+    const publishResponse = await fetch('/api/site-content?entity=articles&via=topic-scout', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: saved.id, published: true })
+    });
+    const publishResult = await publishResponse.json().catch(() => ({}));
+    if (!publishResponse.ok) throw new Error(publishResult.error || `Publication failed (${publishResponse.status}) — the article is saved as a draft.`);
+    await refreshArticleList();
+    log('published', 'Live and in the news sitemap.', { url: BASE + '/news/' + encodeURIComponent(slug) });
+    return { published: true, article, slug };
+  };
+
   const runTopicAutopilot = async topic => {
     if (!canPublish || !token) { notify('Your role cannot publish website guides. Ask a website editor.'); return; }
     setScoutBusy(topic.id);
@@ -906,70 +975,55 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
         // pressing again for.
         const probe = failure.retryable ? await runProviderProbe() : null;
         const diagnosis = describeProviderProbe(probe);
+        // 2026-12-25 (owner: card stuck on "Working… 110s" and nothing to show
+        // for it). A provider outage is Google's problem, not the operator's —
+        // and the scout has already computed every fact the page needs. So the
+        // run does not end empty-handed: it publishes a FACT-ONLY page built
+        // from the same verified facts and says plainly that no AI wrote it.
+        // Nothing here is invented: the numbers come from the live catalogue and
+        // the body is those facts, one per paragraph.
+        let fallbackNote = '';
+        if (failure.retryable) {
+          const facts = (topic.facts || []).filter(Boolean);
+          if (facts.length) {
+            log('generating', 'The AI provider did not answer — building the page from the verified facts instead (no AI, nothing invented)…');
+            try {
+              const result = await publishTopicDraft(topic, {
+                title: topic.title,
+                desc: facts.join(' ').slice(0, 165),
+                body: [
+                  'This page is built from AR7 Traders\' live catalogue figures and is updated as the stock changes. It was published without the AI writer because the AI provider did not answer; every figure below comes from the catalogue.',
+                  ...facts,
+                  `Live listings with photos, grade and auction sheet where available are on ar7traders.com/inventory. Name the stock number and your destination port to get a written quotation.`,
+                  '[EDITOR REVIEW: verify every fact and remove this note before publication.]'
+                ].join('\n\n')
+              }, { log });
+              fallbackNote = result.published
+                ? 'The AI provider did not answer, so the desk published the fact-only version of this page — every number comes from your live catalogue, nothing was written by the AI. Ask for a rewrite once the provider is back and it will replace the body.'
+                : 'The AI provider did not answer, so a fact-only draft was saved and is waiting in the drafts list below.';
+              log(result.published ? 'published' : 'draft',
+                [failure.text, diagnosis, fallbackNote].filter(Boolean).join(' '),
+                { state: 'fact-only', probe: probe || undefined, url: result.slug ? BASE + '/news/' + encodeURIComponent(result.slug) : undefined });
+              notify(result.published
+                ? `Published the fact-only version of “${topic.title}” — the AI provider did not answer, so nothing on the page is written by the AI.`
+                : 'The AI provider did not answer — a fact-only draft is in the drafts list.');
+              return;
+            } catch (fallbackError) {
+              log('failed', [failure.text, diagnosis, `The fact-only fallback also failed: ${fallbackError.message}`].filter(Boolean).join(' '),
+                { state: failure.state || undefined, needsOwner: failure.needsOwner, probe: probe || undefined });
+              notify('The AI provider did not answer, and the fact-only fallback could not be saved. Nothing was published.');
+              return;
+            }
+          }
+        }
         log('failed', [failure.text, diagnosis].filter(Boolean).join(' '),
           { state: failure.state || undefined, needsOwner: failure.needsOwner, probe: probe || undefined });
         notify(failure.retryable
-          ? 'The AI provider did not answer — the desk retried three times and ran a live provider test. Nothing was saved or published.'
+          ? 'The AI provider did not answer — the desk retried twice and ran a live provider test. Nothing was saved or published.'
           : `${failure.headline}. Nothing was saved or published.`);
         return;
       }
-      const out = attempt.value;
-      // The generate endpoint appends one BOILERPLATE reminder to every draft
-      // ("[EDITOR REVIEW: verify every factual claim and source…]"). For Topic
-      // Scout that reminder is satisfied by construction — every supplied fact
-      // was computed from the live catalogue, not typed by a person — so the
-      // trailing boilerplate is stripped here. WITHOUT this, the needsReview
-      // test below always matched and autopilot could never publish (found
-      // 2026-11-07). Any OTHER [EDITOR REVIEW: …] flag — the ones the model
-      // itself writes when facts are thin — still stops publication.
-      const cleanBody = String(out.body || '')
-        .replace(/\n*\[EDITOR REVIEW: verify every factual claim and source, then remove this note before publication\.\]\s*$/i, '')
-        .trimEnd();
-      // 2026-11-10: the model occasionally appends the site name to its headline
-      // ("NZ Car Import Checklist: \u2026 | AR7 Traders" went live). Strip it before
-      // validation \u2014 the <title> template adds the suffix, the stored row never.
-      let draftForm = { title: cleanArticleTitle(out.title) || topic.title, cat: topic.cat, img: topic.img, desc: out.desc, body: cleanBody };
-      let { errors, slug } = validateGuide(draftForm, articles);
-      // The model sometimes rewrites the headline into one that collides with
-      // an already-published slug (observed 2026-11-08: Gemini turned a fresh
-      // topic into "Used Suzuki Vehicles in Stock…", which was live). The
-      // approved topic title is unique by construction — fall back to it
-      // instead of failing the whole run.
-      if (errors.slug && draftForm.title !== topic.title) {
-        draftForm = { ...draftForm, title: topic.title };
-        ({ errors, slug } = validateGuide(draftForm, articles));
-      }
-      if (Object.keys(errors).length) throw new Error('The generated draft failed validation: ' + Object.values(errors).join(' '));
-      const needsReview = /\[EDITOR REVIEW:/i.test(draftForm.body || '');
-      const article = buildArticle(draftForm, slug);
-      const nextOrder = Math.min(0, ...editorArticles.map(a => Number(a.sort_order) || 0)) - 1;
-      log('saving', 'Draft passed validation — saving…');
-      const saveResponse = await fetch('/api/site-content?entity=articles&via=topic-scout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ title: article.title, category: article.cat, date: article.date,
-          read_min: article.min, image: article.img, excerpt: article.ex, body: article.body,
-          published: false, sort_order: nextOrder })
-      });
-      const saved = await saveResponse.json().catch(() => ({}));
-      if (!saveResponse.ok) throw new Error(saved.error || `Draft save failed (${saveResponse.status}).`);
-      if (needsReview) {
-        await refreshArticleList();
-        log('draft', 'Saved as an UNPUBLISHED draft: the AI flagged details that need editorial verification. Open it in the drafts list below, resolve the [EDITOR REVIEW] note, then publish.');
-        notify(`Draft saved (not published): ${article.title} — it needs an editorial check first.`);
-        return;
-      }
-      log('publishing', 'Publishing to /news/' + slug + '…');
-      const publishResponse = await fetch('/api/site-content?entity=articles&via=topic-scout', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ id: saved.id, published: true })
-      });
-      const publishResult = await publishResponse.json().catch(() => ({}));
-      if (!publishResponse.ok) throw new Error(publishResult.error || `Publication failed (${publishResponse.status}) — the article is saved as a draft.`);
-      await refreshArticleList();
-      log('published', 'Live and in the news sitemap.', { url: BASE + '/news/' + encodeURIComponent(slug) });
-      notify(`Guide published from approved topic: ${article.title}`);
+      await publishTopicDraft(topic, out, { log });
     } catch (error) {
       // Everything else — a save refused as a duplicate (409), a validation
       // problem, a publication failure — is reported as itself, with the

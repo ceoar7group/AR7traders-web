@@ -1680,3 +1680,37 @@ stock.
 photo falls back, no two cards share a picture), `topic-scout` 74 (plural-alias
 suppression), `seo-provider-failure` 64 (reached-vs-untried wording). Full
 `npm test` and `npm run build` green.
+
+## 8.34 Addendum 12 — a provider outage must not cost the article (2026-12-25)
+
+**The report.** The second screenshot of the previous round: the card ran to
+"Working… 110s", the probe found the provider timing out, and the run ended with
+**nothing published** — even though the scout had already produced twelve
+verified facts about live stock. The AI writer was the only thing standing
+between those facts and a page.
+
+**Fix — one publish path, two sources of draft.**
+
+* `src/seo-desk.jsx` — the inline generate→validate→save→publish block became
+  `publishTopicDraft(topic, raw, { log })`. The AI draft goes through it, and so
+  does a **fact-only fallback**: when the failure is retryable (a provider
+  timeout, 503 or 429 — never a 409 duplicate or a validation refusal), the desk
+  builds the page from the same verified facts, one per paragraph, with an
+  honest lead — *"It was published without the AI writer because the AI provider
+  did not answer; every figure below comes from the catalogue."* — and publishes
+  it. The operator gets an article and a plain statement of what happened; the
+  AI version replaces it whenever the provider recovers.
+
+**Content repair.** Two scout articles were still the thin 150-word versions
+from the pre-prompt-fix pipeline. Both were rewritten from live stock, titles
+and URLs unchanged: **Suzuki Spacia** (22 cars, all hybrid, all 2WD, $4,635–$14,374,
+19 of 22 in the $10–20k band, odometer 3–127,590 km) and **Suzuki Hustler**
+(25 cars, all hybrid, all 2WD, $5,592–$13,723, median 2020, 18 of 25 in the
+$10–20k band) — each with the checks that matter on a kei hybrid. Both are now
+~360 words and five paragraphs.
+
+**Verification.** `growth-fixes` 74 (5 new: the shared publish path, the
+fact-only branch, the formatter note stripped before saving, and that only a
+retryable failure can trigger it) and `seo-desk-create` 99. Full `npm test` and
+`npm run build` green. The public API was read after the data repairs to confirm
+the live rows carry the new bodies and distinct photographs.
