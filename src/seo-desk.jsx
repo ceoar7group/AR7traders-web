@@ -23,7 +23,7 @@ import { SITE_CANONICAL_ORIGIN, canonicalSiteUrl, isStaffNoindexPath, sitemapLoc
 import { NEWS_CATEGORIES, articleBySlug, articleSlug, MAX_SLUG_LENGTH, getPublishedNews, getNewsCategories, setPublishedNews } from './news-data.js';
 import { updateSettingsCache } from './site-settings.js';
 import { campaignIsLive } from './offers.js';
-import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverSceneOf, coverDepicts, coverFits } from './seo-topic-scout.js';
+import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverSceneOf, coverDepicts, coverProblem } from './seo-topic-scout.js';
 import { withProviderRetry, describeProviderFailure, describeProviderProbe } from './seo-provider-failure.js';
 import { MACHINES } from './machinery-data.js';
 import { DEST } from './destinations.js';
@@ -140,8 +140,11 @@ export function validateGuide(form, publishedArticles = getPublishedNews()) {
   // 2026-12-25 (owner screenshots: the SUV guide wore a people carrier, the
   // Prius guide wore a Vellfire): a picture of the WRONG car is worse than no
   // picture, so the desk says so before the article ships.
-  else if (!coverFits(title, img)) {
-    warnings.push('The picture shows a different vehicle from the one this article is about — pick a neutral scene or a photo of this car.');
+  else {
+    // Says exactly what is in the picture and what the article is about, using
+    // the same sentence the write will return if the operator saves it anyway.
+    const problem = coverProblem(title, img);
+    if (problem) warnings.push(`The picture does not belong on this article — ${problem}. Pick a photo of this car, or a neutral scene.`);
   }
 
   const desc = String(form.desc || '').trim();

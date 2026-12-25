@@ -330,6 +330,22 @@ const mismatchReason = (title, shown) => {
   return `cover shows a ${shown.make}, the title says ${subject.make}`;
 };
 
+/**
+ * The one call every write path can make: does this picture belong on an
+ * article with this title? Returns null when it does, or a sentence naming the
+ * problem. Kept here (not in the API) so the desk, the write and the doctor
+ * give the operator the same words.
+ */
+export const coverProblem = (title, image) => {
+  const img = text(image);
+  if (!img) return null;                       // a blank cover is auto-assigned
+  if (BANNED_COVERS.has(img)) return 'that photograph carries another dealer\'s branding';
+  const shown = coverDepicts(img);
+  if (!shown) return null;                     // a scene makes no claim about a car
+  if (coverFits(title, img)) return null;
+  return mismatchReason(title, shown);
+};
+
 // Pictures of a real car in the body style a guide is about, and of the exact
 // model where we own one. Used before the neutral-scene pool so a body-style
 // guide can show a car of that shape instead of yet another port.

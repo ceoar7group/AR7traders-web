@@ -13,6 +13,10 @@ import {requirePerm} from './_perm.js';
 import {SITE_COLUMNS} from './_columns.js';
 import {NEWS, articleSlug} from '../src/news-data.js';
 import { duplicateOf } from '../src/article-dedupe.js';
+// What a photograph actually shows (make/model/body), so the write itself can
+// refuse a picture of the wrong car — the owner's four screenshots proved a
+// client-side warning is not enough (2026-12-25).
+import { coverProblem } from '../src/seo-topic-scout.js';
 
 // Editing the public website is gated by the `site.write` permission, so the
 // Team & permissions grid is the single place that decides who may do it
@@ -2109,6 +2113,15 @@ export default async function handler(req, res, injected = {}) {
   const VIA = {'topic-scout': 'topic-scout', 'seo-desk': 'seo-desk', 'news-desk': 'news-desk'};
   const via = VIA[String(req.query.via || '')] || 'website-desk';
   const label = row => row?.title || row?.name || [row?.make, row?.model].filter(Boolean).join(' ') || `${entity.slice(0, -1)} ${String(row?.id || '').slice(0, 8)}`;
+  // One refusal message for every path that can set an article's picture: the
+  // News desk, the SEO desk, Topic Scout's one-click publish and the AI agents.
+  // Blank covers never reach here — they are auto-assigned below.
+  const coverRefusal = (title, image) => {
+    const problem = coverProblem(title, image);
+    return problem
+      ? `Not saved: ${problem}. Pick a photograph of the car this article is about, or a neutral scene (auction hall, port, documents) — a picture of a different vehicle is worse than no picture.`
+      : null;
+  };
 
   if (req.method === 'POST') {
     const payload = clean(entity, req.body);
@@ -2129,6 +2142,10 @@ export default async function handler(req, res, injected = {}) {
           duplicateOf: dupe
         });
       }
+    }
+    if (entity === 'articles') {
+      const refusal = coverRefusal(payload.title, payload.image);
+      if (refusal) return send(res, 422, { error: refusal, field: 'image' });
     }
     if (entity === 'articles' && !String(payload.image || '').trim()) {
       payload.image = await pickUnusedCover(db, payload);
@@ -2167,6 +2184,13 @@ export default async function handler(req, res, injected = {}) {
           duplicateOf: dupe
         });
       }
+    }
+    // Same refusal on an edit — but only when the picture or the headline is
+    // what changed: publishing an older article whose picture is already wrong
+    // is not blocked here, the cover doctor fixes that set in one click.
+    if (entity === 'articles' && ('image' in payload || 'title' in payload)) {
+      const refusal = coverRefusal(payload.title ?? beforeRow?.title, payload.image ?? beforeRow?.image);
+      if (refusal) return send(res, 422, { error: refusal, field: 'image' });
     }
     if (entity === 'articles' && 'image' in payload && !String(payload.image || '').trim()) {
       payload.image = await pickUnusedCover(db, payload);
