@@ -81,7 +81,12 @@ console.log('\n-- the srcset is ascending, honest and complete --');
 
   // A cover has two rungs plus the original; a 900 px machine photo only gains
   // from the 400 px one (800 would save single-digit kB and is not written).
-  const cover = Object.keys(PHOTO_WIDTHS).find(k => k.startsWith('/assets/covers/'));
+  // A cover wide enough to own the full 400/800 ladder: the 900 px scenes
+  // (china vessel, the 2026-12-25 batch) are narrower than the 800 slot on a
+  // 2× card, so they ship a 400 alone — the saving claim below is about the
+  // ladder that does exist, not about whichever filename sorts first.
+  const cover = Object.keys(PHOTO_WIDTHS).find(k => k.startsWith('/assets/covers/')
+    && [400, 800].every(w => PHOTO_WIDTHS[k].variants.includes(w)));
   eq(photoSrcSet(cover).split(', ').length, 3, 'a 1280 px cover offers 400w, 800w and its original');
 
   eq(photoThumb(src), src.replace(/\.(webp|jpe?g|png)$/i, '-400.webp'), 'the thumbnail helper picks the smallest rung');
@@ -106,7 +111,12 @@ console.log('\n-- what the variants actually save --');
 {
   const kB = n => Math.round(n / 1024);
   const machine = Object.keys(PHOTO_WIDTHS).find(k => k.startsWith('/assets/machinery/') && PHOTO_WIDTHS[k].variants.length);
-  const cover = Object.keys(PHOTO_WIDTHS).find(k => k.startsWith('/assets/covers/'));
+  // A cover wide enough to own the full 400/800 ladder: the 900 px scenes
+  // (china vessel, the 2026-12-25 batch) are narrower than the 800 slot on a
+  // 2× card, so they ship a 400 alone — the saving claim below is about the
+  // ladder that does exist, not about whichever filename sorts first.
+  const cover = Object.keys(PHOTO_WIDTHS).find(k => k.startsWith('/assets/covers/')
+    && [400, 800].every(w => PHOTO_WIDTHS[k].variants.includes(w)));
   const mFull = kB(size(publicFile(machine)));
   const m400 = kB(size(publicFile(machine.replace(/\.(webp|jpe?g|png)$/i, '-400.webp'))));
   const cFull = kB(size(publicFile(cover)));

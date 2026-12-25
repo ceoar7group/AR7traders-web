@@ -15,8 +15,10 @@ import {NEWS, articleSlug} from '../src/news-data.js';
 import { duplicateOf } from '../src/article-dedupe.js';
 // What a photograph actually shows (make/model/body), so the write itself can
 // refuse a picture of the wrong car — the owner's four screenshots proved a
-// client-side warning is not enough (2026-12-25).
-import { coverProblem } from '../src/seo-topic-scout.js';
+// client-side warning is not enough (2026-12-25). coverSceneOf compares two
+// filenames as the same photograph (.jpg/.webp twins, og/* aliases), which is
+// how the duplicate-cover refusal knows a picture is already spoken for.
+import { coverProblem, coverSceneOf } from '../src/seo-topic-scout.js';
 
 // Editing the public website is gated by the `site.write` permission, so the
 // Team & permissions grid is the single place that decides who may do it
@@ -2122,6 +2124,21 @@ export default async function handler(req, res, injected = {}) {
       ? `Not saved: ${problem}. Pick a photograph of the car this article is about, or a neutral scene (auction hall, port, documents) — a picture of a different vehicle is worse than no picture.`
       : null;
   };
+  // "Every article needs its own picture" is a write rule now, not something
+  // the owner has to catch in a screenshot: an explicitly chosen cover that
+  // another article already wears is refused, naming that article. Blank
+  // covers are exempt — they are auto-assigned from the least-worn scene
+  // below, which is already unique whenever the pool has room.
+  const coverAlreadyWorn = async (image, selfId) => {
+    const scene = coverSceneOf(image);
+    if (!scene) return null;
+    const {data: rows, error} = await db.from('site_articles').select('id,title,image').limit(1000);
+    if (error) return null;                 // never block a save on a read hiccup
+    const clash = (rows || []).find(row => String(row?.id) !== String(selfId ?? '') && coverSceneOf(row?.image) === scene);
+    return clash ? {id: clash.id, title: clash.title || 'another article'} : null;
+  };
+  const wornRefusal = clash =>
+    `Not saved: “${clash.title}” already wears this picture. Every article needs its own photograph — pick a scene this page does not share, or leave the cover blank and we will assign the least-used one.`;
 
   if (req.method === 'POST') {
     const payload = clean(entity, req.body);
@@ -2146,6 +2163,10 @@ export default async function handler(req, res, injected = {}) {
     if (entity === 'articles') {
       const refusal = coverRefusal(payload.title, payload.image);
       if (refusal) return send(res, 422, { error: refusal, field: 'image' });
+      if (String(payload.image || '').trim()) {
+        const clash = await coverAlreadyWorn(payload.image);
+        if (clash) return send(res, 409, { error: wornRefusal(clash), field: 'image', duplicateCoverOf: clash });
+      }
     }
     if (entity === 'articles' && !String(payload.image || '').trim()) {
       payload.image = await pickUnusedCover(db, payload);
@@ -2191,9 +2212,28 @@ export default async function handler(req, res, injected = {}) {
     if (entity === 'articles' && ('image' in payload || 'title' in payload)) {
       const refusal = coverRefusal(payload.title ?? beforeRow?.title, payload.image ?? beforeRow?.image);
       if (refusal) return send(res, 422, { error: refusal, field: 'image' });
+      // Only a cover that actually CHANGES is checked for reuse: re-saving an
+      // older article must not be blocked by a duplicate this guard is here to
+      // prevent, and the cover doctor repairs those one at a time.
+      const next = String(payload.image ?? '').trim();
+      if (next && next !== String(beforeRow?.image || '').trim()) {
+        const clash = await coverAlreadyWorn(next, req.body.id);
+        if (clash) return send(res, 409, { error: wornRefusal(clash), field: 'image', duplicateCoverOf: clash });
+      }
     }
     if (entity === 'articles' && 'image' in payload && !String(payload.image || '').trim()) {
       payload.image = await pickUnusedCover(db, payload);
+    }
+    // Going live is the moment the uniqueness rule has to hold in public. A
+    // draft written while the scene pool was full can be wearing a picture that
+    // is already on a published guide; publishing it would put the same photo
+    // on two live cards. Rather than block the publish, re-point the cover at a
+    // scene nobody wears yet — same rule as a blank cover, and the response
+    // carries the image so the desk shows the photograph it actually got.
+    if (entity === 'articles' && payload.published === true) {
+      const current = String(payload.image ?? beforeRow?.image ?? '').trim();
+      const clash = current ? await coverAlreadyWorn(current, req.body.id) : null;
+      if (clash) payload.image = await pickUnusedCover(db, {...beforeRow, ...payload});
     }
     const {data, error} = await db.from(table).update(payload).eq('id', req.body.id).select().single();
     if (error) return send(res, 500, {error: error.message});

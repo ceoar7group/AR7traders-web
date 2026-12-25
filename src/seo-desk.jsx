@@ -91,7 +91,16 @@ export const GUIDE_ASSETS = [
   '/assets/covers/family-wagon-lineup.webp',
   '/assets/covers/engine-bay-inspection.webp',
   '/assets/covers/showroom-key-handover.webp',
-  '/assets/covers/ev-charging-row.webp'
+  '/assets/covers/ev-charging-row.webp',
+  // 2026-12-25: six more AR7-owned scenes. The 2026-12-25 autopilot batch had
+  // no free scene left in this list, so two guides shipped on the same auction
+  // hall — a batch needs a pool wider than itself.
+  '/assets/covers/auction-lane-bidders.webp',
+  '/assets/covers/odometer-closeup.webp',
+  '/assets/covers/fuel-pumps-dusk.webp',
+  '/assets/covers/brake-wheel-inspection.webp',
+  '/assets/covers/export-yard-dawn.webp',
+  '/assets/covers/container-stuffing-cars.webp'
 ];
 
 /** How many per-URL crawl rows show before "View full list" (problems first). */
@@ -608,11 +617,20 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
   // re-creating the duplicates the doctor had just fixed. The default is now
   // the first asset whose SCENE no article wears yet.
   const freeGuideAsset = useMemo(() => {
-    const worn = new Set(editorArticles.map(r => coverSceneOf(r.image || r.img)).filter(Boolean));
-    // Scenes only: this default lands on an article whose subject nobody has
-    // read yet, so it must not be a photograph of one particular car.
     const scenes = GUIDE_ASSETS.filter(a => !coverDepicts(a));
-    return scenes.find(a => !worn.has(coverSceneOf(a))) || scenes[0] || GUIDE_ASSETS[0];
+    const counts = new Map();
+    for (const r of editorArticles) {
+      const scene = coverSceneOf(r.image || r.img);
+      if (scene) counts.set(scene, (counts.get(scene) || 0) + 1);
+    }
+    const free = scenes.find(a => !counts.has(coverSceneOf(a)));
+    if (free) return free;
+    // 2026-12-25: every scene already worn (the autopilot published a batch
+    // with none left) used to hand out scenes[0], which stacked a second
+    // article onto the same photograph. Fall back to the least-worn scene so
+    // repeats spread over the pool instead of doubling on the first entry.
+    return [...scenes].sort((a, b) => (counts.get(coverSceneOf(a)) || 0) - (counts.get(coverSceneOf(b)) || 0))[0]
+      || GUIDE_ASSETS[0];
   }, [editorArticles]);
   const [coverFixBusy, setCoverFixBusy] = useState(false);
   const runCoverFixes = async () => {

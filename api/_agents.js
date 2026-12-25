@@ -1418,7 +1418,17 @@ export const AGENT_COVER_POOL = [
   '/assets/covers/editorial-container-securing.webp',
   '/assets/covers/editorial-vehicle-keys.webp',
   '/assets/covers/editorial-car-inspection.webp',
-  '/assets/covers/editorial-shipping-map.webp'
+  '/assets/covers/editorial-shipping-map.webp',
+  // 2026-12-25: the autopilot published a batch with nothing free left, so two
+  // guides shipped on the auction hall. Six more brand-neutral AR7 scenes —
+  // each about a subject the older pool could not name (bidding, mileage,
+  // fuel, brakes, yard, container loading) — so a batch has room to be unique.
+  '/assets/covers/auction-lane-bidders.webp',
+  '/assets/covers/odometer-closeup.webp',
+  '/assets/covers/fuel-pumps-dusk.webp',
+  '/assets/covers/brake-wheel-inspection.webp',
+  '/assets/covers/export-yard-dawn.webp',
+  '/assets/covers/container-stuffing-cars.webp'
 ];
 const COVER_OG_ALIASES = {
   shipping: 'japanese-car-auction-inspection-shipping-1',
@@ -1452,6 +1462,13 @@ const COVER_TOPICS = {
   'roro-ramp-loading': /roro|shipping/i,
   'container-lashing-car': /container|shipping/i,
   'export-documents-desk': /document|certificate|invoice/i,
+  // 2026-12-25 scenes.
+  'auction-lane-bidders': /auction|bid|grade|lane/i,
+  'odometer-closeup': /mileage|odometer|km|kilometre|wear/i,
+  'fuel-pumps-dusk': /fuel|petrol|diesel|running cost|consumption/i,
+  'brake-wheel-inspection': /brake|inspect|condition|service|repair/i,
+  'export-yard-dawn': /export|yard|stock|inventory|import/i,
+  'container-stuffing-cars': /container|shipping|freight|load/i,
 };
 export async function pickUnusedCover(db, article = {}) {
   const counts = new Map();
