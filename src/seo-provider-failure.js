@@ -173,8 +173,36 @@ export async function withProviderRetry(fn, {
  * the draft was too big/slow; if the probe times out too, the provider is not
  * answering this server and pressing the button again cannot help.
  */
+const PROBE_STATE_WORDS = {
+  'provider-unavailable': 'HTTP 503 / overloaded',
+  'rate-limited': 'rate-limited',
+  timeout: 'timed out',
+  'model-unavailable': 'model not available',
+  'empty-output': 'answered with nothing',
+  unknown: 'refused the request'
+};
+
+const stateWords = state => PROBE_STATE_WORDS[String(state || '')] || String(state || 'failed');
+
 export function describeProviderProbe(probe) {
   if (!probe || typeof probe !== 'object') return '';
+  // The server now walks the WHOLE model chain, one word each, because
+  // "the first model returned 503" is not an answer to "can I publish now?".
+  const list = Array.isArray(probe.models) ? probe.models.filter(m => m && typeof m === 'object') : null;
+  if (list && list.length) {
+    const working = list.filter(m => m.ok);
+    const broken = list.filter(m => !m.ok && m.state !== 'skipped');
+    const fastest = working.slice().sort((a, b) => (Number(a.latencyMs) || 1e9) - (Number(b.latencyMs) || 1e9))[0];
+    const primary = list[0];
+    if (working.length) {
+      if (primary.ok) {
+        return `Live provider test: ${fastest.model} answered in ${Math.max(0, Math.round(Number(fastest.latencyMs) || 0))} ms — the provider is reachable and publishing can go ahead.`;
+      }
+      return `Live provider test: the default model ${primary.model} is ${stateWords(primary.state)} right now, but ${fastest.model} answered in ${Math.max(0, Math.round(Number(fastest.latencyMs) || 0))} ms — publishing will use that one, so press Approve & publish.`;
+    }
+    const states = [...new Set(broken.map(m => stateWords(m.state)))].join(', ');
+    return `Live provider test: all ${broken.length} model(s) this deployment can use failed (${states}). That is Google's side refusing requests, not your key and not the draft — nothing was saved, and it cannot succeed again until they recover.`;
+  }
   const model = String(probe.model || 'the configured model');
   const ms = Number(probe.latencyMs);
   const took = Number.isFinite(ms) ? ` in ${Math.max(0, Math.round(ms))} ms` : '';

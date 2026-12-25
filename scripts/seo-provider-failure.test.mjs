@@ -99,6 +99,35 @@ console.log('\n-- describeProviderProbe: "timed out" is not a diagnosis --');
   const quota = describeProviderProbe({ ok: false, state: 'quota-exhausted', ownerAction: 'Resets at midnight Pacific.' });
   ok(/limiting requests/.test(quota) && /midnight Pacific/.test(quota), 'a quota block is reported with when it lifts');
   ok(describeProviderProbe(null) === '', 'no probe result prints nothing rather than a guess');
+
+  // 2026-12-24: the probe now walks the whole chain, so its verdict has to use
+  // every result — "the default model 503s" and "nothing this key can use
+  // answers" are completely different instructions to the operator.
+  const chainPartial = describeProviderProbe({
+    ok: true, model: 'gemini-3.6-flash', latencyMs: 820,
+    models: [
+      { model: 'gemini-3.8-flash', ok: false, state: 'provider-unavailable', latencyMs: 340 },
+      { model: 'gemini-3.6-flash', ok: true, state: 'connected', latencyMs: 820 },
+      { model: 'gemini-3.5-flash-lite', ok: false, state: 'skipped' }
+    ]
+  });
+  ok(/gemini-3\.8-flash is HTTP 503/.test(chainPartial), 'a narrowed outage names the model that is down');
+  ok(/gemini-3\.6-flash answered in 820 ms/.test(chainPartial), 'and the model that answered');
+  ok(/press Approve & publish/.test(chainPartial), 'and tells the operator to go ahead — the draft can work');
+
+  const chainDead = describeProviderProbe({
+    ok: false, state: 'provider-unavailable',
+    models: [
+      { model: 'gemini-3.8-flash', ok: false, state: 'provider-unavailable', latencyMs: 300 },
+      { model: 'gemini-3.6-flash', ok: false, state: 'provider-unavailable', latencyMs: 280 },
+      { model: 'gemini-3.5-flash-lite', ok: false, state: 'timeout', latencyMs: 8000 },
+      { model: 'gemini-2.5-flash', ok: false, state: 'skipped' }
+    ]
+  });
+  ok(/all 3 model\(s\)/.test(chainDead), 'a total outage counts the models actually asked');
+  ok(/not your key and not the draft/.test(chainDead), 'and says plainly it is not the key or the draft');
+  ok(/HTTP 503 \/ overloaded, timed out/.test(chainDead), 'listing each distinct reason it saw');
+  ok(!/press/i.test(chainDead), 'never tells the operator to press a button that cannot work');
 }
 
 console.log('\n-- withProviderRetry: the desk does the waiting, not the owner --');
