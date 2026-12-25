@@ -324,14 +324,14 @@ say('\nPure helpers agree with the UI');
   // /assets/ as the picture, so a people carrier could illustrate an SUV guide.
   const wrongCar = validateGuide({title: 'Used SUVs from Japan: what is in stock', cat: NEWS[0].cat,
     img: '/assets/used-japanese-cars-auction-export-toyota-4.webp', desc: 'x'.repeat(80), body: 'y'});
-  ok(!wrongCar.errors.img && wrongCar.warnings.some(w => /different vehicle/.test(w)),
-    'a picture of the wrong car warns the operator without blocking the save');
+  ok(!wrongCar.errors.img && wrongCar.warnings.some(w => /does not belong/.test(w) && /vellfire/i.test(w)),
+    'a picture of the wrong car warns the operator, naming the car in the picture, without blocking the save');
   const rightCar = validateGuide({title: 'Used SUVs from Japan: what is in stock', cat: NEWS[0].cat,
     img: '/assets/japan-used-car-export-inventory-toyota-h-5.webp', desc: 'x'.repeat(80), body: 'y'});
-  ok(!rightCar.warnings.some(w => /different vehicle/.test(w)), 'a photograph of that body style passes');
+  ok(!rightCar.warnings.some(w => /does not belong/.test(w)), 'a photograph of that body style passes');
   const scene = validateGuide({title: 'Used Toyota Prius from Japan: stock and specs', cat: NEWS[0].cat,
     img: '/assets/covers/roro-ramp-loading.webp', desc: 'x'.repeat(80), body: 'y'});
-  ok(!scene.warnings.some(w => /different vehicle/.test(w)), 'and a neutral scene never warns');
+  ok(!scene.warnings.some(w => /does not belong/.test(w)), 'and a neutral scene never warns');
   const built = buildArticle({title: 'T', cat: NEWS[0].cat, img: '/assets/og/auction.jpg', desc: 'd', body: 'b'}, 'the-slug', {now: new Date('2026-10-04T12:00:00Z')});
   ok(built.slug === 'the-slug' && built.date === 'Oct 04, 2026', 'buildArticle stamps the derived slug and date for the SEO audit');
 }

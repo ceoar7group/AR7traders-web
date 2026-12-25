@@ -215,6 +215,50 @@ say('\n3) /api/site-content writes land in automation_log with snapshots');
 }
 
 // ---------------------------------------------------------------------------
+// 2026-12-25 — the picture must belong on the article, and the WRITE is where
+// that is enforced. The owner sent four screenshots of live guides wearing the
+// wrong vehicle (a Vellfire on the SUV guide, a Lexus RX on the MPV guide, a
+// Vellfire on the Prius guide, another dealer's lot on the Hustler guide). A
+// client-side warning cannot cover the AI autopilot or a direct API call.
+say('\n3b) an article cannot be saved or edited onto the wrong picture');
+{
+  const db = fakeDb();
+  const injected = { db, getUser: userFor('ad1', 'admin'), permsFor };
+  const VELLFIRE = '/assets/used-japanese-cars-auction-export-toyota-4.webp';
+  const PRIUS_PHOTO = '/assets/covers/toyota-prius-hybrid-yard.webp';
+  const BRAVE_LOT = '/assets/japanese-car-auction-inspection-shipping-5.webp';
+
+  let r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'Used Toyota Prius from Japan: stock and specs', body: 'Body', image: VELLFIRE, published: false } }, injected);
+  ok(r.statusCode === 422 && /vellfire/i.test(r.body.error), 'a Prius article is refused a Vellfire picture, in words that name both cars');
+  ok(/different vehicle/.test(r.body.error) && r.body.field === 'image', 'the refusal says what to do instead, and which field to fix');
+  ok(db.tables.site_articles.length === 0, 'and nothing at all was written');
+
+  r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'Used Toyota Prius from Japan: stock and specs', body: 'Body', image: PRIUS_PHOTO, published: false } }, injected);
+  ok(r.statusCode === 200 && r.body.image === PRIUS_PHOTO, 'the same article saves with a photograph of the car it is about');
+
+  r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'Used SUVs from Japan: what is in stock', body: 'Body', image: BRAVE_LOT, published: false } }, injected);
+  ok(r.statusCode === 422 && /branding/i.test(r.body.error), "another dealer's lot is refused outright, whatever the article is about");
+
+  r = await run({ method: 'POST', query: { entity: 'articles' }, headers: H,
+    body: { title: 'What to check on a Prius before you import it', body: 'Body', image: '/assets/covers/roro-ramp-loading.webp', published: false } }, injected);
+  ok(r.statusCode === 200, 'a neutral scene is always accepted — better an honest yard than the wrong car');
+
+  const id = r.body.id;
+  r = await run({ method: 'PATCH', query: { entity: 'articles' }, headers: H,
+    body: { id, image: VELLFIRE } }, injected);
+  ok(r.statusCode === 422 && /vellfire/i.test(r.body.error), 'an edit onto the wrong picture is refused too');
+  ok(db.tables.site_articles.find(a => String(a.id) === String(id)).image === '/assets/covers/roro-ramp-loading.webp',
+    'and the live row keeps the picture it had');
+
+  r = await run({ method: 'PATCH', query: { entity: 'articles' }, headers: H,
+    body: { id, published: true } }, injected);
+  ok(r.statusCode === 200, 'publishing an unrelated field is not blocked by the picture rule');
+}
+
+// ---------------------------------------------------------------------------
 say('\n4) ?activity=list — staff view, honest when the migration is missing');
 {
   const db = fakeDb({ automation_log: [

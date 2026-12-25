@@ -1775,3 +1775,37 @@ never trip it. Tests: `seo-topic-scout` 74 → **93**, `seo-desk-create` 99 →
 photograph added needs either compression or pruning of the six watermarked
 files that may no longer be used on an article (they are still referenced by
 CRM demo rows).
+
+## 8.36 Addendum 14 — the write refuses the wrong picture, and the weight comes back (2026-12-25)
+
+**Enforced where it cannot be bypassed.** The client-side warning added in
+8.35 only covers the desk form. Topic Scout's one-click publish, the AI agents
+and any direct `PATCH` walked straight past it, so the same four mistakes could
+ship again tonight. `POST`/`PATCH` on `site-articles` now run
+`coverProblem(title, image)` (`src/seo-topic-scout.js`) and answer **422** with
+the same sentence the desk shows — *"cover shows a toyota vellfire, the article
+is about the prius"* — plus what to do instead. Rules: a banned asset is always
+refused; an audited car photograph must match the article's model, body style or
+make; a neutral scene always passes; a blank cover still gets auto-assigned. On
+an edit the check runs only when the picture or the headline changed, so an old
+row can still be unpublished while its cover waits for the doctor.
+
+`api/_agents.js` `pickUnusedCover()` now filters the pool by the same rule, so
+the cover it invents for a coverless article belongs on that article.
+
+**Weight.** `public/` had reached 8.99 MB against its 9.00 MB budget — one more
+photograph would have failed the build. The 40 heaviest non-variant assets were
+re-encoded with sharp (mozjpeg for JPEG, effort 6 for WebP, quality chosen per
+file, never below what the picture needs): **536 KB saved**, then a gentler
+second pass over the showroom heroes (q80, 111 KB). Totals now: other **8.68 MB**
+(budget 9.00), editorial covers **0.67 MB** (budget 0.72), variants **5.28 MB**
+(budget 6.00). Every responsive sibling was regenerated afterwards, so the small
+widths match the new masters.
+
+Note on the first attempt: ImageMagick's `-quality` wrote *larger* files than
+the originals (the sources were encoded with high effort), so the pass was
+reverted and redone with sharp, which compares before it writes.
+
+Tests: `activity-log` 93 → **101** (the write guard: refusal on create and on
+edit, nothing written, neutral scenes still fine, unrelated edits unaffected),
+`seo-desk-create` 102, full `npm test` and `npm run build` green.

@@ -45,6 +45,7 @@ import { playbookDigest } from '../src/social-playbooks.js';
 import { toPublicLhd } from '../src/lhd-source.js';
 import { NEWS, articleSlug } from '../src/news-data.js';
 import { duplicateOf } from '../src/article-dedupe.js';
+import { coverFits, coverDepicts } from '../src/seo-topic-scout.js';
 // Undo-capable history: every config change and every executed draft is
 // snapshotted to automation_log so an administrator can review and undo it
 // from CRM → AI Growth → History (api/_activity.js).
@@ -1463,15 +1464,20 @@ export async function pickUnusedCover(db, article = {}) {
     for (const row of data || []) add(row?.image);
   } catch { /* Keep the historic fallback when the catalogue is unavailable. */ }
   const subject = [article.title, article.excerpt, article.category].filter(Boolean).join(' ').slice(0, 2000);
-  let best = AGENT_COVER_POOL[0], bestCount = Infinity, bestMatch = -1;
+  // 2026-12-25: the auto-assigned cover must belong on the article too — a
+  // Prius guide was being handed whichever scene came first, and a car
+  // photograph of the wrong model is worse than a neutral one.
+  const fitsSubject = img => !article.title || coverFits(article.title, img);
+  let best = null, bestCount = Infinity, bestMatch = -1;
   for (const img of AGENT_COVER_POOL) {
+    if (!fitsSubject(img)) continue;
     const scene = coverScene(img), count = counts.get(scene) || 0;
     const match = COVER_TOPICS[scene]?.test(subject) ? 1 : 0;
     if (count < bestCount || (count === bestCount && match > bestMatch)) {
       best = img; bestCount = count; bestMatch = match;
     }
   }
-  return best;
+  return best || AGENT_COVER_POOL.find(img => !coverDepicts(img)) || AGENT_COVER_POOL[0];
 }
 
 /**
