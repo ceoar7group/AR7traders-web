@@ -7,7 +7,7 @@
 //   2. buildUpgradeReport turns crawl rows into a report that splits desk-
 //      fixable issues from code-change issues, so the operator knows exactly
 //      what to hand to a developer agent.
-import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle } from '../src/seo-topic-scout.js';
+import { buildTopicIdeas, buildUpgradeReport, suggestCoverFixes, cleanArticleTitle, coverFits, coverDepicts, coverSubjectOf } from '../src/seo-topic-scout.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, label) => {
@@ -282,6 +282,67 @@ console.log('\n-- body-style topics read like English --');
     `an ordinary body style is Title-cased, not upper-cased (got "${sedanTopic && sedanTopic.title}")`);
   ok(sedanTopic && /lists 6 sedans for export/.test(sedanTopic.facts[0]),
     'and lower-case inside the fact sentence');
+}
+
+// ---------------------------------------------------------------------------
+// 2026-12-25 — the owner sent four screenshots of the live guides: the SUV
+// guide wore a white Toyota Vellfire (a people carrier), the MPV guide wore a
+// Lexus RX (an SUV), the Prius guide wore a Vellfire, and the Hustler guide
+// wore another dealership's lot with their sign in shot. The doctor compared
+// MAKES only, so a Toyota photograph on a Toyota-branded page always passed.
+// A picture is now judged on what it actually shows: make, model, body style.
+console.log('\n-- 2026-12-25: the right picture on the right article --');
+{
+  const SUV = 'Used SUVs from Japan: What Is in Stock and What They Cost';
+  const MPV = 'Used MPVs from Japan: What Is in Stock and What They Cost';
+  const PRIUS = 'Used Toyota Prius from Japan: Inventory & Specs';
+  const HUSTLER = 'Used Suzuki Hustler from Japan: Years, Mileage & Stock';
+  const VELLFIRE = '/assets/used-japanese-cars-auction-export-toyota-4.webp';
+  const LEXUS_RX = '/assets/japan-used-car-export-inventory-toyota-h-5.webp';
+  const BRAVE_LOT = '/assets/japanese-car-auction-inspection-shipping-5.webp';
+
+  const shown = coverDepicts(VELLFIRE);
+  ok(shown && shown.make === 'toyota' && shown.body === 'mpv',
+    'the audit records what a photograph shows: a Toyota people carrier is not "a Toyota" and nothing more');
+  ok(coverDepicts('/assets/covers/roro-ramp-loading.webp') === null,
+    'a port scene makes no claim about any car, so it has no record at all');
+  ok(JSON.stringify(coverSubjectOf(SUV)) === JSON.stringify({ make: null, model: null, body: 'suv' }),
+    'the SUV guide is a body-style article, read from its title');
+
+  ok(!coverFits(SUV, VELLFIRE), 'the SUV guide refuses a Vellfire, though both are Toyotas');
+  ok(coverFits(SUV, LEXUS_RX), 'and accepts a real SUV photograph (the Lexus RX)');
+  ok(!coverFits(MPV, LEXUS_RX), 'the MPV guide refuses that SUV in turn (the owner\'s second screenshot)');
+  ok(coverFits(MPV, VELLFIRE), 'the MPV guide takes the people carrier');
+  ok(!coverFits(PRIUS, VELLFIRE), 'a Prius guide refuses any car that is not a Prius');
+  ok(coverFits(PRIUS, '/assets/covers/toyota-prius-hybrid-yard.webp'), 'and takes the Prius photograph');
+  ok(coverFits(HUSTLER, '/assets/covers/suzuki-hustler-kei-yard.webp'), 'the Hustler guide takes a Hustler');
+  ok(!coverFits(HUSTLER, BRAVE_LOT), 'a competitor\'s lot is refused outright, whatever the article is about');
+  ok(coverFits(PRIUS, '/assets/covers/roro-ramp-loading.webp'),
+    'a neutral scene is still allowed on a model guide — better than a picture of the wrong car');
+
+  // The doctor has to find all four and propose a picture that fits.
+  const live = suggestCoverFixes([
+    { id: 'suv', title: SUV, image: VELLFIRE },
+    { id: 'mpv', title: MPV, image: LEXUS_RX },
+    { id: 'prius', title: PRIUS, image: '/assets/used-japanese-cars-auction-export-toyota-2.webp' },
+    { id: 'hustler', title: HUSTLER, image: BRAVE_LOT }
+  ]);
+  const byId = Object.fromEntries(live.map(f => [f.id, f]));
+  ok(live.length === 4, 'every one of the four screenshotted articles is flagged');
+  ok(byId.suv && /MPV/.test(byId.suv.reason) && coverFits(SUV, byId.suv.to),
+    'the SUV guide is re-covered with an actual SUV');
+  ok(byId.mpv && /SUV/.test(byId.mpv.reason) && coverFits(MPV, byId.mpv.to),
+    'the MPV guide is re-covered with an actual people carrier');
+  ok(byId.prius && /prius/i.test(byId.prius.reason) && coverFits(PRIUS, byId.prius.to),
+    'the Prius guide gets the Prius photograph');
+  ok(byId.hustler && /competitor branding/.test(byId.hustler.reason) && coverFits(HUSTLER, byId.hustler.to),
+    'the Hustler guide loses the other dealer\'s lot');
+  ok(new Set(live.map(f => f.to)).size === live.length, 'and no two of them are given the same picture');
+  ok(suggestCoverFixes([
+    { id: 'a', title: SUV, image: LEXUS_RX },
+    { id: 'b', title: MPV, image: VELLFIRE },
+    { id: 'c', title: PRIUS, image: '/assets/covers/toyota-prius-hybrid-yard.webp' }
+  ]).length === 0, 'the repaired set produces no fixes at all');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
