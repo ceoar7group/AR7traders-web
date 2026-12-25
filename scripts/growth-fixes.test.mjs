@@ -309,6 +309,26 @@ say('\n2) The scout-strippable boilerplate stays a stable contract');
 {
   const out = await generateEditorialDraft({ topic: 'Buying a used Toyota from Japan', facts: FACTS, kind: 'guide', sources: [] },
     { env: { GEMINI_API_KEY: 'k' }, fetch: async () => good() });
+  // 2026-12-25: the first published scout article was ~160 words restating six
+  // numbers — the old instruction asked for valid JSON and nothing else. A
+  // guide now has a shape and a length, and it is told not to bolt "vehicles"
+  // onto a plural body style ("117 MPVs", not "117 MPV vehicles").
+  {
+    const prompts = [];
+    const capture = { env: { GEMINI_API_KEY: 'k' }, fetch: async (url, opts) => { prompts.push(JSON.parse(opts.body)); return good(); } };
+    await generateEditorialDraft({ topic: 'Used MPVs from Japan: what is in stock', facts: FACTS, kind: 'guide', sources: [] }, capture);
+    const guideInstruction = JSON.parse(prompts[0].contents[0].parts[0].text).instruction;
+    ok(/450–750 words/.test(guideInstruction), 'a guide asks for a real guide (450–750 words), not a paragraph');
+    ok(/no headings, no markdown, no bullet lists/.test(guideInstruction), 'and for plain paragraphs, because the article page renders paragraphs only');
+    ok(/117 MPVs/.test(guideInstruction), 'and it names the exact slip the first live article shipped: "117 MPVs", not "117 MPV vehicles"');
+    ok(/how to request a quotation/.test(guideInstruction), 'ending on the step that makes the page useful to a buyer');
+    const newsPrompts = [];
+    await generateEditorialDraft({ topic: 'Toyota reports a production change', facts: FACTS + ' Event date 2026-12-24.', kind: 'news', sources: ['https://example.com/a'] },
+      { env: { GEMINI_API_KEY: 'k' }, fetch: async (url, opts) => { newsPrompts.push(JSON.parse(opts.body)); return good(); } });
+    const newsInstruction = JSON.parse(newsPrompts[0].contents[0].parts[0].text).instruction;
+    ok(/200–350 words/.test(newsInstruction) && !/450–750/.test(newsInstruction), 'a news brief keeps its own, shorter shape');
+  }
+
   const BOILERPLATE = /\n*\[EDITOR REVIEW: verify every factual claim and source, then remove this note before publication\.\]\s*$/i;
   ok(BOILERPLATE.test(out.body), 'generate still appends the exact boilerplate the scout strips');
   const stripped = out.body.replace(BOILERPLATE, '').trimEnd();

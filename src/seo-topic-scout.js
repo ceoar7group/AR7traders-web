@@ -25,6 +25,40 @@ const pluralOf = word => {
   return /s$/i.test(w) ? w : (w === w.toUpperCase() ? w + 'S' : w + 's');
 };
 
+/**
+ * Body styles arrive from the catalogue as acronyms (MPV, SUV) mixed with
+ * ordinary words (sedan, hatchback), and on 2026-12-25 the first published
+ * scout article went out titled "Used mpvs from Japan" with a fact reading
+ * "117 mpv vehicles". Two faults in one: a lower-cased acronym in a headline,
+ * and the word "vehicles" bolted onto a noun that already means one. Acronyms
+ * keep their capitals in every position; ordinary words are lower-case in a
+ * sentence and Capitalised in a headline.
+ */
+const ACRONYMS = new Set(['mpv', 'mpvs', 'suv', 'suvs', 'cuv', 'phev', 'hev', 'ev', 'bev', '4wd', 'awd', 'rwd', 'jdm', 'kei', 'gt']);
+const isAcronym = word => {
+  const w = text(word);
+  return ACRONYMS.has(w.toLowerCase()) || /^[A-Z0-9]{2,}$/.test(w);
+};
+/** "MPV" → "MPV"; "Sedan" → "sedan". For use inside a sentence. */
+const bodyLabel = body => (isAcronym(body) ? text(body).toUpperCase() : text(body).toLowerCase());
+/** "MPV" → "MPVs"; "Sedan" → "sedans"; headline → "Sedans". */
+const bodyPlural = (body, { headline = false } = {}) => {
+  const raw = text(body);
+  if (!raw) return '';
+  if (isAcronym(raw)) {
+    const up = raw.toUpperCase();
+    return /S$/.test(up) ? up : up + 's';
+  }
+  const plural = pluralOf(raw);
+  return headline ? plural.charAt(0).toUpperCase() + plural.slice(1) : plural.toLowerCase();
+};
+/** Count occurrences, biggest first: [['Toyota Noah', 14], …] */
+const countsDesc = (values, limit = 6) => {
+  const map = new Map();
+  for (const value of values) { const key = text(value); if (key) map.set(key, (map.get(key) || 0) + 1); }
+  return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit);
+};
+
 /** Published-slug set so the scout never proposes a duplicate. */
 const slugOf = title => text(title).toLowerCase()
   .replace(/[’'".,:;!?()&/]+/g, ' ').replace(/\s+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90);
@@ -460,19 +494,46 @@ export function buildTopicIdeas({ cars = [], machines = [], dests = [], publishe
     const makes = [...new Set(stock.map(c => text(c.make)).filter(Boolean))];
     const prices = stock.map(usdOf).filter(Boolean);
     const years = stock.map(c => Number(c.year)).filter(Boolean);
+    // 2026-12-25 (owner published the first scout article; it came out ~160
+    // words long, restating six numbers): a guide can only be as useful as the
+    // facts behind it. These are still catalogue-derived — no new claims — but
+    // they now describe the stock the way a buyer looks at it: which models are
+    // actually there, how the money is spread across the band boundaries, what
+    // the odometer range looks like, which drive and fuel types are present.
+    const label = bodyLabel(body);
+    const modelCounts = countsDesc(stock.map(c => [text(c.make), text(c.model)].filter(Boolean).join(' ')), 6);
+    const kms = stock.map(c => Number(String(c.km || '').replace(/[^0-9]/g, ''))).filter(n => n > 0);
+    const drives = countsDesc(stock.map(c => text(c.drive || c.drv)), 4);
+    const fuelsInStock = countsDesc(stock.map(c => text(c.fuel)), 4);
+    const bands = [
+      ['under $5,000', prices.filter(p => p < 5000).length],
+      ['$5,000–$9,999', prices.filter(p => p >= 5000 && p < 10000).length],
+      ['$10,000–$19,999', prices.filter(p => p >= 10000 && p < 20000).length],
+      ['$20,000 and above', prices.filter(p => p >= 20000).length]
+    ].filter(([, n]) => n > 0);
+    const medianYear = years.length
+      ? [...years].sort((a, b) => a - b)[Math.floor((years.length - 1) / 2)]
+      : null;
+
     push({
       id: 'body-' + slugOf(body),
-      title: `Used ${pluralOf(body).toLowerCase()} from Japan: what's in stock and what they cost`,
+      title: `Used ${bodyPlural(body, { headline: true })} from Japan: what's in stock and what they cost`,
       cat: 'BUYING GUIDE', kind: 'guide',
       img: pickCover(GENERIC_COVERS),
-      why: `"used ${body.toLowerCase()} from japan" is a body-style query; ${stock.length} units are live, so the page can answer it with real listings.`,
+      why: `"used ${text(body).toLowerCase()} from japan" is a body-style query; ${stock.length} units are live, so the page can answer it with real listings.`,
       facts: [
-        `AR7 Traders currently lists ${stock.length} ${body.toLowerCase()} ${stock.length === 1 ? 'vehicle' : 'vehicles'} for export.`,
-        ...(makes.length ? [`Makes represented in the current ${body.toLowerCase()} stock: ${makes.slice(0, 8).join(', ')}.`] : []),
-        ...(years.length ? [`Model years present: ${Math.min(...years)} to ${Math.max(...years)}.`] : []),
+        `AR7 Traders currently lists ${stock.length} ${bodyPlural(body)} for export from Japan.`,
+        ...(modelCounts.length ? [`Models present in the current ${label} stock, with how many of each: ${modelCounts.map(([m, n]) => `${m} (${n})`).join(', ')}.`] : []),
+        ...(makes.length ? [`Makes represented: ${makes.slice(0, 8).join(', ')}.`] : []),
+        ...(years.length ? [`Model years present: ${Math.min(...years)} to ${Math.max(...years)}${medianYear ? `; the median listing is a ${medianYear}` : ''}.`] : []),
         ...(prices.length ? [`Listed FOB asking prices range from ${fmtUsd(Math.min(...prices))} to ${fmtUsd(Math.max(...prices))} USD.`] : []),
+        ...(bands.length ? [`How that range is spread across the ${stock.length} listings: ${bands.map(([b, n]) => `${b} — ${n}`).join('; ')}.`] : []),
+        ...(kms.length ? [`Recorded odometer readings run from ${Math.min(...kms).toLocaleString('en-US')} km to ${Math.max(...kms).toLocaleString('en-US')} km.`] : []),
+        ...(drives.length ? [`Drive types in this stock: ${drives.map(([d, n]) => `${d.toUpperCase()} (${n})`).join(', ')}.`] : []),
+        ...(fuelsInStock.length ? [`Fuel types in this stock: ${fuelsInStock.map(([f, n]) => `${f} (${n})`).join(', ')}.`] : []),
         'AR7 Traders sources vehicles through Japanese auctions and dealer stock; website prices are indicative FOB figures and the binding figure is always the written quotation.',
-        'Every listing carries the inspection photos AR7 holds; an auction sheet is supplied where one exists for that car.'
+        'Every listing carries the inspection photos AR7 holds; an auction sheet is supplied where one exists for that car.',
+        `Buyers can filter the live ${label} listings by make, year, mileage and budget on ar7traders.com/inventory.`
       ]
     });
   }

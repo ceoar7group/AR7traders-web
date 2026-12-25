@@ -244,5 +244,45 @@ console.log('\n-- round-23: cover exhaustion, alias dedupe, title hygiene --');
   ok(cleanArticleTitle('') === '' && cleanArticleTitle(null) === '', 'empty and null titles are safe');
 }
 
+
+// ---------------------------------------------------------------------------
+// 2026-12-25: the owner published the first scout article and the card read
+// "Used mpvs from Japan: what's in stock and what they cost", with facts saying
+// "117 mpv vehicles". The article itself was retitled by the model, so the site
+// looked fine while the desk — the thing the owner actually reads — shipped a
+// lower-cased acronym and a noun with "vehicles" bolted onto it. These pins are
+// about what the operator sees before pressing publish.
+console.log('\n-- body-style topics read like English --');
+{
+  const stock = [
+    ...Array.from({ length: 9 }, (_, i) => ({ make: 'Toyota', model: 'Noah', year: 2012 + i, price: '$' + (6000 + i * 1200), km: (90000 + i * 8000) + ' km', fuel: 'Petrol', body: 'MPV', drive: i % 2 ? '4WD' : '2WD', published: true })),
+    ...Array.from({ length: 7 }, (_, i) => ({ make: 'Honda', model: 'Stepwgn', year: 2015 + i, price: '$' + (9000 + i * 1500), km: (70000 + i * 7000) + ' km', fuel: 'Petrol', body: 'MPV', drive: '2WD', published: true }))
+  ];
+  const ideas = buildTopicIdeas({ cars: stock, machines: [], dests: [], published: [] });
+  const mpv = ideas.find(t => t.id === 'body-mpv');
+  ok(!!mpv, 'a body style with enough stock still gets a topic');
+  ok(mpv.title.startsWith('Used MPVs from Japan'), `the acronym keeps its capitals in the headline (got "${mpv.title}")`);
+  ok(!/mpvs/i.test(mpv.title.replace('MPVs', '')), 'no lower-cased acronym anywhere in the title');
+  const facts = mpv.facts.join(' ');
+  ok(/lists 16 MPVs for export/.test(facts), 'the count reads "16 MPVs", not "16 mpv vehicles"');
+  ok(!/mpv vehicles/i.test(facts), 'and never pairs the acronym with the word "vehicles"');
+  ok(!/mpv stock/.test(facts), 'nor lower-cases it inside a sentence');
+  ok(/Toyota Noah \(9\)/.test(facts) && /Honda Stepwgn \(7\)/.test(facts),
+    'the facts name the models actually in stock, with counts — what a buyer searches for');
+  ok(/How that range is spread across the 16 listings: .*— \d/.test(facts),
+    'prices are broken into bands a budget can be matched against');
+  ok(/odometer readings run from/.test(facts), 'the odometer range is stated');
+  ok(/Drive types in this stock: 2WD \(/.test(facts), 'the drive mix is stated');
+  ok(mpv.facts.length >= 9, `a guide needs more than six facts to be worth publishing (${mpv.facts.length})`);
+
+  // Ordinary words must not be shouted: a sedan stays a sedan.
+  const sedans = Array.from({ length: 6 }, (_, i) => ({ make: 'Toyota', model: 'Premio', year: 2016 + i, price: '$9000', km: '80000 km', fuel: 'Petrol', body: 'Sedan', published: true }));
+  const sedanTopic = buildTopicIdeas({ cars: sedans, machines: [], dests: [], published: [] }).find(t => t.id === 'body-sedan');
+  ok(sedanTopic && sedanTopic.title.startsWith('Used Sedans from Japan'),
+    `an ordinary body style is Title-cased, not upper-cased (got "${sedanTopic && sedanTopic.title}")`);
+  ok(sedanTopic && /lists 6 sedans for export/.test(sedanTopic.facts[0]),
+    'and lower-case inside the fact sentence');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
