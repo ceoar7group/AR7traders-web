@@ -197,6 +197,22 @@ say('\n1c) Thinking-token truncation no longer kills a Topic Scout run');
   ok(call === 2 && out.fallbackUsed,
     'a truncated model falls through to the next model instead of failing the whole run');
 
+  // 2026-12-25: the owner's own live probe measured "gemini-3.8-flash answered
+  // in 2991 ms" for a ONE-WORD reply. ~3s is the fixed cost of reaching Google,
+  // so a 1,200-token draft cannot fit in the 14s window that used to be here —
+  // that window was timing out a healthy model. The window must be generous
+  // enough to let a real draft finish, and the whole chain must still land
+  // inside the function's 60s wall.
+  {
+    const src = readFileSync('api/_seo-content.js', 'utf8');
+    const perModel = Number((src.match(/perModelTimeoutMs:\s*(\d+)/) || [])[1]);
+    const budget = Number((src.match(/budgetMs:\s*(\d+)/) || [])[1]);
+    ok(perModel >= 25000, `the interactive draft gives the first model a real window (${perModel} ms)`);
+    ok(perModel + 2000 <= 60000, 'and that window alone stays under the function wall');
+    ok(budget <= 55000, `the whole interactive chain stays well inside 60s (${budget} ms)`);
+    ok(budget - perModel >= 6000, 'while still leaving a second model a usable attempt');
+  }
+
   // Gemini 2.5 speaks thinkingBudget, Gemini 3 speaks thinkingLevel, and this
   // repo cannot know which one a given id accepts. Both are tried: a rejected
   // field is a 400 that arrives in milliseconds, the client moves to the next

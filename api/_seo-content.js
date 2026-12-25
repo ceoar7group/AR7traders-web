@@ -119,15 +119,18 @@ export async function generateWithGemini({ system, user, env, fetchImpl, feature
     // body-sized budget instead of a thinking-sized one. That turns the same
     // request into a few seconds of writing.
     //
-    // The windows are tightened deliberately: 14s per model inside a 50s chain
-    // budget means the chain can try THREE OR FOUR models (including the fast
-    // -lite ids) instead of burning 35s on one slow model and giving up at two.
-    // A model that rejects thinkingConfig is handled inside the client: one
-    // instant 400, the field is dropped, the same model is retried immediately.
+    // 2026-12-25 (owner's live probe: "gemini-3.8-flash answered in 2991 ms"
+    // for a ONE-WORD reply). That number settles the window: ~3s is the fixed
+    // cost of reaching Google, so a 1,200-token draft needs well over 14s — the
+    // 14s window was timing out a healthy model and blaming the provider for it.
+    // Thinking is now off, so a wide window cannot be eaten by reasoning, and
+    // the boundary is the 60s function wall instead: 30s for the first model,
+    // then whatever is left of the 46s budget (≈16s) for a second one. Two real
+    // attempts, never past 46s, and no third model burning the clock.
     maxOutputTokens: 8192,
     thinkingBudget: GEMINI_NO_THINKING,
-    perModelTimeoutMs: 14000,
-    budgetMs: 50000
+    perModelTimeoutMs: 30000,
+    budgetMs: 46000
   });
   return {
     raw: out.text, model: out.model, usage: out.usage, provider: 'gemini',

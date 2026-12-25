@@ -1548,3 +1548,36 @@ whose default model 503s moves on **and the next draft starts on the healthy
 model**. `seo-provider-failure` (61): the narrowed-outage and total-outage
 verdicts, including that the total-outage copy contains no "press" instruction.
 Full `npm test` and `npm run build` green.
+
+## 8.31 Addendum 9 — the probe measured the thing the window had to fit (2026-12-25)
+
+**The screenshot.** The owner pressed **Test AI provider** and it finally said
+something useful: *"gemini-3.8-flash answered in 2991 ms — the provider is
+reachable and publishing can go ahead."* Then the mpv topic sat on
+*"Working…"* — a draft request that had not answered yet.
+
+**What those two facts mean together.** A **one-word** reply costs ~3 seconds:
+that is the fixed cost of the round trip to Google, not the cost of writing.
+A ~1,200-token draft therefore cannot possibly finish inside the **14-second**
+per-model window added on 2026-11-25 — that window was cutting off a model that
+was working perfectly well, and the copy on the card would have blamed the
+provider for it. The 14s figure was chosen when the fear was a *thinking* model
+eating the clock; thinking is now disabled, so the window can be sized by the
+real work instead.
+
+**Fixes.**
+
+* `api/_seo-content.js` — the interactive draft gets **30s for the first model**
+  inside a **46s** chain budget: 30s is enough for a 1,200-token answer at that
+  baseline, the leftover ~16s still gives a second model a real attempt, and the
+  chain can never approach the 60s function wall. The cron agents keep their own
+  tight defaults — they call `geminiDraft` directly.
+* `src/seo-desk.jsx` — the card shows **"Working… 12s"**, a one-second clock, so
+  a long draft looks alive instead of hung; the drafting line now says a draft
+  usually arrives in 10–30 seconds and that the desk will say so if the provider
+  does not answer.
+
+**Verification.** `growth-fixes` (64) pins the window invariants — first model
+≥ 25s, that window under the function wall, the whole chain ≤ 55s, and at least
+6s left for a second attempt — so a future edit cannot quietly reintroduce a
+window too small for the work. Full `npm test` and `npm run build` green.
