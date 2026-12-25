@@ -100,7 +100,19 @@ export const GUIDE_ASSETS = [
   '/assets/covers/fuel-pumps-dusk.webp',
   '/assets/covers/brake-wheel-inspection.webp',
   '/assets/covers/export-yard-dawn.webp',
-  '/assets/covers/container-stuffing-cars.webp'
+  '/assets/covers/container-stuffing-cars.webp',
+  // 2026-12-25: ten more AR7-owned scenes for the desk and the scout (see
+  // src/seo-topic-scout.js); keeps a batch from doubling up on one picture.
+  '/assets/covers/auction-house-night.webp',                  // auction venue at night
+  '/assets/covers/parts-warehouse-tyres.webp',                // parts and tyres
+  '/assets/covers/customs-inspection-clipboard.webp',         // customs inspection
+  '/assets/covers/car-wash-detailing.webp',                   // washing before export
+  '/assets/covers/snow-road-japan.webp',                      // winter road
+  '/assets/covers/highway-carrier-sunset.webp',               // car transporter
+  '/assets/covers/indoor-showroom-stock.webp',                // indoor showroom stock
+  '/assets/covers/port-vin-check-worker.webp',                // VIN check at the port
+  '/assets/covers/kei-van-loading.webp',                      // kei van on a flatbed
+  '/assets/covers/rural-japan-road.webp',                     // rural road
 ];
 
 /** How many per-URL crawl rows show before "View full list" (problems first). */

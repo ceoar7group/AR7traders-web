@@ -178,7 +178,22 @@ const GENERIC_COVERS = [
   '/assets/covers/fuel-pumps-dusk.webp',                      // fuel / running cost
   '/assets/covers/brake-wheel-inspection.webp',               // brakes / condition
   '/assets/covers/export-yard-dawn.webp',                     // stock yard
-  '/assets/covers/container-stuffing-cars.webp'               // loading a container
+  '/assets/covers/container-stuffing-cars.webp',              // loading a container
+  // 2026-12-25 (owner: "create more pictures for future articles and give it to
+  // the topic scout"): ten more AR7-owned scenes, one per subject the scout
+  // writes about but the pool could only answer with a port. Appended, so the
+  // existing pick order stays pinned; the scout now has a free scene for two
+  // full batches before it has to repeat anything.
+  '/assets/covers/auction-house-night.webp',                                    // auction venue at night
+  '/assets/covers/parts-warehouse-tyres.webp',                                  // parts and tyres
+  '/assets/covers/customs-inspection-clipboard.webp',                           // customs inspection
+  '/assets/covers/car-wash-detailing.webp',                                     // washing before export
+  '/assets/covers/snow-road-japan.webp',                                        // winter road
+  '/assets/covers/highway-carrier-sunset.webp',                                 // car transporter
+  '/assets/covers/indoor-showroom-stock.webp',                                  // indoor showroom stock
+  '/assets/covers/port-vin-check-worker.webp',                                  // VIN check at the port
+  '/assets/covers/kei-van-loading.webp',                                        // kei van on a flatbed
+  '/assets/covers/rural-japan-road.webp',                                       // rural road
 ];
 const LOGISTICS_COVERS = [
   '/assets/japan-vehicle-export-port-aerial-1.jpg',

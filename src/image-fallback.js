@@ -21,6 +21,15 @@
 //
 // The retry fires once and only once per element. A photo that is genuinely
 // missing must not ping-pong between two extensions on every scroll.
+//
+// 2026-12-25 (owner screenshot: a news card showing the browser's broken-image
+// icon and the headline as ALT text): a stored cover can point at a photograph
+// the running build does not ship yet — an article was re-pointed at a new
+// scene moments before the deploy that carries it. The sibling retry cannot
+// help there, so a local photo that fails TWICE now ends on the AR7 mark
+// instead of a broken icon. Remote photographs (Supabase storage) are left
+// alone: their failures are usually the network, and the mark would hide a
+// picture that would load on retry.
 
 // Extensions the rename actually moved. `.png` is deliberately absent: brand
 // marks must stay PNG — src/main.jsx builds logo URLs by string concatenation
@@ -35,6 +44,13 @@ const SIBLING_EXTENSIONS = [
 // onError handlers in the app read this so they do not fight this module:
 // see the guards in src/main.jsx and src/crm.jsx.
 export const RETRY_FLAG = 'imgFb';
+
+// Shown when a photograph this site owns cannot be loaded at all.
+export const FINAL_FALLBACK = '/assets/ar7-mark-460.webp';
+
+// The final fallback is for pictures the repository ships, matched by path —
+// never for a remote or generated URL.
+const LOCAL_PHOTO = /^\/assets\/[^?#]+\.(webp|jpe?g)(?:[?#].*)?$/i;
 
 /** The sibling-extension URL for a photo path, or '' when there is none. */
 export function siblingSrc(src) {
@@ -59,13 +75,40 @@ export function hasRetried(el) {
 export function imageFallback(event) {
   const el = event && (event.currentTarget || event.target);
   if (!el || el.tagName !== 'IMG') return false;
-  // One retry per element, ever.
-  if (hasRetried(el)) return false;
+  const stage = el.dataset ? el.dataset[RETRY_FLAG] : undefined;
+  // Two stages at most: the sibling extension, then the mark.
+  if (stage === '2') return false;
+  if (stage === '1') {
+    el.dataset[RETRY_FLAG] = '2';
+    return showBrandCard(el);
+  }
   el.dataset[RETRY_FLAG] = '1';
 
   const next = siblingSrc(el.getAttribute && el.getAttribute('src'));
-  if (!next) return false;
+  if (!next) {
+    // Nothing to retry against, so this is already the last chance.
+    el.dataset[RETRY_FLAG] = '2';
+    return showBrandCard(el);
+  }
   el.src = next;
+  return true;
+}
+
+/**
+ * Last resort for a photograph this site ships but cannot load: the AR7 mark,
+ * so the card shows a brand image instead of a broken-image icon beside the
+ * headline. Clears srcSet/sizes too — a srcset that points at missing files
+ * would otherwise win the next resolution and fail all over again.
+ */
+export function showBrandCard(el) {
+  if (!el || el.tagName !== 'IMG') return false;
+  const src = (el.getAttribute && el.getAttribute('src')) || '';
+  if (!LOCAL_PHOTO.test(src) || src === FINAL_FALLBACK) return false;
+  if (el.removeAttribute) {
+    el.removeAttribute('srcset');
+    el.removeAttribute('sizes');
+  }
+  el.src = FINAL_FALLBACK;
   return true;
 }
 

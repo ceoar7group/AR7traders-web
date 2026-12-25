@@ -19,7 +19,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { RENAMED_PHOTOS, oldPath, newPath } from './image-paths.mjs';
-import { siblingSrc, imageFallback, hasRetried, installImageFallback } from '../src/image-fallback.js';
+import { siblingSrc, imageFallback, hasRetried, installImageFallback, FINAL_FALLBACK } from '../src/image-fallback.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = p => readFileSync(join(ROOT, p), 'utf8');
@@ -156,11 +156,31 @@ ok(imageFallback(errorOn(stale)) === true, 'a stale .jpg path is retried');
 ok(stale.src === newPath('lux/rolls-royce-ghost'), 'the retry points at the .webp sibling');
 ok(hasRetried(stale), 'the element is marked as retried');
 
-// …and only once. A second error must not swap anything.
-const afterFirst = stale.src;
-imageFallback(errorOn(stale));
-ok(stale.src === afterFirst, 'a second error does not swap the src again');
-ok(stale.src === newPath('lux/rolls-royce-ghost'), 'the element stays on the .webp sibling');
+// …and only once: a second error must never restart the ping-pong. Since
+// 2026-12-25 it ends on the brand mark instead of the browser's broken icon,
+// which is what a cover pointing at a not-yet-deployed file looked like.
+ok(imageFallback(errorOn(stale)) === true, 'a failing sibling ends on the brand mark');
+ok(stale.src === FINAL_FALLBACK, 'the second stage is the AR7 mark, not another photo');
+ok(hasRetried(stale), 'the element is still marked');
+ok(imageFallback(errorOn(stale)) === false && stale.src === FINAL_FALLBACK,
+  'a third error changes nothing at all');
+
+// The case the owner photographed: a stored cover whose file is not in the
+// running build. There is no sibling to try, so it goes straight to the mark.
+// Built from parts so scripts/asset-refs.test.mjs does not read it as a file
+// the site is expected to ship.
+const notShipped = fakeImg('/assets/covers/' + 'example-not-deployed.webp');
+ok(imageFallback(errorOn(notShipped)) === true && /\.jpg$/.test(notShipped.src),
+  'an unshipped cover first tries its sibling extension');
+ok(imageFallback(errorOn(notShipped)) === true && notShipped.src === FINAL_FALLBACK,
+  'then shows the AR7 mark rather than a broken image under the headline');
+
+// A photograph we do NOT ship (Supabase storage) keeps its own failure: a
+// network blip must not be papered over with a brand mark.
+const remote = fakeImg('https://xyz.supabase.co/storage/v1/object/public/cars/a.webp');
+ok(imageFallback(errorOn(remote)) === true, 'a remote photo still retries its sibling extension');
+ok(imageFallback(errorOn(remote)) === false && /^https:\/\//.test(remote.src),
+  'and then stops — it is never replaced by a local mark');
 
 // The reverse direction is covered too, so a .webp row on an older host still
 // finds its .jpg sibling.
@@ -181,6 +201,11 @@ for (const [label, url] of [['a data URL', 'data:image/png;base64,AAAA'],
   const el = fakeImg(url);
   ok(imageFallback(errorOn(el)) === false && el.src === url, `${label} is left alone`);
 }
+
+// The mark the fallback points at has to ship, or the fallback is another 404.
+ok(existsSync(join(ROOT, 'public', FINAL_FALLBACK)), `${FINAL_FALLBACK} ships`);
+ok(!/\/assets\/covers\//.test(FINAL_FALLBACK),
+  'the fallback is a brand mark, not a photograph of some car');
 
 // A non-img target must not throw.
 let threw = false;
@@ -205,8 +230,10 @@ listeners[0].handler({ target: unwired });
 ok(unwired.src === newPath('inventory/700052000730260404001'),
   'the document listener retries an image with no handler of its own');
 listeners[0].handler({ target: unwired });
-ok(unwired.src === newPath('inventory/700052000730260404001'),
-  'firing the listener twice still only retries once');
+ok(unwired.src === FINAL_FALLBACK,
+  'firing the listener twice ends on the mark and never restarts the ping-pong');
+listeners[0].handler({ target: unwired });
+ok(unwired.src === FINAL_FALLBACK, 'and a third firing changes nothing');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

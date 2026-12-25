@@ -61,7 +61,15 @@ const EXT = /\.(jsx?|mjs|css|html|txt|xml|json|md|sql)$/i;
 // visit to /news, 75 kB from a machine page and ~27 kB per catalogue card on a
 // 1× screen. Nothing here is a new photograph: every file is a smaller copy of
 // an original that is already counted in the budget below.
-const MAX_PUBLIC_BYTES = 9.0 * 1000 * 1000;
+//
+// Ratcheted 9.0 → 9.6 MB on 2026-12-25: ten NEW AR7-owned scenes for the Topic
+// Scout (auction venue at night, parts warehouse, customs inspection, washing
+// before export, winter road, car transporter, indoor showroom, VIN check,
+// kei-van recovery, rural road) — ~460 KB of webp at 900×600 plus their 400px
+// siblings, each under the per-file cap. The 9.0 MB ceiling had 180 KB left
+// after the batch and would have failed on the next photograph; this is real
+// new media, and every visitor still downloads one small cover per card.
+const MAX_PUBLIC_BYTES = 9.6 * 1000 * 1000;
 const MAX_RESPONSIVE_BYTES = 6.0 * 1000 * 1000;
 // Any generated width sits in the derivative bucket; the two categories are
 // mutually exclusive so a cover cannot be counted twice.
