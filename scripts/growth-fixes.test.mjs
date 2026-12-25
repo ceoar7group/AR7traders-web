@@ -338,6 +338,20 @@ say('\n2) The scout-strippable boilerplate stays a stable contract');
   const desk = readFileSync('src/seo-desk.jsx', 'utf8');
   ok(desk.includes('verify every factual claim and source, then remove this note before publication'),
     'seo-desk.jsx strips the same sentence generate appends');
+
+  // 2026-12-25: two provider timeouts in a row left the operator with NOTHING,
+  // although the scout had already computed twelve verified catalogue facts. A
+  // provider outage must not cost the run its article: the desk now publishes a
+  // fact-only page (the facts themselves, plus a plain statement that no AI
+  // wrote it) down the SAME validate/save/publish path as an AI draft.
+  ok(/const publishTopicDraft = async \(topic, raw, \{ log \}\)/.test(desk),
+    'one publish path serves both an AI draft and the fact-only fallback');
+  ok(/await publishTopicDraft\(topic, out, \{ log \}\)/.test(desk), 'the AI draft goes through it');
+  ok(/fact-only/.test(desk) && /nothing on the page is written by the AI/.test(desk),
+    'and the fallback publishes the verified facts, saying plainly that no AI wrote them');
+  ok(desk.includes('verify every fact and remove this note before publication'),
+    'the formatter note is stripped before saving, exactly like the AI boilerplate');
+  ok(/if \(failure\.retryable\)/.test(desk), 'a duplicate refusal or validation error never triggers the fallback');
 }
 
 say('\n3) Staff routes audit as intentionally private, not as failures');
