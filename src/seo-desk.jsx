@@ -787,6 +787,11 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
   // hang. One cheap 1-second clock (not an animation) says it is still working.
   const [busySince, setBusySince] = useState(0);
   const [clockTick, setClockTick] = useState(0);
+  // 2026-12-25 (owner screenshot: the card sat on "Working… 110s" with no
+  // explanation). Three attempts at a 46-second budget each meant a two-minute
+  // silence before the failure text appeared. The wait is now labelled with the
+  // attempt number, and there is one retry instead of two.
+  const [busyAttempt, setBusyAttempt] = useState({ n: 1, total: 1 });
   useEffect(() => {
     if (!busySince) return undefined;
     setClockTick(Date.now());
@@ -876,9 +881,21 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
       // The free tier is shared with the nightly AI Growth run, so a burst of
       // 429s is normal. Transient failures are now retried here, twice, and the
       // operator only sees a failure that survived three real attempts.
+      // Two attempts, not three: each attempt already walks the whole model
+      // chain inside the server (46s), so three of them is a two-minute silence
+      // before the operator is told anything. One retry still covers the
+      // provider's own hiccups without making the operator wait for a verdict.
+      setBusyAttempt({ n: 1, total: 2 });
       const attempt = await withProviderRetry(
         () => seoWorkflow('generate', 'POST', { topic: topic.title, facts: topic.facts.join('\n'), kind: topic.kind || 'guide', sources: topic.sources || [] }),
-        { attempts: 3, delays: [2000, 8000], onRetry: (n, total) => log('generating', `The AI provider was busy — retrying automatically (${n} of ${total})…`) }
+        {
+          attempts: 2,
+          delays: [2500],
+          onRetry: (n, total) => {
+            setBusyAttempt({ n, total });
+            log('generating', `The provider did not answer in the first ${Math.round((Date.now() - busySince) / 1000)}s — second and final attempt (${n} of ${total})…`);
+          }
+        }
       );
       if (!attempt.ok) {
         const failure = attempt.failure;
@@ -1104,7 +1121,7 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
                   <div className="seo-scout-actions">
                     <button type="button" className="gold-btn" disabled={!canPublish || !token || scoutBusy !== null || state?.state === 'published'}
                       onClick={() => runTopicAutopilot(topic)}>
-                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working… {busySeconds ? `${busySeconds}s` : ''}</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
+                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working… {busySeconds ? `${busySeconds}s` : ''}{busyAttempt.total > 1 ? ` · try ${Math.min(busyAttempt.n, busyAttempt.total)} of ${busyAttempt.total}` : ''}</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
                     </button>
                     <button type="button" className="seo-mini-action" disabled={scoutBusy !== null}
                       onClick={() => { setCreating(true); setActiveDraftId(null); setCreated(null); setDraftReviewed(false); setDraftFacts(topic.facts.join('\n')); setForm({ title: topic.title, cat: topic.cat, img: topic.img, desc: '', body: '' }); notify('Topic loaded into the draft creator below for manual editing.'); }}>
@@ -1146,7 +1163,7 @@ export default function SeoDesk({ navigate, token, canPublish = false, canPromot
                   <div className="seo-scout-actions">
                     <button type="button" className="gold-btn" disabled={!canPublish || !token || scoutBusy !== null || state?.state === 'published'}
                       onClick={() => runTopicAutopilot(topic)}>
-                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working… {busySeconds ? `${busySeconds}s` : ''}</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
+                      {scoutBusy === topic.id ? <><RefreshCw size={14} className="seo-spin"/> Working… {busySeconds ? `${busySeconds}s` : ''}{busyAttempt.total > 1 ? ` · try ${Math.min(busyAttempt.n, busyAttempt.total)} of ${busyAttempt.total}` : ''}</> : state?.state === 'published' ? <><Check size={14}/> Published</> : <><Send size={14}/> Approve &amp; publish</>}
                     </button>
                     <button type="button" className="seo-mini-action" disabled={scoutBusy !== null}
                       onClick={() => { setCreating(true); setActiveDraftId(null); setCreated(null); setDraftReviewed(false); setDraftFacts(topic.facts.join('\n')); setForm({ title: topic.title, cat: topic.cat, img: topic.img, desc: '', body: '' }); notify('Headline loaded into the draft creator below for manual editing.'); }}>

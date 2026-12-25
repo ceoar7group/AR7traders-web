@@ -6,7 +6,8 @@
 
 export const MAX_SLUG_LENGTH = 90;
 
-import { articleCoverPath } from './article-cover.js';
+import { articleCoverPath, isCoverPath } from './article-cover.js';
+import { coverSceneOf } from './seo-topic-scout.js';
 
 export function articleSlug(input) {
   const raw = typeof input === 'object' && input !== null
@@ -97,12 +98,18 @@ function fromSiteArticle(row) {
     date: String(row.date || row.published_at || '').trim(),
     min: Math.max(1, Number(row.read_min || row.min) || 2),
     img: String(row.image || row.img || '/assets/og/auction.jpg').trim(),
-    // 2026-11-25 (owner: "a separate image for each article"): every article
-    // written through the desk also gets its own GENERATED cover, composed
-    // server-side from its slug (api/_article-image.js) — free, deterministic
-    // and visibly different from every other article. `img` stays the real
-    // photograph for the share card; `cover` is what the news pages draw.
-    cover: articleCoverPath(slug),
+    // 2026-11-25 (owner: "a separate image for each article"): articles written
+    // through the desk got a GENERATED cover composed server-side from the slug
+    // (api/_article-image.js) — free, deterministic, always distinct.
+    //
+    // 2026-12-25 (owner screenshot of the guides index: "many recent articles
+    // don't have any pictures"): that solved duplication by throwing away the
+    // photograph. A generated cover is a placeholder, and a wall of placeholders
+    // reads as a broken site. The rule is now: draw the real photograph when the
+    // article HAS one and no other article is using it (setPublishedNews()
+    // enforces the second half), and fall back to the generated cover only for
+    // an article with no photo or a repeated one.
+    cover: row.image || row.img ? (isCoverPath(row.image || row.img) ? String(row.image || row.img).trim() : String(row.image || row.img).trim()) : articleCoverPath(slug),
     title,
     ex: String(row.excerpt || row.ex || '').trim(),
     body: String(row.body || '').trim(),
@@ -114,7 +121,20 @@ function fromSiteArticle(row) {
 /** Accept rows returned by GET /api/site-content?entity=articles. */
 export function setPublishedNews(rows) {
   if (!Array.isArray(rows)) return false;
-  hydratedArticles = rows.map(fromSiteArticle).filter(Boolean);
+  const mapped = rows.map(fromSiteArticle).filter(Boolean);
+  // One distinct picture per article (2026-12-25). Two guides shipped wearing
+  // the same auction-hall photograph because the desk never re-read the article
+  // list after publishing; the first article to claim a scene keeps it and
+  // every later one falls back to its own generated cover, so the index can
+  // never show the same picture twice and never shows a gap.
+  const claimedScenes = new Set();
+  for (const article of mapped) {
+    const scene = coverSceneOf(article.cover);
+    if (!scene) continue;
+    if (claimedScenes.has(scene)) article.cover = articleCoverPath(article.slug);
+    else claimedScenes.add(scene);
+  }
+  hydratedArticles = mapped;
   hydrated = true;
   listeners.forEach(fn => { try { fn(); } catch { /* a view may have unmounted */ } });
   return true;
